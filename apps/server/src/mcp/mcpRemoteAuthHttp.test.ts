@@ -29,7 +29,7 @@ interface Upstream {
 
 const makeHandler = (options: { readonly accessToken: Effect.Effect<string, McpOAuthError> }) => {
   const upstream: Upstream = { requests: [], statusFor: {} };
-  const refreshes = { count: 0 };
+  const refreshes: Array<McpRemoteAuth.McpOAuthCredential | undefined> = [];
   const layer = McpRemoteAuthHttp.layerProxyRoute.pipe(
     Layer.provide(
       Layer.mock(McpSessionRegistry.McpSessionRegistry)({
@@ -59,11 +59,14 @@ const makeHandler = (options: { readonly accessToken: Effect.Effect<string, McpO
           name === "linear"
             ? Effect.succeed(SERVER)
             : Effect.fail(new McpOAuthError({ server: name, detail: "unknown" })),
-        accessToken: () => options.accessToken,
-        refresh: () =>
+        accessToken: () =>
+          options.accessToken.pipe(
+            Effect.map((accessToken) => ({ accessToken, grantId: "grant" })),
+          ),
+        refresh: (_server, rejectedToken) =>
           Effect.sync(() => {
-            refreshes.count += 1;
-            return "at-2";
+            refreshes.push(rejectedToken);
+            return { accessToken: "at-2", grantId: "grant" };
           }),
       }),
     ),
@@ -145,7 +148,7 @@ describe("MCP server proxy", () => {
     try {
       const response = await call(handler, "/mcp/servers/linear");
       expect(response.status).toBe(200);
-      expect(refreshes.count).toBe(1);
+      expect(refreshes).toEqual([{ accessToken: "at-1", grantId: "grant" }]);
       expect(upstream.requests.map((request) => request.headers.authorization)).toEqual([
         "Bearer at-1",
         "Bearer at-2",

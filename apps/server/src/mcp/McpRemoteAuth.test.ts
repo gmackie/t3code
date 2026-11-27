@@ -28,7 +28,13 @@ const makeProvider = () => {
     tokenGrants: [] as URLSearchParams[],
     revoked: [] as string[],
   };
-  const control = { refreshFails: false, accessTokenNumber: 0 };
+  const control = {
+    refreshFails: false,
+    unavailable: false,
+    rotate: true,
+    accessTokenNumber: 0,
+    lifetime: 3600,
+  };
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const fetch = async (input: string | URL, init?: RequestInit): Promise<Response> => {
@@ -56,7 +62,7 @@ const makeProvider = () => {
     if (url.href === "https://auth.example/register") {
       const metadata = JSON.parse(String(init?.body)) as { redirect_uris: string[] };
       seen.registeredRedirects.push(...metadata.redirect_uris);
-      return json({ ...metadata, client_id: "client-1" }, 201);
+      return json({ ...metadata, client_id: `client-${seen.registeredRedirects.length}` }, 201);
     }
     if (url.href === "https://auth.example/token") {
       const form = new URLSearchParams(String(init?.body));
@@ -67,11 +73,16 @@ const makeProvider = () => {
       if (form.get("grant_type") === "refresh_token" && control.refreshFails) {
         return json({ error: "invalid_grant" }, 400);
       }
+      if (form.get("grant_type") === "refresh_token" && control.unavailable) {
+        return json({ error: "temporarily_unavailable" }, 503);
+      }
       control.accessTokenNumber += 1;
       return json({
         access_token: `at-${control.accessTokenNumber}`,
-        refresh_token: `rt-${control.accessTokenNumber}`,
-        expires_in: 3600,
+        ...(control.rotate || form.get("grant_type") === "authorization_code"
+          ? { refresh_token: `rt-${control.accessTokenNumber}` }
+          : {}),
+        expires_in: control.lifetime,
         token_type: "Bearer",
       });
     }
@@ -128,9 +139,12 @@ const githubProvider = (replies: ReadonlyArray<Record<string, unknown>>) => {
   return { ...provider, fetch, polls, deviceForms };
 };
 
-const layerMemorySecrets = (onRemove?: (name: string) => Effect.Effect<void>) =>
+const layerMemorySecrets = (
+  onRemove?: (name: string) => Effect.Effect<void>,
+  seed?: Map<string, Uint8Array>,
+) =>
   Layer.sync(ServerSecretStore.ServerSecretStore, () => {
-    const values = new Map<string, Uint8Array>();
+    const values = seed ?? new Map<string, Uint8Array>();
     return ServerSecretStore.ServerSecretStore.of({
       get: (name) => Effect.sync(() => Option.fromNullishOr(values.get(name))),
       set: (name, value) => Effect.sync(() => void values.set(name, value)),
@@ -165,9 +179,10 @@ const layerChangingSettings = Layer.effect(
 const layer = (
   provider: ReturnType<typeof makeProvider>,
   onRemoveSecret?: (name: string) => Effect.Effect<void>,
+  stored?: Map<string, Uint8Array>,
 ) =>
   Layer.effect(McpRemoteAuth.McpRemoteAuth, McpRemoteAuth.make({ fetch: provider.fetch })).pipe(
-    Layer.provide(layerMemorySecrets(onRemoveSecret)),
+    Layer.provide(layerMemorySecrets(onRemoveSecret, stored)),
     Layer.provideMerge(
       layerChangingSettings.pipe(
         Layer.provide(
@@ -275,7 +290,140 @@ it.effect("signs in with discovery, registration and PKCE, then hands out the to
       linear: { status: "connected", expiresAt: 3_600_000 },
     });
     const server = yield* remoteAuth.resolveServer("linear", null);
-    assert.equal(yield* remoteAuth.accessToken(server), "at-1");
+    assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "at-1");
+  }).pipe(Effect.provide(layer(provider)));
+});
+
+it.effect("recovers from an unavailable issuer without signing in again", () => {
+  const provider = makeProvider();
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    const server = yield* remoteAuth.resolveServer("linear", null);
+    yield* TestClock.adjust("1 hour");
+    provider.control.unavailable = true;
+    const unavailable = yield* Effect.flip(remoteAuth.accessToken(server));
+    assert.equal(unavailable._tag, "McpTokenRefreshUnavailable");
+    assert.equal((yield* remoteAuth.status({})).linear?.status, "connected");
+    provider.control.unavailable = false;
+    provider.control.rotate = false;
+    assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "at-2");
+    yield* TestClock.adjust("1 hour");
+    assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "at-3");
+    assert.deepEqual(
+      provider.seen.tokenGrants.slice(1).map((form) => form.get("refresh_token")),
+      ["rt-1", "rt-1", "rt-1"],
+    );
+  }).pipe(Effect.provide(layer(provider)));
+});
+
+it.effect("recovers an existing renewable grant that an older T3 marked needs-auth", () => {
+  const provider = makeProvider();
+  const stored = new Map<string, Uint8Array>();
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    const [key, bytes] = [...stored][0]!;
+    const record = JSON.parse(new TextDecoder().decode(bytes));
+    delete record.grantClientId;
+    delete record.grantId;
+    stored.set(key, new TextEncoder().encode(JSON.stringify({ ...record, needsAuth: true })));
+    yield* TestClock.adjust("2 hours");
+    assert.deepEqual((yield* remoteAuth.status({})).linear, {
+      status: "connected",
+      expiresAt: 3_600_000,
+    });
+    assert.equal(provider.seen.tokenGrants.length, 1);
+    const server = yield* remoteAuth.resolveServer("linear", null);
+    assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "at-2");
+    assert.equal((yield* remoteAuth.status({})).linear?.status, "connected");
+  }).pipe(Effect.provide(layer(provider, undefined, stored)));
+});
+
+it.effect("requires consent when a flagged legacy grant cannot be renewed", () => {
+  const provider = makeProvider();
+  const stored = new Map<string, Uint8Array>();
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    const server = yield* remoteAuth.resolveServer("linear", null);
+    const [key, bytes] = [...stored][0]!;
+    const record = JSON.parse(new TextDecoder().decode(bytes));
+    delete record.grantClientId;
+    for (const missing of [
+      { clients: {} },
+      { redirectUrl: undefined },
+      { tokens: { ...record.tokens, refresh_token: undefined } },
+    ]) {
+      stored.set(
+        key,
+        new TextEncoder().encode(JSON.stringify({ ...record, ...missing, needsAuth: true })),
+      );
+      assert.equal((yield* remoteAuth.status({})).linear?.status, "needs-auth");
+      assert.isTrue(Result.isFailure(yield* Effect.result(remoteAuth.accessToken(server))));
+    }
+    assert.equal(provider.seen.tokenGrants.length, 1);
+  }).pipe(Effect.provide(layer(provider, undefined, stored)));
+});
+
+it.effect("saves the rotated token when its requesting tool call is cancelled", () => {
+  const provider = makeProvider();
+  const rotated = Promise.withResolvers<void>();
+  const deliver = Promise.withResolvers<void>();
+  const delayed = {
+    ...provider,
+    fetch: async (url: string | URL, init?: RequestInit) => {
+      const response = await provider.fetch(url, init);
+      if (new URLSearchParams(String(init?.body)).get("grant_type") === "refresh_token") {
+        rotated.resolve();
+        await deliver.promise;
+      }
+      return response;
+    },
+  };
+  return Effect.gen(function* () {
+    const auth = yield* signedIn;
+    const server = yield* auth.resolveServer("linear", null);
+    yield* TestClock.adjust("2 hours");
+    const request = yield* auth
+      .accessToken(server)
+      .pipe(Effect.forkChild({ startImmediately: true }));
+    yield* Effect.promise(() => rotated.promise);
+    const cancellation = yield* Fiber.interrupt(request).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
+    deliver.resolve();
+    yield* Fiber.join(cancellation);
+    yield* TestClock.adjust("2 hours");
+    yield* auth.accessToken(server);
+    assert.deepEqual(
+      provider.seen.tokenGrants.slice(1).map((form) => form.get("refresh_token")),
+      ["rt-1", "rt-2"],
+    );
+  }).pipe(Effect.provide(layer(delayed)));
+});
+
+it.effect("shares a rotated token across concurrent expired requests and late 401s", () => {
+  const provider = makeProvider();
+  provider.control.lifetime = 30;
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    const server = yield* remoteAuth.resolveServer("linear", null);
+    const original = yield* remoteAuth.accessToken(server);
+    yield* TestClock.adjust("1 hour");
+    const tokens = yield* Effect.all(
+      [
+        remoteAuth.accessToken(server),
+        remoteAuth.accessToken(server),
+        remoteAuth.accessToken(server),
+      ],
+      { concurrency: "unbounded" },
+    );
+    assert.deepEqual(
+      tokens.map((credential) => credential.accessToken),
+      ["at-2", "at-2", "at-2"],
+    );
+    assert.equal((yield* remoteAuth.refresh(server, original)).accessToken, "at-2");
+    assert.equal(provider.seen.tokenGrants.length, 2);
+    assert.equal((yield* remoteAuth.refresh(server, tokens[0])).accessToken, "at-3");
+    assert.equal(provider.seen.tokenGrants.at(-1)?.get("refresh_token"), "rt-2");
   }).pipe(Effect.provide(layer(provider)));
 });
 
@@ -286,7 +434,7 @@ it.effect("refreshes near expiry and marks the sign-in needs-auth when refresh i
     const server = yield* remoteAuth.resolveServer("linear", null);
 
     yield* TestClock.adjust("3570 seconds");
-    assert.equal(yield* remoteAuth.accessToken(server), "at-2");
+    assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "at-2");
     assert.equal(provider.seen.tokenGrants.at(-1)?.get("refresh_token"), "rt-1");
 
     provider.control.refreshFails = true;
@@ -313,6 +461,127 @@ it.effect(
     }).pipe(Effect.provide(layer(provider)));
   },
 );
+
+it.effect("keeps refreshing the original grant until consent for expanded scopes completes", () => {
+  const provider = makeProvider();
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    const original = yield* remoteAuth.resolveServer("linear", null);
+    const outstanding = yield* remoteAuth.accessToken(original);
+    const settings = yield* ServerSettingsService;
+    yield* settings.updateSettings({
+      mcpServers: {
+        linear: {
+          enabled: true,
+          transport: {
+            ...original.transport,
+            auth: { type: "oauth", scopes: ["openid", "offline_access"] },
+          },
+        },
+      },
+    });
+    const { authorizationUrl, fiber } = yield* startSignIn();
+    assert.equal(authorizationUrl.searchParams.get("client_id"), "client-2");
+    assert.equal(authorizationUrl.searchParams.get("scope"), "openid offline_access");
+    yield* TestClock.adjust("2 minutes");
+    assert.equal((yield* remoteAuth.refresh(original, outstanding)).accessToken, "at-2");
+    const renewal = provider.seen.tokenGrants.at(-1)!;
+    assert.equal(renewal.get("client_id"), "client-1");
+    assert.equal(renewal.get("resource"), MCP_URL);
+    yield* remoteAuth.complete(
+      new URLSearchParams({
+        state: authorizationUrl.searchParams.get("state")!,
+        code: "good-code",
+        iss: "https://auth.example",
+      }),
+    );
+    yield* Fiber.join(fiber);
+    assert.equal(provider.seen.tokenGrants.at(-1)?.get("client_id"), "client-2");
+    const updated = yield* remoteAuth.resolveServer("linear", null);
+    const count = provider.seen.tokenGrants.length;
+    assert.isTrue(Result.isFailure(yield* Effect.result(remoteAuth.refresh(updated, outstanding))));
+    assert.equal(provider.seen.tokenGrants.length, count);
+    assert.equal((yield* remoteAuth.refresh(updated)).accessToken, "at-4");
+    assert.equal(provider.seen.tokenGrants.at(-1)?.get("client_id"), "client-2");
+  }).pipe(Effect.provide(layer(provider)));
+});
+
+it.effect(
+  "refreshes legacy pinned grants with the configured client before a stale registration",
+  () => {
+    const provider = makeProvider();
+    const stored = new Map<string, Uint8Array>();
+    return Effect.gen(function* () {
+      const auth = yield* signedIn;
+      const server = yield* auth.resolveServer("linear", null);
+      const [key, bytes] = [...stored][0]!;
+      const old = JSON.parse(new TextDecoder().decode(bytes));
+      delete old.grantClientId;
+      stored.set(key, new TextEncoder().encode(JSON.stringify(old)));
+      const pinned = {
+        ...server,
+        transport: {
+          ...server.transport,
+          auth: { ...server.transport.auth, clientId: "pinned-client" },
+        },
+      };
+      assert.equal((yield* auth.refresh(pinned)).accessToken, "at-2");
+      assert.equal(provider.seen.tokenGrants.at(-1)?.get("client_id"), "pinned-client");
+    }).pipe(Effect.provide(layer(provider, undefined, stored)));
+  },
+);
+
+it.effect("refresh and sign-out remain available during replacement client registration", () => {
+  const provider = makeProvider();
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  let delayRegistration = false;
+  const delayed = {
+    ...provider,
+    fetch: async (url: string | URL, init?: RequestInit) => {
+      if (delayRegistration && String(url) === "https://auth.example/register") {
+        started.resolve();
+        await finish.promise;
+      }
+      return provider.fetch(url, init);
+    },
+  };
+  return Effect.gen(function* () {
+    const auth = yield* signedIn;
+    const server = yield* auth.resolveServer("linear", null);
+    delayRegistration = true;
+    const signin = yield* auth
+      .signIn({ server: "linear", callbackOrigin: "http://localhost:3773" })
+      .pipe(Stream.runDrain, Effect.forkChild({ startImmediately: true }));
+    yield* Effect.promise(() => started.promise);
+    assert.equal((yield* auth.refresh(server)).accessToken, "at-2");
+    yield* auth.signOut({ server: "linear" });
+    finish.resolve();
+    assert.isTrue(Result.isFailure(yield* Effect.result(Fiber.join(signin))));
+    assert.equal((yield* auth.status({})).linear?.status, "signed-out");
+  }).pipe(Effect.ensuring(Effect.sync(() => finish.resolve())), Effect.provide(layer(delayed)));
+});
+
+it.effect("sign-out cancels pending browser consent for the same grant", () => {
+  const provider = makeProvider();
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    const { authorizationUrl, fiber } = yield* startSignIn();
+    yield* remoteAuth.signOut({ server: "linear" });
+    const result = yield* Effect.result(
+      remoteAuth.complete(
+        new URLSearchParams({
+          state: authorizationUrl.searchParams.get("state")!,
+          code: "good-code",
+          iss: "https://auth.example",
+        }),
+      ),
+    );
+    assert.isTrue(Result.isFailure(result));
+    yield* Fiber.interrupt(fiber);
+    assert.deepEqual(yield* remoteAuth.status({}), { linear: { status: "signed-out" } });
+  }).pipe(Effect.provide(layer(provider)));
+});
 
 it.effect("signs in separately for a project override that points elsewhere", () => {
   const provider = makeProvider();
@@ -467,7 +736,7 @@ it.effect("honors GitHub pending and slow-down responses before saving a device 
     assert.equal(provider.polls[2]?.get("resource"), GITHUB_MCP);
     assert.isFalse(provider.polls[2]!.has("client_secret"));
     const server = yield* remoteAuth.resolveServer("github", null);
-    assert.equal(yield* remoteAuth.accessToken(server), "test-only");
+    assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "test-only");
     assert.isTrue(Result.isFailure(yield* Effect.result(remoteAuth.refresh(server))));
     assert.deepEqual((yield* remoteAuth.status({})).github, { status: "needs-auth" });
     yield* remoteAuth.signOut({ server: "github" });

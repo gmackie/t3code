@@ -148,12 +148,12 @@ export const layerProxyRoute = Layer.unwrap(
 
         const token = yield* Effect.result(remoteAuth.accessToken(server.value));
         if (Result.isFailure(token)) return unavailable(token.failure.detail);
-        let response = yield* send(token.success);
+        let response = yield* send(token.success.accessToken);
         if (response.status === 401) {
           // The upstream rejected a token we thought was live: refresh once, then retry.
-          const refreshed = yield* Effect.result(remoteAuth.refresh(server.value));
+          const refreshed = yield* Effect.result(remoteAuth.refresh(server.value, token.success));
           if (Result.isFailure(refreshed)) return unavailable(refreshed.failure.detail);
-          response = yield* send(refreshed.success);
+          response = yield* send(refreshed.success.accessToken);
         }
         return HttpServerResponse.stream(response.stream, {
           status: response.status,
