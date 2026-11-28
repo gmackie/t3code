@@ -16,9 +16,8 @@ const DEVICE_HUB_PACKAGE = "expo-device-hub";
 export const DEVICE_HUB_VERSION = DEVICE_TOOL_VERSIONS[DEVICE_HUB_PACKAGE];
 const AGENT_DEVICE_PACKAGE = "agent-device";
 export const AGENT_DEVICE_VERSION = DEVICE_TOOL_VERSIONS[AGENT_DEVICE_PACKAGE];
-// Simlock 0.8.0 workers require agent-device RPC protocol 2, and 0.21.39 is the last client
-// that speaks it (callstackincubator/simlock#1800). Drop this once Simlock accepts protocol 3.
-export const SIMLOCK_AGENT_DEVICE_VERSION = "0.21.39";
+// Only install known clients. The gateway reports a protocol number, never a package to install.
+export const SIMLOCK_AGENT_DEVICE_VERSIONS = { 2: "0.21.39", 3: "0.21.41" } as const;
 
 const INSTALL_TIMEOUT = Duration.minutes(10);
 const installLock = Semaphore.makeUnsafe(1);

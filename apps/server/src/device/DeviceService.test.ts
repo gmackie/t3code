@@ -1473,7 +1473,7 @@ it.effect("leaves a session its host leases to every thread open when one thread
         agentDeviceInstalled: true,
       }),
       platformAvailability: (platform) => Effect.succeed({ platform, available: true }),
-      agentDeviceVersion: "0.21.39",
+      agentDeviceVersionFor: (id) => (id === deviceId ? "0.21.39" : undefined),
       ensureReady: () => Effect.succeed(ready),
       ensureAgentReady: () => Effect.succeed(ready),
       current: Effect.succeed(ready),

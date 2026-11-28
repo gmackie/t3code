@@ -40,7 +40,6 @@ import * as Path from "effect/Path";
 import {
   DeviceToolchainInstallError,
   ensureAgentDevice,
-  SIMLOCK_AGENT_DEVICE_VERSION,
   ensureDeviceHub,
 } from "./DeviceToolchain.ts";
 import {
@@ -1226,7 +1225,9 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
             const launcher = yield* launchers.bind({
               session,
               targetArgs,
-              agentDeviceVersion: hosts.get(target.hostId)?.agentDeviceVersion,
+              agentDeviceVersion: hosts
+                .get(target.hostId)
+                ?.agentDeviceVersionFor?.(target.deviceId),
             });
             boundLaunchers.set(session, launcher);
             return Option.some(launcher);
@@ -1457,16 +1458,15 @@ export const make = Effect.gen(function* () {
     yield* Effect.context<Effect.Services<ReturnType<typeof EasDeviceHost.make>>>();
   const simlockContext =
     yield* Effect.context<Effect.Services<ReturnType<typeof SimlockDeviceHost.make>>>();
-  const simlockAgentCli = Effect.fn("DeviceService.simlockAgentCli")(
-    function* (hostId: string) {
-      const nodePath = yield* resolveNodeExecutable("Device automation");
-      const tool = yield* ensureAgentDevice(config.baseDir, SIMLOCK_AGENT_DEVICE_VERSION).pipe(
+  const simlockAgentEntry = Effect.fn("DeviceService.simlockAgentEntry")(
+    function* (hostId: string, version: string) {
+      const tool = yield* ensureAgentDevice(config.baseDir, version).pipe(
         Effect.mapError(
           (cause) =>
             new DeviceHost.DeviceHostError({ hostId, step: "installing agent tools", cause }),
         ),
       );
-      return { nodePath, entryPath: tool.entryPath };
+      return tool.entryPath;
     },
     Effect.provideService(FileSystem.FileSystem, fs),
     Effect.provideService(Path.Path, path),
@@ -1518,10 +1518,13 @@ export const make = Effect.gen(function* () {
           const hostScope = yield* Scope.fork(scope);
           if (host.kind === "simlock") {
             // Closing this scope releases the host's leases back to the pool.
-            const instance = yield* SimlockDeviceHost.make(host, simlockAgentCli(host.id)).pipe(
-              Effect.provideService(Scope.Scope, hostScope),
-              Effect.provide(simlockContext),
-            );
+            const instance = yield* SimlockDeviceHost.make(host, {
+              nodePath: resolveNodeExecutable("Device automation").pipe(
+                Effect.provideService(FileSystem.FileSystem, fs),
+                Effect.provideService(Path.Path, path),
+              ),
+              entryPath: (version) => simlockAgentEntry(host.id, version),
+            }).pipe(Effect.provideService(Scope.Scope, hostScope), Effect.provide(simlockContext));
             hosts.set(host.id, instance);
             configured.set(host.id, { config: host, scope: hostScope });
             // Ask the gateway now, so a refused token shows in Settings before anyone opens a device.

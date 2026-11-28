@@ -13,7 +13,7 @@ import {
   ensureAgentDevice,
   ensureDeviceHub,
   isDeviceHubInstalled,
-  SIMLOCK_AGENT_DEVICE_VERSION,
+  SIMLOCK_AGENT_DEVICE_VERSIONS,
 } from "./DeviceToolchain.ts";
 
 it.effect("installs the agent-device release a host asks for beside T3's own", () =>
@@ -22,7 +22,7 @@ it.effect("installs the agent-device release a host asks for beside T3's own", (
     const path = yield* Path.Path;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-device-install-" });
     const packages: string[] = [];
-    const tool = yield* ensureAgentDevice(baseDir, SIMLOCK_AGENT_DEVICE_VERSION).pipe(
+    const tool = yield* ensureAgentDevice(baseDir, SIMLOCK_AGENT_DEVICE_VERSIONS[2]).pipe(
       Effect.provideService(ProcessRunner.ProcessRunner, {
         run: ({ args }) =>
           Effect.gen(function* () {
@@ -43,13 +43,13 @@ it.effect("installs the agent-device release a host asks for beside T3's own", (
           }).pipe(Effect.orDie),
       }),
     );
-    expect(packages).toEqual([`agent-device@${SIMLOCK_AGENT_DEVICE_VERSION}`]);
+    expect(packages).toEqual([`agent-device@${SIMLOCK_AGENT_DEVICE_VERSIONS[2]}`]);
     expect(tool.entryPath).toBe(
       path.join(
         baseDir,
         "tools",
         "agent-device",
-        SIMLOCK_AGENT_DEVICE_VERSION,
+        SIMLOCK_AGENT_DEVICE_VERSIONS[2],
         "node_modules/agent-device/bin/agent-device.mjs",
       ),
     );
