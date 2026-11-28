@@ -51,6 +51,7 @@ const CATALOG = {
 /** The gateway's HTTP API and T3's agent-device CLI, recording what was asked of them. */
 const fakePool = (
   options: {
+    readonly protocol?: number;
     /** What the agent-device CLI prints before exiting 1 from `open`. */
     readonly failOpen?: unknown;
     readonly holdOpen?: {
@@ -67,11 +68,13 @@ const fakePool = (
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const requests: Array<string> = [];
+    const entries: string[] = [];
     const commands: Array<{ readonly args: ReadonlyArray<string>; readonly cwd?: string }> = [];
     let leases = 0;
     let renewStatus = 200;
     let statusCode = 200;
     let catalog: unknown = CATALOG;
+    let protocol = options.protocol ?? 3;
     let leaseDeadline = Infinity;
     const http = HttpClient.make((request) =>
       Effect.gen(function* () {
@@ -84,6 +87,8 @@ const fakePool = (
           return json({ error: { code: "UNAUTHENTICATED", message: "Unknown bearer token" } }, 401);
         if (url.pathname === "/v1/catalog") return json(catalog);
         if (url.pathname === "/v1/status") return json(options.status ?? {}, statusCode);
+        if (url.pathname === "/v1/agent-device/health")
+          return json({ rpcProtocolVersion: protocol });
         if (url.pathname.endsWith("/renew") && options.maxTtlMs !== undefined) {
           if (now >= leaseDeadline) return json({}, 404);
           const body =
@@ -106,6 +111,7 @@ const fakePool = (
           const args = input.args.slice(1);
           commands.push({ args, ...(input.cwd ? { cwd: input.cwd } : {}) });
           const command = args[0];
+          if (command === "open") entries.push(input.args![0]!);
           const session = args[args.indexOf("--session") + 1]!;
           const configFile = args[args.indexOf("--config") + 1]!;
           const stateDir = (
@@ -156,6 +162,10 @@ const fakePool = (
       runner,
       requests,
       ran,
+      entries,
+      setProtocol: (next: number) => {
+        protocol = next;
+      },
       endLeases: () => {
         renewStatus = 404;
       },
@@ -191,16 +201,51 @@ const makeHost = (
   hostConfig: SimlockDeviceHostConfig,
   scope: Scope.Scope,
 ) =>
-  SimlockDeviceHost.make(
-    hostConfig,
-    Effect.succeed({ nodePath: "node", entryPath: "/tools/agent-device.mjs" }),
-  ).pipe(
+  SimlockDeviceHost.make(hostConfig, {
+    nodePath: Effect.succeed("node"),
+    entryPath: (version: string) => Effect.succeed(`/tools/${version}/agent-device.mjs`),
+  }).pipe(
     Effect.provideService(HttpClient.HttpClient, pool.http),
     Effect.provideService(ProcessRunner.ProcessRunner, pool.runner),
     Effect.provideService(Scope.Scope, scope),
   );
 
 describe("Simlock device host", () => {
+  it.effect("opens leases and binds each launcher with the RPC version its gateway reported", () =>
+    Effect.gen(function* () {
+      const pool = yield* fakePool({ protocol: 2 });
+      const scope = yield* Scope.make();
+      const host = yield* makeHost(pool, config(), scope);
+      const ready = yield* host.ensureReady(() => Effect.void);
+      const [device] = (yield* ready.devices.list).devices;
+      const first = yield* ready.devices.boot(device!);
+      pool.setProtocol(3);
+      const second = yield* ready.devices.boot(device!);
+      expect(pool.entries).toEqual([
+        "/tools/0.21.39/agent-device.mjs",
+        "/tools/0.21.41/agent-device.mjs",
+      ]);
+      expect(host.agentDeviceVersionFor?.(first)).toBe("0.21.39");
+      expect(host.agentDeviceVersionFor?.(second)).toBe("0.21.41");
+      yield* Scope.close(scope, Exit.void);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("reports an unsupported protocol before requesting a lease", () =>
+    Effect.gen(function* () {
+      const pool = yield* fakePool({ protocol: 4 });
+      const scope = yield* Scope.make();
+      const host = yield* makeHost(pool, config(), scope);
+      const ready = yield* host.ensureReady(() => Effect.void);
+      const [device] = (yield* ready.devices.list).devices;
+      const error = yield* Effect.flip(ready.devices.boot(device!));
+      expect(error.message).toContain("RPC protocol 4");
+      expect(pool.ran("connect")).toHaveLength(0);
+      expect(pool.ran("open")).toHaveLength(0);
+      yield* Scope.close(scope, Exit.void);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("leases a pool device for agents and serves its screen and input to the panel", () =>
     Effect.gen(function* () {
       const pool = yield* fakePool();

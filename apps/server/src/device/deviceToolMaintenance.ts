@@ -6,7 +6,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import {
   AGENT_DEVICE_VERSION,
   DEVICE_HUB_VERSION,
-  SIMLOCK_AGENT_DEVICE_VERSION,
+  SIMLOCK_AGENT_DEVICE_VERSIONS,
 } from "./DeviceToolchain.ts";
 
 export const deviceToolMaintenanceScript = String.raw`
@@ -147,7 +147,7 @@ export const pruneLocalDeviceTools = Effect.fn("DeviceToolchain.prune")(function
   const path = yield* Path.Path;
   yield* runMaintenance(
     nodePath,
-    `pruneTools(${JSON.stringify(path.join(baseDir, "tools"))}, ${JSON.stringify(tool === "hub" ? [["expo-device-hub", DEVICE_HUB_VERSION]] : [["agent-device", AGENT_DEVICE_VERSION, SIMLOCK_AGENT_DEVICE_VERSION]])}, false)`,
+    `pruneTools(${JSON.stringify(path.join(baseDir, "tools"))}, ${JSON.stringify(tool === "hub" ? [["expo-device-hub", DEVICE_HUB_VERSION]] : [["agent-device", AGENT_DEVICE_VERSION, ...Object.values(SIMLOCK_AGENT_DEVICE_VERSIONS)]])}, false)`,
     "prune",
     tool,
   );

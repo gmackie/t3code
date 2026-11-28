@@ -35,7 +35,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import { writeAgentDeviceConfig } from "./AgentDeviceTarget.ts";
-import { SIMLOCK_AGENT_DEVICE_VERSION } from "./DeviceToolchain.ts";
+import { SIMLOCK_AGENT_DEVICE_VERSIONS } from "./DeviceToolchain.ts";
 import * as DeviceHost from "./DeviceHost.ts";
 
 const CATALOG_TTL_MS = 60_000;
@@ -119,8 +119,14 @@ const describeCliFailure = ({ error }: typeof CliFailure.Type) => {
     .join(" ");
 };
 
+const decodeProxyHealth = Schema.decodeUnknownEffect(
+  Schema.Struct({ rpcProtocolVersion: Schema.Number }),
+);
+
 interface Lease {
   readonly leaseId: string;
+  readonly clientVersion: string;
+  readonly entryPath: string;
   readonly platform: DevicePlatform;
   readonly physical: boolean;
   readonly name: string;
@@ -234,10 +240,10 @@ export const simlockIdentity = Effect.fn("SimlockDeviceHost.identity")(function*
 });
 
 /** The agent-device CLI for Simlock leases, installed on first use. */
-export type AgentDeviceCli = Effect.Effect<
-  { readonly nodePath: string; readonly entryPath: string },
-  DeviceHost.DeviceHostError | NodeRuntimeUnavailableError
->;
+interface AgentDeviceCli {
+  readonly nodePath: Effect.Effect<string, NodeRuntimeUnavailableError>;
+  readonly entryPath: (version: string) => Effect.Effect<string, DeviceHost.DeviceHostError>;
+}
 
 export const make = Effect.fn("SimlockDeviceHost.make")(function* (
   config: SimlockDeviceHostConfig,
@@ -268,7 +274,6 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
   // The last answer from the gateway; empty until it gives one.
   let platforms: ReadonlyArray<DevicePlatformAvailability> = [];
   let ready: DeviceHost.DeviceHostReady | null = null;
-  let cli: { readonly nodePath: string; readonly entryPath: string } | null = null;
 
   const unavailable = (reason: string, cause?: unknown) =>
     new DeviceHostUnavailableError({
@@ -312,6 +317,34 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
         Effect.timeout(REQUEST_TIMEOUT),
       );
 
+  const clientForGateway = Effect.fn("SimlockDeviceHost.clientForGateway")(function* (
+    token: string,
+  ) {
+    const { rpcProtocolVersion } = yield* request(token, "GET", "/v1/agent-device/health").pipe(
+      Effect.flatMap(decodeProxyHealth),
+      Effect.mapError((cause) =>
+        unavailable(describeGatewayFailure(cause, gateway, config.label), cause),
+      ),
+    );
+    if (rpcProtocolVersion !== 2 && rpcProtocolVersion !== 3) {
+      return yield* unavailable(
+        `This Simlock gateway uses unsupported RPC protocol ${rpcProtocolVersion}. Update T3 Code to open a device.`,
+      );
+    }
+    const clientVersion = SIMLOCK_AGENT_DEVICE_VERSIONS[rpcProtocolVersion];
+    const entryPath = yield* agentDeviceCli
+      .entryPath(clientVersion)
+      .pipe(
+        Effect.mapError((cause) =>
+          unavailable(
+            `Could not prepare agent-device ${clientVersion} for ${config.label}.`,
+            cause,
+          ),
+        ),
+      );
+    return { clientVersion, entryPath };
+  });
+
   const agentEnvironment: NodeJS.ProcessEnv = Object.fromEntries(
     Object.entries({
       ...environment,
@@ -327,16 +360,16 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
 
   /** Runs T3's own agent-device CLI against the lease's session; its failure message is the reason. */
   const agentDevice = Effect.fn("SimlockDeviceHost.agentDevice")(function* (
-    lease: Pick<Lease, "session" | "configPath">,
+    lease: Pick<Lease, "session" | "configPath" | "entryPath">,
     args: ReadonlyArray<string>,
     options: { readonly cwd?: string; readonly timeout?: Duration.Input } = {},
   ) {
-    if (!cli) return yield* unavailable(`${config.label} is not ready.`);
+    if (!ready) return yield* unavailable(`${config.label} is not ready.`);
     const result = yield* runner
       .run({
-        command: cli.nodePath,
+        command: ready.nodePath,
         args: [
-          cli.entryPath,
+          lease.entryPath,
           ...args,
           "--session",
           lease.session,
@@ -558,6 +591,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
     const dir = path.join(hostDir, suffix);
     const configPath = path.join(dir, "agent-device.json");
     const agentToken = yield* currentToken;
+    const client = yield* clientForGateway(agentToken);
     yield* writeAgentDeviceConfig(configPath, {
       baseUrl: agentDeviceUrl,
       token: agentToken,
@@ -570,7 +604,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
     const installDirectory = context?.workspaceRoot
       ? yield* fs.realPath(context.workspaceRoot).pipe(Effect.orElseSucceed(() => dir))
       : dir;
-    const pending = { session, configPath };
+    const pending = { session, configPath, ...client };
     const stopsAtOpen = stops;
     return yield* Effect.gen(function* () {
       yield* agentDevice(pending, ["connect", "proxy", "--daemon-base-url", agentDeviceUrl]);
@@ -593,6 +627,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
           Effect.mapError((cause) => unavailable("agent-device recorded no Simlock lease.", cause)),
         );
       const opened: Lease = {
+        ...client,
         leaseId: record.leaseId,
         platform: target.platform,
         physical: device.physical,
@@ -739,8 +774,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
     // A missing token or unreachable gateway does not stop readiness: listing
     // and opening devices say what is wrong instead.
     yield* onPhase("installing");
-    cli = yield* agentDeviceCli;
-    const { nodePath } = cli;
+    const nodePath = yield* agentDeviceCli.nodePath;
     ready = {
       nodePath,
       hub: { origin: gateway },
@@ -790,7 +824,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
     id: hostId,
     label: config.label,
     summary,
-    agentDeviceVersion: SIMLOCK_AGENT_DEVICE_VERSION,
+    agentDeviceVersionFor: (deviceId) => leases.get(deviceId)?.clientVersion,
     platformAvailability,
     ensureReady,
     ensureAgentReady: Effect.fn("SimlockDeviceHost.ensureAgentReady")(function* (onPhase) {
