@@ -13,9 +13,12 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+
+import * as McpRemoteAuth from "./McpRemoteAuth.ts";
 
 export class McpClientPoolError extends Schema.TaggedError<McpClientPoolError>()(
   "McpClientPoolError",
@@ -170,6 +173,7 @@ const transportFor = (sdk: Sdk, server: ResolvedMcpServer, options: McpClientPoo
 };
 
 const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOptions = {}) {
+  const remoteAuth = yield* Effect.serviceOption(McpRemoteAuth.McpRemoteAuth);
   const idleTimeout = Duration.fromInputUnsafe(options.idleTimeout ?? DEFAULT_IDLE_TIMEOUT);
   const entries = new Map<string, Entry>();
   const lock = yield* Semaphore.make(1);
@@ -267,7 +271,7 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
       }),
     );
 
-  const withClient = <A>(
+  const withResolvedClient = <A>(
     server: ResolvedMcpServer,
     operation: McpClientPoolError["operation"],
     use: (client: Client) => Promise<A>,
@@ -292,6 +296,57 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
         ),
       ({ key, entry }) => release(key, entry),
     );
+
+  const withClient = Effect.fnUntraced(function* <A>(
+    server: ResolvedMcpServer,
+    operation: McpClientPoolError["operation"],
+    use: (client: Client) => Promise<A>,
+  ) {
+    const { name, transport } = server;
+    if (
+      transport.type !== "http" ||
+      transport.auth === undefined ||
+      options.authProvider !== undefined
+    ) {
+      return yield* withResolvedClient(server, operation, use);
+    }
+    if (Option.isNone(remoteAuth)) {
+      return yield* new McpServerNeedsAuthError({
+        server: name,
+        cause: "OAuth is unavailable here.",
+      });
+    }
+    const auth = remoteAuth.value;
+    const target = { name, transport: { ...transport, auth: transport.auth } };
+    const authFailure = (cause: Effect.Error<ReturnType<typeof auth.accessToken>>) =>
+      cause._tag === "McpTokenRefreshUnavailable"
+        ? new McpClientPoolError({ server: name, operation, cause })
+        : new McpServerNeedsAuthError({ server: name, cause });
+    const send = (token: McpRemoteAuth.McpOAuthCredential) =>
+      withResolvedClient(
+        {
+          name,
+          transport: {
+            ...transport,
+            headers: [
+              ...transport.headers.filter(
+                (header) => header.name.toLowerCase() !== "authorization",
+              ),
+              { name: "Authorization", value: `Bearer ${token.accessToken}`, sensitive: true },
+            ],
+          },
+        },
+        operation,
+        use,
+      );
+    const token = yield* auth.accessToken(target).pipe(Effect.mapError(authFailure));
+    return yield* send(token).pipe(
+      Effect.catchTags({
+        McpServerNeedsAuthError: () =>
+          auth.refresh(target, token).pipe(Effect.mapError(authFailure), Effect.flatMap(send)),
+      }),
+    );
+  });
 
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {

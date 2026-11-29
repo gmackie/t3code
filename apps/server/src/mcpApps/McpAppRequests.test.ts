@@ -16,6 +16,9 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -91,11 +94,11 @@ const app = {
 const storedContext = new Map<string, string>();
 
 /** The real plugin stack: settings, installed plugins and the pool, in a temp state dir. */
-const layerPluginStack = () =>
+const layerPluginStack = (auth = McpRemoteAuth.layer) =>
   McpPlugins.layer.pipe(
     Layer.provideMerge(McpClientPool.layer),
     Layer.provide(McpSessionRegistryTestkit.layer),
-    Layer.provideMerge(McpRemoteAuth.layer),
+    Layer.provideMerge(auth),
     Layer.provideMerge(ServerSettings.layer),
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(ManagedPolicy.layerTest()),
@@ -109,10 +112,11 @@ const layerPluginStack = () =>
 function makeLayer(input: {
   readonly item: OrchestrationV2TurnItem | null;
   readonly mcpApps?: ProviderAdapter.ProviderAdapterV2McpApps;
+  readonly auth?: typeof McpRemoteAuth.layer;
   readonly live?: boolean;
 }) {
   return McpAppRequests.layer.pipe(
-    Layer.provideMerge(layerPluginStack()),
+    Layer.provideMerge(layerPluginStack(input.auth)),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(McpAppModelContext.McpAppModelContext)({
@@ -578,6 +582,100 @@ describe("McpAppRequests plugin panels", () => {
       assert.isUndefined((yield* settings.getSettings).mcpServers.fixture?.plugin);
     }).pipe(Effect.provide(layer())),
   );
+
+  it.live("opens a panel after an issuer outage and an early rejection of its access token", () => {
+    let token = { accessToken: "stale", grantId: "panel-grant" };
+    let available = false;
+    const rejected: Array<McpRemoteAuth.McpOAuthCredential | undefined> = [];
+    const auth = Layer.mock(McpRemoteAuth.McpRemoteAuth)({
+      accessToken: (server) =>
+        available
+          ? Effect.succeed(token)
+          : Effect.fail(
+              new McpRemoteAuth.McpTokenRefreshUnavailable({
+                server: server.name,
+                detail: "Please retry.",
+              }),
+            ),
+      refresh: (_server, rejectedToken) =>
+        Effect.sync(() => {
+          rejected.push(rejectedToken);
+          token = { ...token, accessToken: "current" };
+          return token;
+        }),
+    });
+    return Effect.gen(function* () {
+      const http = yield* Effect.acquireRelease(
+        Effect.promise(async () => {
+          const http = NodeHttp.createServer((request, response) => {
+            if (request.headers.authorization !== "Bearer current") {
+              response.writeHead(401).end();
+              return;
+            }
+            if (request.method !== "POST") {
+              response.writeHead(405).end();
+              return;
+            }
+            const mcp = new McpServer({ name: "panel", version: "1" });
+            mcp.registerResource("panel", "ui://fixture/panel", {}, () => ({
+              contents: [
+                {
+                  uri: "ui://fixture/panel",
+                  mimeType: "text/html;profile=mcp-app",
+                  text: "<html>Panel</html>",
+                },
+              ],
+            }));
+            const transport = new StreamableHTTPServerTransport({});
+            response.on("close", () => void transport.close());
+            void mcp
+              .connect(transport as Transport)
+              .then(() => transport.handleRequest(request, response));
+          });
+          await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+          return http;
+        }),
+        (http) =>
+          Effect.promise(
+            () =>
+              new Promise<void>((resolve) => {
+                http.close(() => resolve());
+                http.closeAllConnections();
+              }),
+          ),
+      );
+      const plugins = yield* McpPlugins.McpPlugins;
+      const port = (http.address() as NodeNet.AddressInfo).port;
+      yield* plugins.install({
+        manifest: decodeManifest({
+          ...manifest,
+          mcpServer: {
+            name: "fixture",
+            transport: {
+              type: "http",
+              url: `http://127.0.0.1:${port}/mcp`,
+              auth: { type: "oauth", scopes: [] },
+            },
+          },
+          contributes: {
+            panels: [
+              {
+                id: "board",
+                title: "Board",
+                scope: "project",
+                resourceUri: "ui://fixture/panel",
+              },
+            ],
+          },
+        }),
+      });
+      const requests = yield* McpAppRequests.McpAppRequests;
+      assert.equal(yield* reason(requests.openPanel(source)), "request-failed");
+      available = true;
+      assert.equal((yield* requests.openPanel(source)).status, "ready");
+      assert.deepEqual(rejected, [{ accessToken: "stale", grantId: "panel-grant" }]);
+    }).pipe(Effect.scoped, Effect.provide(makeLayer({ item: null, auth })));
+  });
 
   it.effect("shows a sign-in state when the plugin's server wants one", () =>
     Effect.acquireUseRelease(

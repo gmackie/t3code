@@ -13,12 +13,23 @@ import {
   type ProjectId,
   type ServerSettings,
 } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   auth,
+  discoverOAuthServerInfo,
+  discoverAuthorizationServerMetadata,
+  refreshAuthorization,
+  selectResourceURL,
   type OAuthClientProvider,
   type OAuthDiscoveryState,
 } from "@modelcontextprotocol/sdk/client/auth.js";
+import {
+  AccessDeniedError,
+  InvalidClientError,
+  InvalidGrantError,
+  UnauthorizedClientError,
+} from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type {
   OAuthClientInformationMixed,
   OAuthTokens,
@@ -31,8 +42,8 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
-import * as Semaphore from "effect/Semaphore";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -46,6 +57,17 @@ export const MCP_OAUTH_CALLBACK_PATH = "/oauth/mcp-client/callback";
 export interface McpOAuthServer {
   readonly name: string;
   readonly transport: McpHttpTransport & { readonly auth: NonNullable<McpHttpTransport["auth"]> };
+}
+
+export class McpTokenRefreshUnavailable extends Schema.TaggedError<McpTokenRefreshUnavailable>()(
+  "McpTokenRefreshUnavailable",
+  { server: Schema.String, detail: Schema.String },
+) {}
+
+export interface McpOAuthCredential {
+  readonly accessToken: string;
+  /** Stable across rotation, replaced by new consent. Older stored grants have no identifier. */
+  readonly grantId: string | null;
 }
 
 export interface McpRemoteAuthShape {
@@ -65,9 +87,14 @@ export interface McpRemoteAuthShape {
     projectId: ProjectId | null,
   ) => Effect.Effect<McpOAuthServer, McpOAuthError>;
   /** A current access token, refreshed first when it is about to expire. */
-  readonly accessToken: (server: McpOAuthServer) => Effect.Effect<string, McpOAuthError>;
-  /** Refreshes regardless of expiry, as after the server rejected a token. */
-  readonly refresh: (server: McpOAuthServer) => Effect.Effect<string, McpOAuthError>;
+  readonly accessToken: (
+    server: McpOAuthServer,
+  ) => Effect.Effect<McpOAuthCredential, McpOAuthError | McpTokenRefreshUnavailable>;
+  /** After a 401, reuse a newer token if another request already renewed the rejected one. */
+  readonly refresh: (
+    server: McpOAuthServer,
+    rejected?: McpOAuthCredential,
+  ) => Effect.Effect<McpOAuthCredential, McpOAuthError | McpTokenRefreshUnavailable>;
 }
 
 export class McpRemoteAuth extends Context.Service<McpRemoteAuth, McpRemoteAuthShape>()(
@@ -83,6 +110,9 @@ interface StoredSignIn {
   needsAuth?: boolean;
   /** The redirect URL the tokens were issued for; refresh must present the same client. */
   redirectUrl?: string;
+  /** The client used for this grant, including when settings change during replacement consent. */
+  grantClientId?: string;
+  grantId?: string;
   /** Registered clients by redirect URL, since each origin registers its own. */
   clients: Record<string, OAuthClientInformationMixed>;
   discovery?: OAuthDiscoveryState;
@@ -91,6 +121,7 @@ interface StoredSignIn {
 }
 
 interface PendingSignIn {
+  readonly record: StoredSignIn;
   readonly server: McpOAuthServer;
   readonly redirectUrl: string;
   readonly codeVerifier: string;
@@ -113,9 +144,13 @@ const deviceGrantFor = (server: McpOAuthServer) =>
     [...new Set(server.transport.auth.scopes)].sort(),
   ]);
 
-const needsSignIn = (server: McpOAuthServer, record: StoredSignIn) =>
-  record.needsAuth === true ||
-  (record.deviceGrant !== undefined && record.deviceGrant !== deviceGrantFor(server));
+const tokenIsFresh = (record: StoredSignIn, now: number) => {
+  const lifetime = record.tokens?.expires_in;
+  // Reserve at most a tenth of short-lived tokens for requests already in flight.
+  const margin =
+    lifetime === undefined ? EXPIRY_MARGIN_MS : Math.min(EXPIRY_MARGIN_MS, (lifetime * 1_000) / 10);
+  return record.expiresAt === undefined || record.expiresAt - margin > now;
+};
 
 function setTokens(record: StoredSignIn, tokens: OAuthTokens, redirectUrl: string, now: number) {
   record.tokens = tokens;
@@ -124,6 +159,30 @@ function setTokens(record: StoredSignIn, tokens: OAuthTokens, redirectUrl: strin
   if (tokens.expires_in === undefined) delete record.expiresAt;
   else record.expiresAt = now + tokens.expires_in * 1_000;
 }
+
+function grantClient(
+  record: StoredSignIn,
+  server: McpOAuthServer,
+): OAuthClientInformationMixed | undefined {
+  const registered =
+    record.redirectUrl === undefined ? undefined : record.clients[record.redirectUrl];
+  if (record.grantClientId !== undefined) {
+    return registered?.client_id === record.grantClientId
+      ? registered
+      : { client_id: record.grantClientId };
+  }
+  // Older records used the configured client in preference to a cached registration.
+  return server.transport.auth.clientId === undefined
+    ? registered
+    : { client_id: server.transport.auth.clientId };
+}
+
+// Older builds marked temporary issuer failures as needs-auth. Settings and
+// tool calls can still use that grant if T3 has everything needed to renew it.
+const needsSignIn = (server: McpOAuthServer, record: StoredSignIn) =>
+  (record.deviceGrant !== undefined && record.deviceGrant !== deviceGrantFor(server)) ||
+  (record.needsAuth === true &&
+    (!record.tokens?.refresh_token || !record.redirectUrl || !grantClient(record, server)));
 
 const isOAuthServer = (
   name: string,
@@ -158,8 +217,8 @@ export interface McpRemoteAuthOptions {
 export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemoteAuthOptions = {}) {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const settingsService = yield* ServerSettingsService;
-  const pending = yield* Ref.make(new Map<string, PendingSignIn>());
-  const refreshLock = yield* Semaphore.make(1);
+  const pending = new Map<string, PendingSignIn>();
+  const grantLocks = yield* KeyedLock.make<string>();
   const deviceAttempts = new Map<string, Deferred.Deferred<never, McpOAuthError>>();
   const fetchFn = options.fetch;
 
@@ -220,7 +279,10 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
       clientInformation: () =>
         clientId === undefined ? record.clients[redirectUrl] : { client_id: clientId },
       saveClientInformation: (information) => {
-        record.clients[redirectUrl] = information;
+        record.clients[redirectUrl] = {
+          ...(scopes.length > 0 ? { scope: scopes.join(" ") } : {}),
+          ...information,
+        };
       },
       tokens: () => record.tokens,
       saveTokens: (tokens) => setTokens(record, tokens, redirectUrl, now),
@@ -249,14 +311,22 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
     authorizationCode?: string,
   ) =>
     Effect.tryPromise({
-      try: () =>
+      try: (signal) =>
         auth(provider, {
           serverUrl: server.transport.url,
           ...(authorizationCode === undefined ? {} : { authorizationCode }),
           ...(server.transport.auth.scopes.length > 0
             ? { scope: server.transport.auth.scopes.join(" ") }
             : {}),
-          ...(fetchFn === undefined ? {} : { fetchFn }),
+          fetchFn: (url, init) =>
+            (fetchFn ?? fetch)(url, {
+              ...init,
+              signal: AbortSignal.any([
+                signal,
+                AbortSignal.timeout(15_000),
+                ...(init?.signal ? [init.signal] : []),
+              ]),
+            }),
         }),
       catch: (cause) => fail(server.name, `Sign-in with ${server.name} failed: ${describe(cause)}`),
     });
@@ -332,7 +402,8 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
     const challenge = yield* Effect.raceFirst(startGitHubDeviceSignIn(server, fetchFn), stopped);
     const connected = Effect.gen(function* () {
       const tokens = yield* Effect.raceFirst(challenge.poll, stopped);
-      yield* refreshLock.withPermits(1)(
+      yield* grantLocks.withLock(
+        key,
         Effect.gen(function* () {
           const current = yield* findServer(server.name, projectId, false);
           if (
@@ -345,6 +416,9 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
           const record = yield* load(server);
           record.discovery = challenge.discovery;
           record.deviceGrant = deviceGrantFor(server);
+          record.grantId = NodeCrypto.randomUUID();
+          if (server.transport.auth.clientId !== undefined)
+            record.grantClientId = server.transport.auth.clientId;
           setTokens(record, tokens, redirectUrl, yield* Clock.currentTimeMillis);
           yield* save(server, record);
         }),
@@ -352,6 +426,60 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
       return { type: "connected" } as const;
     });
     return Stream.make(challenge.prompt).pipe(Stream.concat(Stream.fromEffect(connected)));
+  });
+
+  const prepareBrowserSignIn = Effect.fn("McpRemoteAuth.prepareBrowserSignIn")(function* (
+    server: McpOAuthServer,
+    redirectUrl: string,
+  ) {
+    const state = NodeCrypto.randomBytes(24).toString("base64url");
+    const done = yield* Deferred.make<void, McpOAuthError>();
+    const entry = yield* Effect.acquireRelease(
+      grantLocks.withLock(
+        secretName(server),
+        load(server).pipe(
+          Effect.map((record) => {
+            const entry = { server, record, redirectUrl, codeVerifier: "", done };
+            pending.set(state, entry);
+            return entry;
+          }),
+        ),
+      ),
+      () => Effect.sync(() => pending.delete(state)),
+    );
+    const { record } = entry;
+    let authorizeUrl: URL | undefined;
+    const provider = makeProvider(server, record, redirectUrl, yield* Clock.currentTimeMillis, {
+      state,
+      onAuthorize: (url, verifier) => {
+        authorizeUrl = url;
+        entry.codeVerifier = verifier;
+      },
+    });
+    // Keep the active grant and its registered client usable until the callback succeeds.
+    delete record.tokens;
+    const registered = record.clients[redirectUrl];
+    const scope = registered && "scope" in registered ? registered.scope : undefined;
+    const registeredScopes = new Set(scope?.split(/\s+/u));
+    if (server.transport.auth.scopes.some((item) => !registeredScopes.has(item))) {
+      delete record.clients[redirectUrl];
+    }
+    yield* Effect.raceFirst(runAuth(server, provider), Deferred.await(done));
+    if (authorizeUrl === undefined) {
+      return yield* fail(server.name, `${server.name} did not return a sign-in page.`);
+    }
+    const connected = Deferred.await(done).pipe(
+      Effect.timeoutOrElse({
+        duration: SIGN_IN_TIMEOUT,
+        orElse: () => Effect.fail(fail(server.name, "The sign-in timed out.")),
+      }),
+      Effect.as<McpOAuthSignInEvent>({ type: "connected" }),
+    );
+    const authorize: McpOAuthSignInEvent = {
+      type: "authorize",
+      authorizationUrl: authorizeUrl.href,
+    };
+    return Stream.make(authorize).pipe(Stream.concat(Stream.fromEffect(connected)));
   });
 
   const signIn: McpRemoteAuthShape["signIn"] = (input) =>
@@ -362,58 +490,14 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
         const redirectUrl = yield* redirectUrlFor(server.name, input.callbackOrigin);
         if (isGitHubHostedMcp(server.transport.url))
           return yield* signInWithDevice(server, projectId, redirectUrl);
-        const state = NodeCrypto.randomBytes(24).toString("base64url");
-        const record = yield* load(server);
-        let authorizeUrl: URL | undefined;
-        let codeVerifier = "";
-        const provider = makeProvider(server, record, redirectUrl, yield* Clock.currentTimeMillis, {
-          state,
-          onAuthorize: (url, verifier) => {
-            authorizeUrl = url;
-            codeVerifier = verifier;
-          },
-        });
-        // Hide the current token so the SDK opens the browser instead of refreshing,
-        // which lets the user switch account; it stays stored until the new one lands.
-        const previousTokens = record.tokens;
-        delete record.tokens;
-        yield* runAuth(server, provider);
-        if (previousTokens !== undefined) record.tokens = previousTokens;
-        yield* save(server, record);
-        if (authorizeUrl === undefined) {
-          return yield* fail(server.name, `${server.name} did not return a sign-in page.`);
-        }
-        const done = yield* Deferred.make<void, McpOAuthError>();
-        yield* Ref.update(pending, (map) =>
-          new Map(map).set(state, { server, redirectUrl, codeVerifier, done }),
-        );
-        const forget = Ref.update(pending, (map) => {
-          const next = new Map(map);
-          next.delete(state);
-          return next;
-        });
-        const connected = Deferred.await(done).pipe(
-          Effect.timeoutOrElse({
-            duration: SIGN_IN_TIMEOUT,
-            orElse: () => Effect.fail(fail(server.name, "The sign-in timed out.")),
-          }),
-          Effect.as<McpOAuthSignInEvent>({ type: "connected" }),
-        );
-        const authorize: McpOAuthSignInEvent = {
-          type: "authorize",
-          authorizationUrl: authorizeUrl.href,
-        };
-        return Stream.make(authorize).pipe(
-          Stream.concat(Stream.fromEffect(connected)),
-          Stream.ensuring(forget),
-        );
+        return yield* prepareBrowserSignIn(server, redirectUrl);
       }),
     );
 
   const complete: McpRemoteAuthShape["complete"] = Effect.fn("McpRemoteAuth.complete")(
     function* (query) {
       const state = query.get("state") ?? "";
-      const entry = (yield* Ref.get(pending)).get(state);
+      const entry = pending.get(state);
       if (entry === undefined) {
         return yield* fail("", "This sign-in link is no longer active. Start the sign-in again.");
       }
@@ -421,6 +505,8 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
       const error = query.get("error");
       const code = query.get("code");
       const outcome = yield* Effect.gen(function* () {
+        if (!pending.delete(state))
+          return yield* fail(server.name, "This sign-in is no longer active.");
         if (error !== null) {
           return yield* fail(
             server.name,
@@ -428,7 +514,7 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
           );
         }
         if (code === null) return yield* fail(server.name, "The sign-in returned no code.");
-        const record = yield* load(server);
+        const { record } = entry;
         // RFC 9207: a returned `iss` must be the issuer we started with, and a
         // server that promises one must send it, so a mix-up attack can't swap
         // in a code from another authorization server.
@@ -449,55 +535,130 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
           { codeVerifier: entry.codeVerifier },
         );
         yield* runAuth(server, provider, code);
+        record.grantId = NodeCrypto.randomUUID();
+        const current = yield* load(server);
+        const registered = record.clients[entry.redirectUrl];
+        const clientId = server.transport.auth.clientId ?? registered?.client_id;
+        if (clientId !== undefined) record.grantClientId = clientId;
+        record.clients = { ...current.clients };
+        if (registered !== undefined) record.clients[entry.redirectUrl] = registered;
         yield* save(server, record);
-      }).pipe(Effect.exit);
+      }).pipe((effect) => grantLocks.withLock(secretName(server), effect), Effect.exit);
       yield* Deferred.done(entry.done, outcome);
-      yield* Ref.update(pending, (map) => {
-        const next = new Map(map);
-        next.delete(state);
-        return next;
-      });
       return yield* outcome.pipe(Effect.as(server.name));
     },
   );
 
-  const refreshNow = (server: McpOAuthServer) =>
-    refreshLock.withPermits(1)(
+  const renew = (
+    server: McpOAuthServer,
+    observed: McpOAuthCredential | undefined,
+    reason: "expiry" | "rejection",
+  ) =>
+    grantLocks.withLock(
+      secretName(server),
       Effect.gen(function* () {
         const record = yield* load(server);
         if (record.tokens === undefined || record.redirectUrl === undefined) {
           return yield* fail(server.name, `Sign in to ${server.name} in Settings → Tools.`);
         }
+        if (needsSignIn(server, record)) {
+          return yield* fail(server.name, `${server.name} needs you to sign in again.`);
+        }
+        const grantId = record.grantId ?? null;
+        if (observed !== undefined && observed.grantId !== grantId) {
+          return yield* new McpTokenRefreshUnavailable({
+            server: server.name,
+            detail: `The sign-in for ${server.name} changed. Start the request again.`,
+          });
+        }
+        const now = yield* Clock.currentTimeMillis;
         if (
-          isGitHubHostedMcp(server.transport.url) &&
-          (needsSignIn(server, record) || !record.tokens.refresh_token)
+          !record.needsAuth &&
+          tokenIsFresh(record, now) &&
+          (reason === "expiry" ||
+            (observed !== undefined && observed.accessToken !== record.tokens.access_token))
         ) {
+          return { accessToken: record.tokens.access_token, grantId };
+        }
+        const refreshToken = record.tokens.refresh_token;
+        if (!refreshToken) {
           yield* save(server, { ...record, needsAuth: true });
           return yield* fail(server.name, `${server.name} needs you to sign in again.`);
         }
-        let needsBrowser = false;
-        const provider = makeProvider(
-          server,
-          record,
-          record.redirectUrl,
-          yield* Clock.currentTimeMillis,
-          {
-            onAuthorize: () => {
-              needsBrowser = true;
-            },
-          },
-        );
-        const result = yield* runAuth(server, provider).pipe(Effect.option);
-        const token = record.tokens?.access_token;
-        if (Option.isNone(result) || result.value !== "AUTHORIZED" || needsBrowser || !token) {
-          // Keep the old tokens so status reads `needs-auth` rather than signed out.
-          const stale = yield* load(server);
-          yield* save(server, { ...stale, needsAuth: true });
+        const redirectUrl = record.redirectUrl;
+        const provider = makeProvider(server, record, redirectUrl, now, {});
+        const clientInformation = grantClient(record, server);
+        if (!clientInformation) {
+          yield* save(server, { ...record, needsAuth: true });
           return yield* fail(server.name, `${server.name} needs you to sign in again.`);
         }
+        // Interactive SDK auth may fall back to the authorization page on a server
+        // or network error. A background refresh must never start a new grant.
+        const result = yield* Effect.tryPromise({
+          try: async () => {
+            const signal = AbortSignal.timeout(15_000);
+            const fetchRefresh: FetchLike = async (url, init) => {
+              const response = await (fetchFn ?? fetch)(url, { ...init, signal });
+              if (response.status === 429 || response.status >= 500) {
+                await response.body?.cancel();
+                throw new Error("The OAuth issuer is temporarily unavailable.");
+              }
+              return response;
+            };
+            const discovery =
+              record.discovery ??
+              (await discoverOAuthServerInfo(server.transport.url, { fetchFn: fetchRefresh }));
+            const metadata =
+              discovery.authorizationServerMetadata ??
+              (await discoverAuthorizationServerMetadata(discovery.authorizationServerUrl, {
+                fetchFn: fetchRefresh,
+              }));
+            const resource = await selectResourceURL(
+              server.transport.url,
+              provider,
+              discovery.resourceMetadata,
+            );
+            const tokens = await refreshAuthorization(discovery.authorizationServerUrl, {
+              ...(metadata === undefined ? {} : { metadata }),
+              clientInformation,
+              refreshToken,
+              ...(resource === undefined ? {} : { resource }),
+              fetchFn: fetchRefresh,
+            });
+            return {
+              tokens,
+              discovery:
+                metadata === undefined
+                  ? discovery
+                  : { ...discovery, authorizationServerMetadata: metadata },
+            };
+          },
+          catch: (cause): "client" | "grant" | "temporary" => {
+            if (cause instanceof InvalidClientError || cause instanceof UnauthorizedClientError)
+              return "client";
+            if (cause instanceof InvalidGrantError || cause instanceof AccessDeniedError)
+              return "grant";
+            return "temporary";
+          },
+        }).pipe(Effect.result);
+        if (Result.isFailure(result)) {
+          if (result.failure !== "temporary") {
+            delete record.tokens.refresh_token;
+            if (result.failure === "client") delete record.clients[redirectUrl];
+            record.needsAuth = true;
+            yield* save(server, record);
+            return yield* fail(server.name, `${server.name} needs you to sign in again.`);
+          }
+          return yield* new McpTokenRefreshUnavailable({
+            server: server.name,
+            detail: `Could not refresh ${server.name}. Try the request again.`,
+          });
+        }
+        record.discovery = result.success.discovery;
+        setTokens(record, result.success.tokens, redirectUrl, yield* Clock.currentTimeMillis);
         yield* save(server, record);
-        return token;
-      }),
+        return { accessToken: result.success.tokens.access_token, grantId };
+      }).pipe(Effect.uninterruptible),
     );
 
   const accessToken: McpRemoteAuthShape["accessToken"] = Effect.fn("McpRemoteAuth.accessToken")(
@@ -511,8 +672,9 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
         return yield* fail(server.name, `${server.name} needs you to sign in again.`);
       }
       const now = yield* Clock.currentTimeMillis;
-      if (record.expiresAt === undefined || record.expiresAt - EXPIRY_MARGIN_MS > now) return token;
-      return yield* refreshNow(server);
+      const credential = { accessToken: token, grantId: record.grantId ?? null };
+      if (!record.needsAuth && tokenIsFresh(record, now)) return credential;
+      return yield* renew(server, credential, "expiry");
     },
   );
 
@@ -524,6 +686,12 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
         deviceAttempts.delete(secretName(server));
         yield* Deferred.fail(attempt, fail(server.name, "The sign-in was cancelled."));
       }
+      const key = secretName(server);
+      for (const [state, entry] of pending) {
+        if (secretName(entry.server) !== key) continue;
+        pending.delete(state);
+        yield* Deferred.fail(entry.done, fail(server.name, "The sign-in was cancelled."));
+      }
       const record = yield* load(server);
       // RFC 8414 lists the revocation endpoint; the SDK's metadata type omits it.
       const metadata = record.discovery?.authorizationServerMetadata;
@@ -532,8 +700,7 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
           ? metadata.revocation_endpoint
           : undefined;
       const endpoint = typeof revocation === "string" ? revocation : undefined;
-      const client =
-        record.redirectUrl === undefined ? undefined : record.clients[record.redirectUrl];
+      const client = grantClient(record, server);
       const token = record.tokens?.refresh_token ?? record.tokens?.access_token;
       if (endpoint !== undefined && token !== undefined && client !== undefined) {
         // Best effort (RFC 7009): the local tokens go either way.
@@ -551,8 +718,7 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
         .remove(secretName(server))
         .pipe(Effect.mapError(() => fail(server.name, "Could not remove the stored sign-in.")));
     },
-    (effect, server) =>
-      isGitHubHostedMcp(server.transport.url) ? refreshLock.withPermits(1)(effect) : effect,
+    (effect, server) => grantLocks.withLock(secretName(server), effect),
   );
 
   const signOut: McpRemoteAuthShape["signOut"] = Effect.fn("McpRemoteAuth.signOut")(
@@ -585,7 +751,9 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
       findServer(name, projectId, true),
     ),
     accessToken,
-    refresh: refreshNow,
+    refresh: Effect.fn("McpRemoteAuth.refresh")((server, rejected) =>
+      renew(server, rejected, "rejection"),
+    ),
   });
 });
 
