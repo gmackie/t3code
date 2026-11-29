@@ -12,8 +12,8 @@ selected project, your personal folders (such as `~/.agents/skills` and `~/.clau
 plugins. A skill is listed once even when several folders or agents have it.
 
 Turning a skill off removes it from the composer's skill menu and hides it from Claude, Codex and
-OpenCode 1.x sessions. Cursor, Grok, Antigravity, Pi, Muse and OpenCode 2 have no way to hide one skill,
-so they may still use it on their own. A skill switched off in the agent's own settings shows as
+OpenCode sessions. Cursor, Grok, Antigravity, Pi and Muse have no way to hide one skill, so they may
+still use it on their own. A skill switched off in the agent's own settings shows as
 off and can't be turned on here.
 
 With a project selected, a switch overrides the environment for that project only: you can turn a
@@ -30,6 +30,28 @@ snippet from a server's documentation fills in the form. Environment variables a
 marked secret by default: secret values are stored on the environment and never shown again, so
 leave the field empty to keep one or type a new value to replace it. Adding or editing a server
 needs permission to manage providers, because a server runs on the environment for every agent.
+
+You can also ask an agent to add a server, for the environment or for one project: it asks you for
+any key in a private card, and T3 Code keeps the key in its secret store. Servers live under
+`mcpServers` in the environment's `<t3-home>/userdata/settings.json` (`~/.t3/userdata/settings.json`
+by default), and T3 Code picks up edits to that file as soon as it's saved. Rather than writing a key
+into the file, name an environment variable as `${NAME}`, `${NAME:-default}` or `${env:NAME}`:
+
+```json
+{
+  "mcpServers": {
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" }
+    }
+  }
+}
+```
+
+T3 Code fills in variables when an agent session starts, from the environment T3 Code runs in. On
+macOS and Linux it also reads them from your login shell, so an `export` in your shell profile works
+for the desktop app too. A server that names a variable that isn't set is left out of the session,
+and the server log says which variable. A value typed into the file stays there as written.
 
 ### Servers that sign in with OAuth
 

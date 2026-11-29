@@ -20,7 +20,6 @@ import {
   ThreadId,
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
-  type ProjectId,
   type ProviderTurnId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -36,6 +35,7 @@ import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
@@ -56,9 +56,18 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { EMPTY_MCP_PROVIDER_SESSION_TOOLS } from "@t3tools/provider-core/server/mcpSession";
-import { proxyOAuthServers, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import {
+  EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+  type McpProviderSessionConfig,
+  type McpProviderSessionTools,
+} from "@t3tools/provider-core/server/mcpSession";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { agentTools, proxyOAuthServers, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import {
+  environmentReferenceNames,
+  expandEnvironmentReferences,
+} from "../mcp/mcpEnvironmentReferences.ts";
+import { readLoginShellVariables } from "../os-jank.ts";
 import * as CuaDriver from "../cua/CuaDriver.ts";
 import * as BrowserTabs from "../mcp/BrowserTabs.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -539,6 +548,33 @@ export const layerWithOptions = (
             : {}),
         });
       });
+      const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+      const withEnvironmentReferences = Effect.fn(
+        "ProviderSessionManagerV2.withEnvironmentReferences",
+      )(function* (threadId: ThreadId, tools: McpProviderSessionTools) {
+        const names = environmentReferenceNames(tools.servers);
+        if (names.length === 0) return tools;
+        const environment = yield* HostProcess.Environment;
+        // Read each time, so a token rotated in the shell profile reaches the next session.
+        const unset = names.filter((name) => environment[name] === undefined);
+        const shell: Partial<Record<string, string>> =
+          unset.length === 0 || Option.isNone(spawner)
+            ? {}
+            : yield* readLoginShellVariables(unset).pipe(
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
+              );
+        const expanded = expandEnvironmentReferences(
+          tools.servers,
+          (name) => environment[name] ?? shell[name],
+        );
+        if (expanded.missing.length > 0) {
+          yield* Effect.logWarning("Left out MCP servers whose environment variables aren't set.", {
+            threadId,
+            missing: expanded.missing,
+          });
+        }
+        return agentTools(expanded.servers, tools.disabledSkills);
+      });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
       const promptSuggestionStore = yield* SubscriptionRef.make<
@@ -572,11 +608,9 @@ export const layerWithOptions = (
               device: false,
               tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
             };
-          const settings = yield* serverSettings.value.getSettings;
-          let projectId: ProjectId | null = null;
           return yield* Effect.gen(function* () {
+            const settings = yield* serverSettings.value.getSettings;
             const thread = yield* projectionStore.getThread(threadId);
-            projectId = thread.projectId;
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
               (entry) => entry.enableAgentBrowserAccess !== undefined,
@@ -595,13 +629,10 @@ export const layerWithOptions = (
                     settings.enableDeviceSupport &&
                     !deviceOverridden &&
                     settings.enableAgentDeviceAccess,
-                  // Like browser and device access, a missing project gets no user MCP servers.
-                  tools: resolveAgentTools(
-                    {
-                      ...resolveProjectSettings(settings, thread.projectId).settings,
-                      mcpServers: {},
-                    },
-                    null,
+                  // Project tool settings are keyed by id, so they apply without the project.
+                  tools: yield* withEnvironmentReferences(
+                    threadId,
+                    resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
                   ),
                 };
             }
@@ -609,31 +640,49 @@ export const layerWithOptions = (
             return {
               browser: effective.enableAgentBrowserAccess,
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
-              tools: resolveAgentTools(settings, thread.projectId),
+              tools: yield* withEnvironmentReferences(
+                threadId,
+                resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+              ),
             };
           }).pipe(
-            Effect.catch((cause) => {
-              // Without a project ID, a fallback could enable a project-disabled skill.
-              if (
-                projectId === null &&
-                Object.values(settings.projectSettingsOverrides).some((entry) =>
-                  Object.values(entry.disabledSkills ?? {}).some(Boolean),
-                )
-              ) {
-                return Effect.fail(cause);
-              }
-              const effective = resolveProjectSettings(settings, projectId).settings;
-              return Effect.logWarning(
-                "Could not resolve agent access; withholding browser, device and user MCP servers.",
-                { threadId, cause },
-              ).pipe(
-                Effect.as({
+            Effect.catch((cause) =>
+              Effect.gen(function* () {
+                const thread = yield* projectionStore.getThread(threadId).pipe(Effect.option);
+                const projectId = Option.isSome(thread) ? thread.value.projectId : null;
+                const settings = yield* serverSettings.value.getSettings.pipe(Effect.option);
+                // Without a project ID, a fallback could enable a project-disabled skill.
+                if (
+                  Option.isSome(settings) &&
+                  projectId === null &&
+                  Object.values(settings.value.projectSettingsOverrides).some((entry) =>
+                    Object.values(entry.disabledSkills ?? {}).some(Boolean),
+                  )
+                ) {
+                  return yield* cause;
+                }
+                yield* Effect.logWarning(
+                  "Could not resolve agent access; withholding browser, device and user MCP servers.",
+                  { threadId, cause },
+                );
+                // Servers can be withheld, but skills belong to the provider: every skill still
+                // known to be off stays off.
+                const settingsOff = Option.isSome(settings)
+                  ? resolveProjectSettings(settings.value, projectId).settings.disabledSkills
+                  : [];
+                const lastKnown = (yield* mcpSessions.read(threadId))?.tools?.disabledSkills ?? [];
+                const threadOff = Option.isSome(thread)
+                  ? Object.entries(thread.value.toolOverrides?.skills ?? {}).flatMap(([name, on]) =>
+                      on ? [] : [name],
+                    )
+                  : [];
+                return {
                   browser: false,
                   device: false,
-                  tools: resolveAgentTools({ ...effective, mcpServers: {} }, null),
-                }),
-              );
-            }),
+                  tools: agentTools([], [...settingsOff, ...lastKnown, ...threadOff]),
+                };
+              }),
+            ),
           );
         },
       );
