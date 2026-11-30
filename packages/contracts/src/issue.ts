@@ -611,6 +611,11 @@ export const StandaloneIssueTrackerDescriptor = Schema.Struct({
   displayName: TrimmedNonEmptyString,
   /** Where the tracker is served from; what `IssueRef.host` carries for its issues. */
   host: TrimmedNonEmptyString,
+  /**
+   * Another host whose issue links the tracker reads, such as the Linear-compatible server it is
+   * pointed at. Its issues still carry `host`. Absent from older servers and most trackers.
+   */
+  webHost: Schema.optional(TrimmedNonEmptyString),
   /** What the tracker calls its container, in the singular: "team" on Linear, "project" on Jira. */
   scopeNoun: TrimmedNonEmptyString,
   credential: Schema.Struct({

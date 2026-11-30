@@ -23,6 +23,11 @@ function issuePath(url: URL) {
   return scope === undefined ? null : { workspace, scope, key };
 }
 
+/** Whether `url` has a Linear issue link's shape, on any host. */
+export function isLinearShapedIssueUrl(url: URL): boolean {
+  return url.protocol === "https:" && issuePath(url) !== null;
+}
+
 /**
  * `https://linear.app/<workspace>/issue/<TEAM>-<n>[/<slug>]`, keeping the workspace; also on
  * `webHost`, a Linear-compatible server's, which is keyed as Linear so its bindings still match.

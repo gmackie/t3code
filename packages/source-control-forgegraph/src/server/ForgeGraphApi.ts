@@ -42,7 +42,7 @@ export class ForgeGraphApiError extends Schema.TaggedError<ForgeGraphApiError>()
 
 export interface ForgeGraphApiRequest {
   readonly operation: string;
-  readonly method?: "GET" | "POST" | "DELETE";
+  readonly method?: "GET" | "POST" | "PATCH" | "DELETE";
   /** Below `/api`, query string included, e.g. `/fg/prs/<id>`. */
   readonly path: string;
   readonly body?: unknown;

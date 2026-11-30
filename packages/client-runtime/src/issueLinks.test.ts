@@ -160,6 +160,41 @@ describe("resolveIssueLinkTarget", () => {
     ]).toEqual(["p2", "p1"]);
   });
 
+  it("reads a link on the Linear-compatible server the environment's tracker is pointed at", () => {
+    const linear = {
+      tracker: IssueTrackerKind.make("linear"),
+      displayName: "Linear",
+      host: "linear.app",
+      scopeNoun: "team",
+      credential: { label: "Personal API key", helpUrl: null },
+      connected: true,
+      account: "julius",
+      detail: null,
+      workspace: "gmacko",
+      scopes: [],
+    };
+    const bindings = {
+      [ProjectId.make("p1")]: { tracker: IssueTrackerKind.make("linear"), scope: "CREA2" },
+    };
+    const url = "https://tasks.gmac.io/gmacko/issue/CREA2-9";
+    const pointed = resolveIssueLinkTarget({
+      url,
+      projects,
+      trackers: { trackers: [{ ...linear, webHost: "tasks.gmac.io" }], bindings },
+    });
+    expect(pointed?.ref).toEqual({
+      projectId: "p1",
+      tracker: "linear",
+      host: "linear.app",
+      scope: "CREA2",
+      key: "CREA2-9",
+    });
+    // A server not pointed there, or an older one that does not say, leaves it an ordinary link.
+    expect(
+      resolveIssueLinkTarget({ url, projects, trackers: { trackers: [linear], bindings } }),
+    ).toBeNull();
+  });
+
   it.each([
     "https://github.com.evil.example/acme/web/issues/7",
     "https://github.com/acme/web/pull/7",
@@ -173,7 +208,9 @@ describe("mayContainStandaloneIssueLink", () => {
     ["[issue](https://linear.app/acme/issue/WEB-17)", true],
     ["[issue](https://LINEAR.APP/acme/issue/WEB-17)", true],
     ["[issue](https://linear.app:443/acme/issue/WEB-17)", true],
+    ["[issue](https://tasks.gmac.io/gmacko/issue/CREA2-9)", true],
     ["[issue](https://github.com/acme/web/issues/7)", false],
+    ["[docs](https://example.com/acme/issue/tracker)", false],
   ])("classifies %s as %s", (text, expected) => {
     expect(mayContainStandaloneIssueLink(text)).toBe(expected);
   });

@@ -422,7 +422,7 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
     const api: StandaloneIssueTrackerApi = {
       kind: LinearApi.KIND,
       capabilities: CAPABILITIES,
-      standalone: DESCRIPTOR,
+      standalone: webHost === null ? DESCRIPTOR : { ...DESCRIPTOR, webHost },
       parseIssueUrl: (url) => parseLinearIssueUrl(url, webHost),
       unreadIssueUrlReason: (url) => unreadLinearIssueUrl(url, webHost),
 

@@ -103,8 +103,12 @@ describe("ForgeGraphSourceControlProvider.createChangeRequest", () => {
       const marked = yield* create({ title: "[WIP] CREA2-9: add exports", draft: true });
       assert.strictEqual((marked[0] as { title: string }).title, "[WIP] CREA2-9: add exports");
 
+      // A FORGE-502 server reads the flag; an older one ignores it and Forgejo reads the title.
+      assert.strictEqual((draft[0] as { draft?: boolean }).draft, true);
+
       const ready = yield* create({ title: "CREA2-9: add exports" });
       assert.strictEqual((ready[0] as { title: string }).title, "CREA2-9: add exports");
+      assert.notProperty(ready[0], "draft");
     }),
   );
 });

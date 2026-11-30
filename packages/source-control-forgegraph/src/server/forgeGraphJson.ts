@@ -491,6 +491,7 @@ export function toViewerPermissions(pull: ForgeGraphPull): PullRequestViewerPerm
       ? (["enable-auto-merge"] as const)
       : []),
     ...(armed ? (["disable-auto-merge"] as const) : []),
+    ...(open ? ([isDraftPull(pull) ? "ready" : "draft"] as const) : []),
     ...(open && pull.status !== "merging" ? (["close"] as const) : []),
   ];
   return {
@@ -501,7 +502,7 @@ export function toViewerPermissions(pull: ForgeGraphPull): PullRequestViewerPerm
     requestReviewers: false,
     updateMethods: [],
     labels: false,
-    editChangeRequest: false,
+    editChangeRequest: open,
   };
 }
 

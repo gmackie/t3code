@@ -286,6 +286,7 @@ describe("ForgeGraphPullRequestProvider", () => {
       assert.deepStrictEqual(result.viewerPermissions.actions, [
         "merge",
         "enable-auto-merge",
+        "draft",
         "close",
       ]);
       assert.deepStrictEqual(result.mergeCapabilities, { merge: true, squash: true, rebase: true });
@@ -298,7 +299,52 @@ describe("ForgeGraphPullRequestProvider", () => {
         { ...repositoryRoutes, ...byNumber, "GET /fg/prs/cs-33": detail({ prBackend: "native" }) },
         (provider) => provider.getViewerPermissions(target),
       );
-      assert.deepStrictEqual(result.actions, ["merge", "close"]);
+      assert.deepStrictEqual(result.actions, ["merge", "draft", "close"]);
+    }),
+  );
+
+  it.effect("edits a pull request and toggles its draft through FORGE-502's PATCH route", () =>
+    Effect.gen(function* () {
+      const routes = {
+        ...repositoryRoutes,
+        ...byNumber,
+        "GET /fg/prs/cs-33": detail(),
+        "PATCH /fg/prs/cs-33": detail(),
+      };
+      const { fake } = yield* run(routes, (provider) =>
+        Effect.gen(function* () {
+          yield* provider.updateChangeRequest!({ ...target, title: "T3CODE-26: new title" });
+          yield* provider.updateChangeRequest!({ ...target, body: "New body" });
+          yield* provider.runAction({ ...target, action: "draft" });
+          yield* provider.runAction({ ...target, action: "ready" });
+        }),
+      );
+      assert.deepStrictEqual(
+        fake.writes().map((write) => [write.method, write.path, write.body]),
+        [
+          ["PATCH", "/fg/prs/cs-33", { title: "T3CODE-26: new title" }],
+          ["PATCH", "/fg/prs/cs-33", { body: "New body" }],
+          ["PATCH", "/fg/prs/cs-33", { draft: true }],
+          ["PATCH", "/fg/prs/cs-33", { draft: false }],
+        ],
+      );
+
+      const wip = yield* run(
+        { ...routes, "GET /fg/prs/cs-33": detail({ title: "WIP: T3CODE-26: skip ledger tests" }) },
+        (provider) => provider.getViewerPermissions(target),
+      );
+      assert.deepStrictEqual(wip.result.actions, ["merge", "enable-auto-merge", "ready", "close"]);
+      assert.isTrue(wip.result.editChangeRequest);
+
+      // A server from before FORGE-502 has no PATCH route.
+      const older = yield* run(
+        { ...repositoryRoutes, ...byNumber, "GET /fg/prs/cs-33": detail() },
+        (provider) => Effect.flip(provider.runAction({ ...target, action: "ready" })),
+      );
+      assert.strictEqual(
+        older.result.detail,
+        "This ForgeGraph server does not edit pull requests yet.",
+      );
     }),
   );
 
@@ -502,7 +548,7 @@ describe("ForgeGraphPullRequestProvider against a FORGE-138 server", () => {
         rebase: false,
       });
       // Native when-green waits on FORGE-138 item 7.
-      assert.deepStrictEqual(result.viewerPermissions.actions, ["merge", "close"]);
+      assert.deepStrictEqual(result.viewerPermissions.actions, ["merge", "draft", "close"]);
       assert.isFalse(fake.sent.some((r) => r.path === "/fg/prs" || r.path === "/fg/ci/gate"));
     }),
   );
@@ -578,7 +624,7 @@ describe("ForgeGraphPullRequestProvider merge-when-green and threads (FORGE-138 
             return permissions;
           }),
       );
-      assert.deepStrictEqual(result.actions, ["merge", "enable-auto-merge", "close"]);
+      assert.deepStrictEqual(result.actions, ["merge", "enable-auto-merge", "draft", "close"]);
       assert.deepStrictEqual(
         fake.writes().map((write) => write.body),
         [{ strategy: "merge", whenGreen: true, expectedHeadSha: head }],
@@ -616,6 +662,7 @@ describe("ForgeGraphPullRequestProvider merge-when-green and threads (FORGE-138 
       assert.deepStrictEqual(result.viewerPermissions.actions, [
         "merge",
         "disable-auto-merge",
+        "draft",
         "close",
       ]);
       assert.deepStrictEqual(

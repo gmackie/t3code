@@ -44,7 +44,7 @@ const CAPABILITIES: PullRequestCapabilities = {
     verdicts: ["approve", "request-changes", "comment"],
   },
   reviewers: { request: false, listCandidates: false },
-  edit: { changeRequest: false, comment: false },
+  edit: { changeRequest: true, comment: false },
 };
 
 const UNAVAILABLE_REQUIREMENT = {
@@ -147,6 +147,32 @@ export const makeWith = Effect.fn("ForgeGraphPullRequestProvider.makeWith")(func
     api
       .request({ operation, method: "POST", path, body })
       .pipe(Effect.asVoid, Effect.mapError(fromApi));
+
+  /** FORGE-502's edit route; a server without it answers 404 or 405. */
+  const edit = (
+    operation: string,
+    input: PullRef,
+    body: { readonly title?: string; readonly body?: string; readonly draft?: boolean },
+  ) =>
+    readPullFresh(operation, input).pipe(
+      Effect.flatMap((pull) =>
+        api
+          .request({
+            operation,
+            method: "PATCH",
+            path: `/fg/prs/${encodeURIComponent(pull.id)}`,
+            body,
+          })
+          .pipe(
+            Effect.asVoid,
+            Effect.mapError((error) =>
+              error.status === 404 || error.status === 405
+                ? failure(operation, "This ForgeGraph server does not edit pull requests yet.")
+                : fromApi(error),
+            ),
+          ),
+      ),
+    );
 
   /** A FORGE-147 route's 404 is a server without it; its 501 is a pull request without a diff. */
   const fromDiffApi = (error: ForgeGraphApi.ForgeGraphApiError) =>
@@ -481,6 +507,9 @@ export const makeWith = Effect.fn("ForgeGraphPullRequestProvider.makeWith")(func
             return yield* merge({ ...input, whenGreen: true });
           case "disable-auto-merge":
             return yield* cancelAutoMerge(input);
+          case "ready":
+          case "draft":
+            return yield* edit("runAction", input, { draft: input.action === "draft" });
           case "close": {
             const pull = yield* readPullFresh("close", input);
             if (Json.stateOf(pull) !== "open") return;
@@ -492,6 +521,15 @@ export const makeWith = Effect.fn("ForgeGraphPullRequestProvider.makeWith")(func
               `ForgeGraph cannot ${input.action} from T3 Code yet.`,
             );
         }
+      },
+      (effect, input) => effect.pipe(afterWrite(input)),
+    ),
+    updateChangeRequest: Effect.fn("ForgeGraphPullRequestProvider.updateChangeRequest")(
+      function* (input) {
+        yield* edit("updateChangeRequest", input, {
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.body === undefined ? {} : { body: input.body }),
+        });
       },
       (effect, input) => effect.pipe(afterWrite(input)),
     ),

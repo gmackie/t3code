@@ -259,11 +259,13 @@ export const makeWith = Effect.fn("ForgeGraphSourceControlProvider.makeWith")(fu
                 vcsType: "git",
                 changeId: branch,
                 repositorySlug: found.appSlug ?? found.repository.slug,
-                // ForgeGraph has no draft flag; Forgejo, its PR backend, reads a WIP title as one.
+                // FORGE-502 servers read `draft` (a native draft drops the marker); older ones
+                // ignore it, and Forgejo, the PR backend, reads the WIP title as a draft.
                 title:
                   input.draft === true && !Json.isDraftTitle(input.title)
                     ? `${Json.DRAFT_TITLE_PREFIX}${input.title}`
                     : input.title,
+                ...(input.draft === true ? { draft: true } : {}),
                 body,
                 branch,
                 base: input.target?.refName ?? input.baseRefName,

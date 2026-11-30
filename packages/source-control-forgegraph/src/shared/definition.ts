@@ -103,6 +103,8 @@ export const definition = defineSourceControl({
     "merge",
     "enable-auto-merge",
     "disable-auto-merge",
+    "ready",
+    "draft",
     "close",
   ] as const),
   checkoutCommand: ({ headBranch }) =>
