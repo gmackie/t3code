@@ -1074,3 +1074,34 @@ it.effect("keeps background renewal going after a temporary failure", () => {
     assert.equal(stored.record().tokens?.access_token, "at-2");
   }).pipe(Effect.provide(layer(issuer, undefined, stored, { renewInBackground: true })));
 });
+
+it.effect("renews a short-lived token at most every half hour while idle", () => {
+  const issuer = fleetIssuer(600);
+  const stored = new WatchedSecrets();
+  return Effect.gen(function* () {
+    yield* signedIn;
+    for (let minute = 0; minute < 180; minute += 1) yield* issuer.advance("1 minute");
+    assert.isAtLeast(issuer.state.refreshes.length, 4);
+    assert.isAtMost(issuer.state.refreshes.length, 6);
+    assert.isFalse(issuer.state.revoked);
+  }).pipe(Effect.provide(layer(issuer, undefined, stored, { renewInBackground: true })));
+});
+
+it.effect("an interrupted retry pause leaves the stored sign-in unchanged", () => {
+  const issuer = fleetIssuer();
+  const stored = new WatchedSecrets();
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    const server = yield* remoteAuth.resolveServer("linear", null);
+    yield* issuer.advance("2 hours");
+    const before = stored.record();
+    issuer.state.failures = [503];
+    const request = yield* remoteAuth
+      .accessToken(server)
+      .pipe(Effect.forkChild({ startImmediately: true }));
+    yield* advanceUntil(issuer, () => issuer.state.refreshes.length === 1, "1 millis", 1000);
+    yield* Fiber.interrupt(request);
+    assert.deepEqual(stored.record(), before);
+    assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "at-2");
+  }).pipe(Effect.provide(layer(issuer, undefined, stored, { refreshRetryDelay: "10 seconds" })));
+});

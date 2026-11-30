@@ -144,9 +144,11 @@ const REFRESH_RETRY_DELAY = Duration.seconds(3);
 const RENEWAL_INTERVAL_MS = 5 * 60_000;
 const RENEWAL_JITTER_MS = 60_000;
 const RENEWAL_LEAD_MS = 15 * 60_000;
+/** Short-lived tokens are renewed for expiry at most this often while idle. */
+const RENEWAL_MIN_GAP_MS = 30 * 60_000;
 /** Sliding grants (30 days at most issuers) never lapse when every grant is used daily. */
 const RENEWAL_MAX_AGE_MS = 24 * 60 * 60_000;
-const RENEWAL_BACKOFF_BASE_MS = 60_000;
+const RENEWAL_BACKOFF_BASE_MS = 10 * 60_000;
 const RENEWAL_BACKOFF_MAX_MS = 60 * 60_000;
 
 const secretName = (server: McpOAuthServer) =>
@@ -203,11 +205,16 @@ const needsSignIn = (server: McpOAuthServer, record: StoredSignIn) =>
     (!record.tokens?.refresh_token || !record.redirectUrl || !grantClient(record, server)));
 
 /** Records without `refreshedAt` predate background renewal and are renewed once at startup. */
-const renewalDue = (record: StoredSignIn, now: number) =>
-  Boolean(record.tokens?.refresh_token) &&
-  ((record.expiresAt !== undefined && record.expiresAt - now <= RENEWAL_LEAD_MS) ||
-    record.refreshedAt === undefined ||
-    now - record.refreshedAt >= RENEWAL_MAX_AGE_MS);
+const renewalDue = (record: StoredSignIn, now: number) => {
+  if (!record.tokens?.refresh_token) return false;
+  if (record.refreshedAt === undefined || now - record.refreshedAt >= RENEWAL_MAX_AGE_MS)
+    return true;
+  return (
+    record.expiresAt !== undefined &&
+    record.expiresAt - now <= RENEWAL_LEAD_MS &&
+    now - record.refreshedAt >= RENEWAL_MIN_GAP_MS
+  );
+};
 
 const isOAuthServer = (
   name: string,
@@ -644,73 +651,77 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
   ) =>
     grantLocks.withLock(
       secretName(server),
-      Effect.gen(function* () {
-        const record = yield* load(server);
-        if (record.tokens === undefined || record.redirectUrl === undefined) {
-          return yield* fail(server.name, `Sign in to ${server.name} in Settings → Tools.`);
-        }
-        if (needsSignIn(server, record)) {
-          return yield* fail(server.name, `${server.name} needs you to sign in again.`);
-        }
-        const grantId = record.grantId ?? null;
-        if (observed !== undefined && observed.grantId !== grantId) {
-          return yield* new McpTokenRefreshUnavailable({
-            server: server.name,
-            detail: `The sign-in for ${server.name} changed. Start the request again.`,
-          });
-        }
-        const now = yield* Clock.currentTimeMillis;
-        const current = { accessToken: record.tokens.access_token, grantId };
-        if (reason === "renewal") {
-          // Another request may have renewed it while this one waited for the lock.
-          if (!record.needsAuth && !renewalDue(record, now)) return current;
-        } else if (
-          !record.needsAuth &&
-          tokenIsFresh(record, now) &&
-          (reason === "expiry" ||
-            (observed !== undefined && observed.accessToken !== record.tokens.access_token))
-        ) {
-          return current;
-        }
-        const refreshToken = record.tokens.refresh_token;
-        if (!refreshToken) {
-          yield* save(server, { ...record, needsAuth: true });
-          return yield* fail(server.name, `${server.name} needs you to sign in again.`);
-        }
-        const redirectUrl = record.redirectUrl;
-        const provider = makeProvider(server, record, redirectUrl, now, {});
-        const clientInformation = grantClient(record, server);
-        if (!clientInformation) {
-          yield* save(server, { ...record, needsAuth: true });
-          return yield* fail(server.name, `${server.name} needs you to sign in again.`);
-        }
-        const attempt = requestRefresh(server, record, provider, clientInformation, refreshToken);
-        let result = yield* attempt;
-        // A lost response (the issuer rotated, the reply never came) and a reuse
-        // rejection inside the issuer's grace window both clear on one retry with
-        // the same token. Only a refusal that survives it ends the grant.
-        if (Result.isFailure(result) && result.failure !== "client") {
-          yield* Effect.sleep(refreshRetryDelay);
-          result = yield* attempt;
-        }
-        if (Result.isFailure(result)) {
-          if (result.failure !== "temporary") {
-            delete record.tokens.refresh_token;
-            if (result.failure === "client") delete record.clients[redirectUrl];
-            record.needsAuth = true;
-            yield* save(server, record);
+      // Each request and the save after it are atomic; the pause between attempts
+      // is not, so shutdown never waits on it. Interrupted there, nothing changed.
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const record = yield* load(server);
+          if (record.tokens === undefined || record.redirectUrl === undefined) {
+            return yield* fail(server.name, `Sign in to ${server.name} in Settings → Tools.`);
+          }
+          if (needsSignIn(server, record)) {
             return yield* fail(server.name, `${server.name} needs you to sign in again.`);
           }
-          return yield* new McpTokenRefreshUnavailable({
-            server: server.name,
-            detail: `Could not refresh ${server.name}. Try the request again.`,
-          });
-        }
-        record.discovery = result.success.discovery;
-        setTokens(record, result.success.tokens, redirectUrl, yield* Clock.currentTimeMillis);
-        yield* save(server, record);
-        return { accessToken: result.success.tokens.access_token, grantId };
-      }).pipe(Effect.uninterruptible),
+          const grantId = record.grantId ?? null;
+          if (observed !== undefined && observed.grantId !== grantId) {
+            return yield* new McpTokenRefreshUnavailable({
+              server: server.name,
+              detail: `The sign-in for ${server.name} changed. Start the request again.`,
+            });
+          }
+          const now = yield* Clock.currentTimeMillis;
+          const current = { accessToken: record.tokens.access_token, grantId };
+          if (reason === "renewal") {
+            // Another request may have renewed it while this one waited for the lock.
+            if (!record.needsAuth && !renewalDue(record, now)) return current;
+          } else if (
+            !record.needsAuth &&
+            tokenIsFresh(record, now) &&
+            (reason === "expiry" ||
+              (observed !== undefined && observed.accessToken !== record.tokens.access_token))
+          ) {
+            return current;
+          }
+          const refreshToken = record.tokens.refresh_token;
+          if (!refreshToken) {
+            yield* save(server, { ...record, needsAuth: true });
+            return yield* fail(server.name, `${server.name} needs you to sign in again.`);
+          }
+          const redirectUrl = record.redirectUrl;
+          const provider = makeProvider(server, record, redirectUrl, now, {});
+          const clientInformation = grantClient(record, server);
+          if (!clientInformation) {
+            yield* save(server, { ...record, needsAuth: true });
+            return yield* fail(server.name, `${server.name} needs you to sign in again.`);
+          }
+          const attempt = requestRefresh(server, record, provider, clientInformation, refreshToken);
+          let result = yield* attempt;
+          // A lost response (the issuer rotated, the reply never came) and a reuse
+          // rejection inside the issuer's grace window both clear on one retry with
+          // the same token. Only a refusal that survives it ends the grant.
+          if (Result.isFailure(result) && result.failure !== "client") {
+            yield* restore(Effect.sleep(refreshRetryDelay));
+            result = yield* attempt;
+          }
+          if (Result.isFailure(result)) {
+            if (result.failure !== "temporary") {
+              delete record.tokens.refresh_token;
+              if (result.failure === "client") delete record.clients[redirectUrl];
+              record.needsAuth = true;
+              yield* save(server, record);
+              return yield* fail(server.name, `${server.name} needs you to sign in again.`);
+            }
+            return yield* new McpTokenRefreshUnavailable({
+              server: server.name,
+              detail: `Could not refresh ${server.name}. Try the request again.`,
+            });
+          }
+          record.discovery = result.success.discovery;
+          setTokens(record, result.success.tokens, redirectUrl, yield* Clock.currentTimeMillis);
+          yield* save(server, record);
+          return { accessToken: result.success.tokens.access_token, grantId };
+        }),
+      ),
     );
 
   const accessToken: McpRemoteAuthShape["accessToken"] = Effect.fn("McpRemoteAuth.accessToken")(
