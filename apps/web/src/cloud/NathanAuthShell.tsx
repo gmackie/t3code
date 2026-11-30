@@ -1,5 +1,5 @@
 import { buildConnectClerkAuthorizeUrl, CONNECT_OAUTH_SCOPES } from "@t3tools/shared/connectAuth";
-import { encodeOidcClientState, isAllowedOidcReturnTarget } from "@t3tools/shared/oidcAuth";
+import { encodeOidcClientState, oidcSignInReturn } from "@t3tools/shared/oidcAuth";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 import {
@@ -10,6 +10,7 @@ import { oidcPublicConfig, type OidcPublicConfig } from "./publicConfig";
 
 const VERIFIER_KEY = "t3code.oidc.verifier";
 const STATE_KEY = "t3code.oidc.state";
+// The signed-in session outlives a desktop restart; the one-shot PKCE values stay per-window.
 const SESSION_KEY = "t3code.oidc.session";
 const EXCHANGED_KEY = "t3code.oidc.exchanged-code";
 
@@ -85,7 +86,22 @@ export default function NathanAuthShell({ children }: { readonly children: React
   }, [callback, config]);
 
   const openAuthPrompt = () => {
-    if (config) void startOidcSignIn(config);
+    if (!config) return;
+    void startOidcSignIn(config).then(
+      async (callbackUrl) => {
+        // Desktop: the main process received the code; finish here, where the verifier lives.
+        if (!callbackUrl) return;
+        const stored = await completeOidcCallback(config, new URL(callbackUrl));
+        if (!stored) {
+          setLoadFailed(true);
+          return;
+        }
+        writeStoredSession(stored);
+        setLoadFailed(false);
+        setSession(stored);
+      },
+      () => setLoadFailed(true),
+    );
   };
   const signOut = () => {
     clearOidcStorage();
@@ -106,28 +122,37 @@ export default function NathanAuthShell({ children }: { readonly children: React
   return <OidcSessionContext.Provider value={value}>{children}</OidcSessionContext.Provider>;
 }
 
-async function startOidcSignIn(config: OidcPublicConfig): Promise<void> {
+/**
+ * Starts a PKCE sign-in. On the web the page navigates away and comes back through
+ * `/oauth/callback`. On desktop the browser opens instead and this resolves with the
+ * callback URL the main process received; null when the page navigated.
+ */
+async function startOidcSignIn(config: OidcPublicConfig): Promise<string | null> {
   const verifier = base64UrlBytes(crypto.getRandomValues(new Uint8Array(32)));
   const nonce = base64UrlBytes(crypto.getRandomValues(new Uint8Array(16)));
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   const challenge = base64UrlBytes(new Uint8Array(digest));
-  const returnTo = `${window.location.origin}/oauth/callback`;
+  const receiveOnDesktop = window.desktopBridge?.receiveConnectAuthCallback;
+  const target = oidcSignInReturn(window.location.origin, receiveOnDesktop !== undefined);
   const state = encodeOidcClientState({
     nonce,
-    ...(isAllowedOidcReturnTarget(returnTo) ? { to: returnTo } : {}),
+    ...(target.kind === "none" ? {} : { to: target.to }),
   });
   sessionStorage.setItem(VERIFIER_KEY, verifier);
   sessionStorage.setItem(STATE_KEY, state);
-  window.location.assign(
-    buildConnectClerkAuthorizeUrl({
-      authorizationEndpoint: oidcEndpoint(config.issuer, "oauth2/authorize"),
-      clientId: config.clientId,
-      redirectUri: config.redirectUri,
-      scopes: CONNECT_OAUTH_SCOPES,
-      state,
-      challenge,
-    }),
-  );
+  const authorizeUrl = buildConnectClerkAuthorizeUrl({
+    authorizationEndpoint: oidcEndpoint(config.issuer, "oauth2/authorize"),
+    clientId: config.clientId,
+    redirectUri: config.redirectUri,
+    scopes: CONNECT_OAUTH_SCOPES,
+    state,
+    challenge,
+  });
+  if (target.kind === "desktop-loopback" && receiveOnDesktop) {
+    return receiveOnDesktop(authorizeUrl);
+  }
+  window.location.assign(authorizeUrl);
+  return null;
 }
 
 async function completeOidcCallback(
@@ -207,7 +232,7 @@ async function sessionFromTokenResponse(
 }
 
 function readStoredSession(): StoredOidcSession | null {
-  const raw = sessionStorage.getItem(SESSION_KEY);
+  const raw = localStorage.getItem(SESSION_KEY) ?? sessionStorage.getItem(SESSION_KEY);
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -227,12 +252,13 @@ function readStoredSession(): StoredOidcSession | null {
 }
 
 function writeStoredSession(session: StoredOidcSession): void {
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
 }
 
 function clearOidcStorage(): void {
   sessionStorage.removeItem(VERIFIER_KEY);
   sessionStorage.removeItem(STATE_KEY);
+  localStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(EXCHANGED_KEY);
 }

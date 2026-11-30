@@ -5,10 +5,14 @@ import {
   UserProfileView,
 } from "@clerk/expo/native-components";
 import { useNavigation } from "@react-navigation/native";
+import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { AppText } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
+import { cloudAuthMode, oidcSessionStore, useCloudAuth } from "../cloud/cloudAuth";
 import { T3ConnectProfilePage } from "../cloud/T3ConnectProfilePage";
 
 const USER_PROFILE_CUSTOM_PAGES = [
@@ -22,7 +26,68 @@ const USER_PROFILE_CUSTOM_PAGES = [
 
 // Without cloud config the app has no entry point here and appLinking drops the deep link.
 export function SettingsAuthRouteScreen() {
-  return hasCloudPublicConfig() ? <ConfiguredSettingsAuthRouteScreen /> : null;
+  if (cloudAuthMode === "oidc") return <NathanSettingsAuthRouteScreen />;
+  return cloudAuthMode === "clerk" ? <ConfiguredSettingsAuthRouteScreen /> : null;
+}
+
+/** Gmacko builds: sign in with id.gmac.io, then manage T3 Connect servers. */
+function NathanSettingsAuthRouteScreen() {
+  const gt = useGT();
+  const { email, isLoaded, isSignedIn } = useCloudAuth();
+  const [pending, setPending] = useState(false);
+  const store = oidcSessionStore!;
+
+  const signIn = () => {
+    setPending(true);
+    void store.signIn().then((outcome) => {
+      setPending(false);
+      if (outcome.status === "failed") {
+        Dialog.alert(gt("Could not sign in"), outcome.message);
+      }
+    });
+  };
+
+  if (!isLoaded) return <View collapsable={false} className="flex-1 bg-sheet" />;
+
+  if (!isSignedIn) {
+    return (
+      <View collapsable={false} className="flex-1 items-center justify-center gap-4 bg-sheet px-6">
+        <AppText className="text-center text-base text-foreground-muted">
+          {gt("Sign in with your id.gmac.io account to reach your environments through T3 Connect.")}
+        </AppText>
+        <Button
+          label={gt("Sign in with id.gmac.io")}
+          tone="primary"
+          loading={pending}
+          onPress={signIn}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <View collapsable={false} className="flex-1 bg-sheet">
+      <View className="flex-row items-center justify-between gap-3 px-4 pt-4">
+        <AppText className="flex-1 text-base text-foreground" numberOfLines={1}>
+          {email ?? gt("Signed in")}
+        </AppText>
+        <Button
+          label={gt("Sign out")}
+          tone="danger"
+          size="compact"
+          onPress={() =>
+            Dialog.confirm({
+              title: gt("Sign out of T3 Connect?"),
+              message: gt("Environments reached through T3 Connect are removed from this device."),
+              confirmText: gt("Sign out"),
+              onConfirm: () => void store.signOut(),
+            })
+          }
+        />
+      </View>
+      <T3ConnectProfilePage />
+    </View>
+  );
 }
 
 function ConfiguredSettingsAuthRouteScreen() {

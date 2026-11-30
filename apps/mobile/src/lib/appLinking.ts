@@ -12,6 +12,8 @@ export function shouldHandleAppLink(url: string, cloudConfigured: boolean): bool
   return (
     !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
+    // The id.gmac.io sign-in returns here; the in-app browser session consumes it.
+    !/^t3code(-dev|-preview|-gmacko)?:\/\/callback\/*$/.test(route) &&
     !/^t3code(-dev|-preview|-gmacko)?:\/*$/.test(url) &&
     (cloudConfigured || !CLOUD_ONLY_LINK_PATH.test(route))
   );
