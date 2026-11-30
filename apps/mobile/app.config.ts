@@ -512,6 +512,12 @@ const config: ExpoConfig = {
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },
+    // Gmacko builds sign in with Nathan (id.gmac.io) instead of Clerk.
+    oidc: {
+      issuer: repoEnv.T3CODE_OIDC_ISSUER ?? null,
+      clientId: repoEnv.T3CODE_OIDC_CLIENT_ID ?? null,
+      redirectUri: repoEnv.T3CODE_OIDC_REDIRECT_URI ?? null,
+    },
     clerk: {
       publishableKey: repoEnv.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? null,
       jwtTemplate: repoEnv.EXPO_PUBLIC_CLERK_JWT_TEMPLATE ?? null,

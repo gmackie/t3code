@@ -22,6 +22,11 @@ export interface CloudPublicConfig {
   readonly relay: {
     readonly url: string | null;
   };
+  readonly oidc: {
+    readonly issuer: string | null;
+    readonly clientId: string | null;
+    readonly redirectUri: string | null;
+  };
   readonly observability: {
     readonly tracesUrl: string | null;
     readonly tracesDataset: string | null;
@@ -57,13 +62,23 @@ function normalizeSecureUrl(value: unknown): string | null {
 }
 
 export function resolveCloudPublicConfig(extra: ExpoExtra = Constants.expoConfig?.extra) {
+  const relayUrl = normalizeSecureRelayUrl(trimNonEmpty(extra?.relay?.url) ?? "");
   return {
     clerk: {
       publishableKey: trimNonEmpty(extra?.clerk?.publishableKey),
       jwtTemplate: trimNonEmpty(extra?.clerk?.jwtTemplate),
     },
     relay: {
-      url: normalizeSecureRelayUrl(trimNonEmpty(extra?.relay?.url) ?? ""),
+      url: relayUrl,
+    },
+    oidc: {
+      issuer: normalizeSecureUrl(extra?.oidc?.issuer),
+      clientId: trimNonEmpty(extra?.oidc?.clientId),
+      // The id.gmac.io client is registered with the relay's callback, which
+      // forwards to the app scheme carried in the OIDC state.
+      redirectUri:
+        normalizeSecureUrl(extra?.oidc?.redirectUri) ??
+        (relayUrl ? `${relayUrl.replace(/\/$/u, "")}/oauth/callback` : null),
     },
     observability: {
       tracesUrl: normalizeSecureUrl(extra?.observability?.tracesUrl),
@@ -73,8 +88,27 @@ export function resolveCloudPublicConfig(extra: ExpoExtra = Constants.expoConfig
   } satisfies CloudPublicConfig;
 }
 
-export function hasCloudPublicConfig(): boolean {
-  const config = resolveCloudPublicConfig();
+export interface OidcPublicConfig {
+  readonly issuer: string;
+  readonly clientId: string;
+  readonly redirectUri: string;
+  readonly relayUrl: string;
+}
+
+/** Nathan (id.gmac.io) sign-in settings, or null when this build uses Clerk or no cloud at all. */
+export function resolveOidcPublicConfig(
+  config: CloudPublicConfig = resolveCloudPublicConfig(),
+): OidcPublicConfig | null {
+  const { issuer, clientId, redirectUri } = config.oidc;
+  const relayUrl = config.relay.url;
+  if (!issuer || !clientId || !redirectUri || !relayUrl) return null;
+  return { issuer, clientId, redirectUri, relayUrl };
+}
+
+export function hasCloudPublicConfig(
+  config: CloudPublicConfig = resolveCloudPublicConfig(),
+): boolean {
+  if (resolveOidcPublicConfig(config)) return true;
   return Boolean(config.clerk.publishableKey && config.clerk.jwtTemplate && config.relay.url);
 }
 

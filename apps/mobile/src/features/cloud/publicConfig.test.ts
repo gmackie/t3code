@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { resolveCloudPublicConfig } from "./publicConfig";
+import {
+  hasCloudPublicConfig,
+  resolveCloudPublicConfig,
+  resolveOidcPublicConfig,
+} from "./publicConfig";
 
 vi.mock("expo-constants", () => ({
   default: {
@@ -25,11 +29,51 @@ describe("resolveCloudPublicConfig", () => {
       relay: {
         url: null,
       },
+      oidc: {
+        issuer: null,
+        clientId: null,
+        redirectUri: null,
+      },
       observability: {
         tracesUrl: null,
         tracesDataset: null,
         tracesToken: null,
       },
     });
+  });
+});
+
+describe("resolveOidcPublicConfig", () => {
+  it("derives the relay callback and enables cloud without Clerk", () => {
+    const config = resolveCloudPublicConfig({
+      relay: { url: "https://relay.gmacko.example" },
+      oidc: { issuer: "https://id.example.test/api/auth", clientId: "t3code-gmacko" },
+    });
+
+    expect(resolveOidcPublicConfig(config)).toEqual({
+      issuer: "https://id.example.test/api/auth",
+      clientId: "t3code-gmacko",
+      redirectUri: "https://relay.gmacko.example/oauth/callback",
+      relayUrl: "https://relay.gmacko.example",
+    });
+    expect(hasCloudPublicConfig(config)).toBe(true);
+  });
+
+  it("stays off when the relay or client id is missing", () => {
+    expect(
+      resolveOidcPublicConfig(
+        resolveCloudPublicConfig({
+          oidc: { issuer: "https://id.example.test/api/auth", clientId: "t3code-gmacko" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      resolveOidcPublicConfig(
+        resolveCloudPublicConfig({
+          relay: { url: "https://relay.gmacko.example" },
+          oidc: { issuer: "https://id.example.test/api/auth" },
+        }),
+      ),
+    ).toBeNull();
   });
 });
