@@ -53,7 +53,9 @@ function NathanSettingsAuthRouteScreen() {
     return (
       <View collapsable={false} className="flex-1 items-center justify-center gap-4 bg-sheet px-6">
         <AppText className="text-center text-base text-foreground-muted">
-          {gt("Sign in with your id.gmac.io account to reach your environments through T3 Connect.")}
+          {gt(
+            "Sign in with your id.gmac.io account to reach your environments through T3 Connect.",
+          )}
         </AppText>
         <Button
           label={gt("Sign in with id.gmac.io")}

@@ -22,7 +22,8 @@ const config = {
 };
 
 function idToken(claims: Record<string, unknown>): string {
-  const encode = (value: unknown) => base64UrlBytes(new TextEncoder().encode(JSON.stringify(value)));
+  const encode = (value: unknown) =>
+    base64UrlBytes(new TextEncoder().encode(JSON.stringify(value)));
   return `${encode({ alg: "EdDSA" })}.${encode(claims)}.signature`;
 }
 

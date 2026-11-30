@@ -34,12 +34,9 @@ describe("shouldHandleAppLink", () => {
     "t3code://expo-sharing/anything",
     "t3code-gmacko://callback/?code=abc&state=xyz",
     "t3code-gmacko://callback?code=abc&state=xyz",
-  ])(
-    "ignores lifecycle URL %s",
-    (url) => {
-      expect(shouldHandleAppLink(url, true)).toBe(false);
-    },
-  );
+  ])("ignores lifecycle URL %s", (url) => {
+    expect(shouldHandleAppLink(url, true)).toBe(false);
+  });
 });
 
 describe("file deep links", () => {

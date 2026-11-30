@@ -254,7 +254,8 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
     },
     signIn: async (): Promise<OidcSignInOutcome> => {
       const scheme = appScheme();
-      if (!scheme) return { status: "failed", message: m(msg("This build has no app link scheme.")) };
+      if (!scheme)
+        return { status: "failed", message: m(msg("This build has no app link scheme.")) };
       const returnTo = `${scheme}://callback`;
       const verifier = base64UrlBytes(ExpoCrypto.getRandomBytes(32));
       const nonce = base64UrlBytes(ExpoCrypto.getRandomBytes(16));
@@ -286,7 +287,8 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
           code_verifier: verifier,
         });
         const session = sessionFromTokenResponse(body, null, Date.now());
-        if (!session) return { status: "failed", message: m(msg("id.gmac.io returned no ID token.")) };
+        if (!session)
+          return { status: "failed", message: m(msg("id.gmac.io returned no ID token.")) };
         await persist(session);
         publish(session);
         return { status: "signed-in" };
