@@ -1,4 +1,5 @@
 {
+  "9e6638e1f0008e4c": "{count, plural, =1 {{servers} stopped renewing its sign-in. Agents can't use its tools until you reconnect below.} other {{servers} stopped renewing their sign-ins. Agents can't use their tools until you reconnect below.}}",
   "4bcfa3b976a421cf": "Nebenchat",
   "23be753133ae6950": "Thread",
   "0001ae5846061bb6": "Thread auf {machine}",

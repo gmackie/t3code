@@ -1,4 +1,4 @@
-import { msg } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { m } from "~/i18n/messages";
 import {
   AuthProvidersManageScope,
@@ -14,7 +14,13 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { toastManager } from "../ui/toast";
-import { MoreHorizontalIcon, PlusIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
+import {
+  MoreHorizontalIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useEnvironmentQuery } from "../../state/query";
@@ -31,6 +37,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../ui/alert-dialog";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -521,6 +528,7 @@ function McpServersPanel({
 }: {
   readonly persist: ReturnType<typeof usePersistToolsPatch>;
 }) {
+  const gt = useGT();
   const { scope, target, connectedEnvironments } = useSettingsScope();
   const searchableSetting = useSearchableSetting();
   const targets = useToolsTargets();
@@ -712,9 +720,24 @@ function McpServersPanel({
   const inheritedRows = isProjectScope ? rows.filter((row) => row.origin !== "project") : [];
   const canEditServers =
     canManageServers && targets.length > 0 && (!isProjectScope || canWriteSettings);
+  const signInAgain = rows
+    .filter((row) => oauthStatus.data?.[row.name]?.status === "needs-auth")
+    .map((row) => row.name);
 
   return (
     <>
+      {signInAgain.length > 0 ? (
+        <Alert variant="warning">
+          <TriangleAlertIcon aria-hidden />
+          <AlertTitle>{gt("Sign in again")}</AlertTitle>
+          <AlertDescription>
+            {gt(
+              "{count, plural, =1 {{servers} stopped renewing its sign-in. Agents can't use its tools until you reconnect below.} other {{servers} stopped renewing their sign-ins. Agents can't use their tools until you reconnect below.}}",
+              { count: signInAgain.length, servers: signInAgain.join(", ") },
+            )}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <SettingsSection
         {...searchableSetting("tools-mcp-servers")}
         title={isProjectScope ? m(msg("This project")) : m(msg("MCP servers"))}
