@@ -723,6 +723,38 @@ describe("ForgeGraphPullRequestProvider merge-when-green and threads (FORGE-138 
     }),
   );
 
+  // Forgejo's API calls every WIP pull request unmergeable, which ForgeGraph relays as conflicting.
+  it.effect("reads a WIP title as a draft whose mergeability is unknown, not conflicting", () =>
+    Effect.gen(function* () {
+      const conflicting = { mergeable: "conflicting", strategies: ["merge"], autoMerge: null };
+      const wip = yield* run(
+        {
+          ...withNumber(detail({ title: "WIP: T3CODE-26: skip ledger tests", isDraft: false })),
+          "GET /fg/prs/cs-33/mergeability": conflicting,
+        },
+        (provider) => provider.getChangeRequest(target),
+      );
+      assert.isTrue(wip.result.isDraft);
+      assert.strictEqual(wip.result.mergeability, "unknown");
+
+      const bracketed = yield* run(
+        withNumber(detail({ title: "[wip] skip ledger tests" })),
+        (provider) => provider.getChangeRequestSummary!(target),
+      );
+      assert.isTrue(bracketed.result.isDraft);
+
+      // A native pull request's conflict is the merge engine's own finding, title or not.
+      const native = yield* run(
+        {
+          ...withNumber(detail({ title: "WIP: skip ledger tests", prBackend: "native" })),
+          "GET /fg/prs/cs-33/mergeability": conflicting,
+        },
+        (provider) => provider.getChangeRequest(target),
+      );
+      assert.strictEqual(native.result.mergeability, "conflicting");
+    }),
+  );
+
   const threaded = detail({
     comments: [
       {

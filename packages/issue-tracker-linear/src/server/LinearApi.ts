@@ -56,7 +56,7 @@ export type LinearHistoryEntry = IssueHistory;
 export const KIND = LINEAR_KIND;
 const DEFAULT_API_URL = "https://api.linear.app/graphql";
 
-const LinearApiConfig = Config.all({
+export const LinearApiConfig = Config.all({
   apiUrl: Config.String("T3CODE_LINEAR_API_URL").pipe(Config.withDefault(DEFAULT_API_URL)),
 });
 

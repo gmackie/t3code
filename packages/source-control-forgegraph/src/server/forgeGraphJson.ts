@@ -346,6 +346,33 @@ export function lastActivityAt(pull: ForgeGraphPull): string {
     .reduce((latest, value) => (value > latest ? value : latest));
 }
 
+/** Forgejo's default `WORK_IN_PROGRESS_PREFIXES`, its only draft marker, matched as it does. */
+const WIP_TITLE = /^(?:\[WIP\]|WIP:)/iu;
+
+/** The prefix `pull_request_create` puts on a title to open it as a draft. */
+export const DRAFT_TITLE_PREFIX = "WIP: ";
+
+export const isDraftTitle = (title: string) => WIP_TITLE.test(title.trimStart());
+
+/** ForgeGraph's `isDraft` is a changeset not opened as a PR yet, so a WIP title also says draft. */
+const isDraftPull = (pull: ForgeGraphPull) =>
+  pull.isDraft === true || pull.status === "draft" || isDraftTitle(pull.title);
+
+/**
+ * Forgejo's API reports a work-in-progress pull request as unmergeable, which ForgeGraph's
+ * mergeability route passes on as `conflicting`; for a Forgejo-backed draft that says nothing.
+ */
+export function mergeableOf(
+  pull: ForgeGraphPull,
+  mergeability: ForgeGraphMergeability,
+): PullRequestMergeability {
+  return mergeability.mergeable === "conflicting" &&
+    pull.prBackend !== "native" &&
+    isDraftTitle(pull.title)
+    ? "unknown"
+    : mergeability.mergeable;
+}
+
 function mergeability(pull: ForgeGraphPull): PullRequestMergeability {
   return pull.merge?.status === "conflict" ? "conflicting" : "unknown";
 }
@@ -381,7 +408,7 @@ export function toChangeRequest(pull: NumberedPull, server: string): ProviderCha
     headBranch: pull.sourceBranch,
     baseBranch: pull.targetBranch,
     state: stateOf(pull),
-    isDraft: pull.isDraft ?? pull.status === "draft",
+    isDraft: isDraftPull(pull),
     mergeability: mergeability(pull),
     additions: 0,
     deletions: 0,
@@ -586,11 +613,11 @@ export function toWatchFingerprint(
     status: [
       stateOf(pull),
       pull.status,
-      pull.isDraft ?? pull.status === "draft",
+      isDraftPull(pull),
       pull.headSha ?? "",
       pull.ci ?? "",
       pull.merge?.status ?? "",
-      mergeability?.mergeable ?? "",
+      mergeability === null ? "" : mergeableOf(pull, mergeability),
       autoMerge ? `when-green:${autoMerge.strategy ?? ""}` : "",
       pull.updatedAt ?? "",
     ].join(" "),

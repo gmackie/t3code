@@ -26,7 +26,12 @@ import {
   type TrackerIssueSummary,
 } from "@t3tools/source-control-core/server/IssueTracker";
 
-import { LINEAR_HOST, parseLinearIssueUrl } from "../shared/issueUrl.ts";
+import {
+  LINEAR_HOST,
+  linearCompatibleWebHost,
+  parseLinearIssueUrl,
+  unreadLinearIssueUrl,
+} from "../shared/issueUrl.ts";
 import * as LinearApi from "./LinearApi.ts";
 
 const DESCRIPTOR: StandaloneIssueTrackerDescriptor = {
@@ -335,6 +340,8 @@ const failed = (operation: string, detail: string) =>
 export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.LinearApi> =
   Effect.gen(function* () {
     const linear = yield* LinearApi.LinearApi;
+    const { apiUrl } = yield* LinearApi.LinearApiConfig.pipe(Effect.orDie);
+    const webHost = linearCompatibleWebHost(apiUrl);
 
     const requireIdentifier = (operation: string, key: string) => {
       const identifier = parseIdentifier(key);
@@ -416,7 +423,8 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
       kind: LinearApi.KIND,
       capabilities: CAPABILITIES,
       standalone: DESCRIPTOR,
-      parseIssueUrl: parseLinearIssueUrl,
+      parseIssueUrl: (url) => parseLinearIssueUrl(url, webHost),
+      unreadIssueUrlReason: (url) => unreadLinearIssueUrl(url, webHost),
 
       probeCredential: ({ token }) =>
         linear.viewer(token).pipe(

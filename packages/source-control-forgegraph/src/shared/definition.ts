@@ -16,6 +16,7 @@ import {
 
 import {
   DEFAULT_FORGEGRAPH_SERVER,
+  forgeGraphRepositoryPath,
   forgeGraphServerOrigin,
   isForgeGraphGitHost,
 } from "./forgeGraphHosts.ts";
@@ -88,9 +89,14 @@ export const definition = defineSourceControl({
   // Repository creation goes through ForgeGraph apps, which T3 does not create.
   newRepositoryOwner: () => null,
   defaultCloneTransport: "https",
-  // ForgeGraph's page is keyed by changeset id, which a number does not carry; clients open the
-  // URL the server handed back instead.
-  changeRequestUrl: () => null,
+  // ForgeGraph's own page is keyed by changeset id, which a number does not carry, so a number
+  // names the Forgejo-mirror route this definition parses back; the gateway host serves no pages.
+  changeRequestUrl: ({ host, repository, number }) => {
+    const path = forgeGraphRepositoryPath(repository);
+    return path === null
+      ? null
+      : `https://${host.replace(/^gitgw\./u, "git.")}/${path}/pulls/${number}`;
+  },
   parseChangeRequestUrl,
   changeRequestUrlFromReferenceAutolink: () => null,
   changeRequestActions: new Set([

@@ -393,7 +393,7 @@ export const makeWith = Effect.fn("ForgeGraphPullRequestProvider.makeWith")(func
             .map((login) => ({ login, name: null, avatarUrl: null })),
           checks: Json.toChecks(gate, server),
           ...(checksState === null ? {} : { checksState }),
-          ...(mergeability === null ? {} : { mergeability: mergeability.mergeable }),
+          ...(mergeability === null ? {} : { mergeability: Json.mergeableOf(pull, mergeability) }),
           // Absent where the server cannot say whether a merge-when-green request is pending.
           ...(autoMerge === undefined
             ? {}

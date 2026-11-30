@@ -226,6 +226,7 @@ export const makeWith = Effect.fn("ForgeGraphSourceControlProvider.makeWith")(fu
           .map((pull) => toChangeRequest(pull, server));
       },
     ),
+    createsDraftChangeRequests: true,
     createChangeRequest: Effect.fn("ForgeGraphSourceControlProvider.createChangeRequest")(
       function* (input) {
         const operation = "createChangeRequest";
@@ -258,7 +259,11 @@ export const makeWith = Effect.fn("ForgeGraphSourceControlProvider.makeWith")(fu
                 vcsType: "git",
                 changeId: branch,
                 repositorySlug: found.appSlug ?? found.repository.slug,
-                title: input.title,
+                // ForgeGraph has no draft flag; Forgejo, its PR backend, reads a WIP title as one.
+                title:
+                  input.draft === true && !Json.isDraftTitle(input.title)
+                    ? `${Json.DRAFT_TITLE_PREFIX}${input.title}`
+                    : input.title,
                 body,
                 branch,
                 base: input.target?.refName ?? input.baseRefName,
