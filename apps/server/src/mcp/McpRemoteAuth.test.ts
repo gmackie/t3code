@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProjectId, type McpOAuthSignInEvent, type ServerSettings } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -177,11 +178,20 @@ const layerChangingSettings = Layer.effect(
 );
 
 const layer = (
-  provider: ReturnType<typeof makeProvider>,
+  provider: Pick<ReturnType<typeof makeProvider>, "fetch">,
   onRemoveSecret?: (name: string) => Effect.Effect<void>,
   stored?: Map<string, Uint8Array>,
+  options: Omit<McpRemoteAuth.McpRemoteAuthOptions, "fetch"> = {},
 ) =>
-  Layer.effect(McpRemoteAuth.McpRemoteAuth, McpRemoteAuth.make({ fetch: provider.fetch })).pipe(
+  Layer.effect(
+    McpRemoteAuth.McpRemoteAuth,
+    McpRemoteAuth.make({
+      fetch: provider.fetch,
+      renewInBackground: false,
+      refreshRetryDelay: 0,
+      ...options,
+    }),
+  ).pipe(
     Layer.provide(layerMemorySecrets(onRemoveSecret, stored)),
     Layer.provideMerge(
       layerChangingSettings.pipe(
@@ -311,7 +321,8 @@ it.effect("recovers from an unavailable issuer without signing in again", () => 
     assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "at-3");
     assert.deepEqual(
       provider.seen.tokenGrants.slice(1).map((form) => form.get("refresh_token")),
-      ["rt-1", "rt-1", "rt-1"],
+      // The unavailable refresh is retried once before giving up.
+      ["rt-1", "rt-1", "rt-1", "rt-1"],
     );
   }).pipe(Effect.provide(layer(provider)));
 });
@@ -837,4 +848,229 @@ it.effect("expires the GitHub grant from issuance even when the client holds the
     assert.isTrue(Result.isFailure(yield* Fiber.join(attempt)));
     assert.lengthOf(provider.polls, 0);
   }).pipe(Effect.provide(layer(provider)));
+});
+
+/**
+ * A rotating issuer with the fleet's refresh policy: a used refresh token is
+ * accepted again inside the grace window, a later reuse revokes the grant, and
+ * the grant lapses when it goes `slidingMs` without a refresh.
+ */
+const rotatingIssuer = (options: { graceMs: number; slidingMs: number; lifetime: number }) => {
+  const provider = makeProvider();
+  const tokens = new Map<string, { usedAt?: number; successor?: Record<string, unknown> }>();
+  const state = {
+    now: 0,
+    revoked: false,
+    lastRefreshAt: 0,
+    issued: 0,
+    loseResponses: 0,
+    failures: [] as Array<"invalid_grant" | 429 | 503 | "network">,
+    refreshes: [] as string[],
+  };
+  const invalidGrant = () => Response.json({ error: "invalid_grant" }, { status: 400 });
+  const mint = () => {
+    state.issued += 1;
+    tokens.set(`rt-${state.issued}`, {});
+    return {
+      access_token: `at-${state.issued}`,
+      refresh_token: `rt-${state.issued}`,
+      expires_in: options.lifetime,
+      token_type: "Bearer",
+    };
+  };
+  const fetch = async (input: string | URL, init?: RequestInit): Promise<Response> => {
+    if (String(input) !== "https://auth.example/token") return provider.fetch(input, init);
+    const form = new URLSearchParams(String(init?.body));
+    if (form.get("grant_type") === "authorization_code") {
+      state.revoked = false;
+      state.lastRefreshAt = state.now;
+      return Response.json(mint());
+    }
+    const presented = form.get("refresh_token") ?? "";
+    state.refreshes.push(presented);
+    const failure = state.failures.shift();
+    if (failure === "network") throw new TypeError("fetch failed");
+    if (failure === "invalid_grant") return invalidGrant();
+    if (failure !== undefined) return Response.json({ error: "unavailable" }, { status: failure });
+    const token = tokens.get(presented);
+    if (state.revoked || token === undefined || state.now - state.lastRefreshAt > options.slidingMs)
+      return invalidGrant();
+    if (token.usedAt !== undefined) {
+      if (state.now - token.usedAt <= options.graceMs) return Response.json(token.successor);
+      state.revoked = true;
+      return invalidGrant();
+    }
+    token.usedAt = state.now;
+    token.successor = mint();
+    state.lastRefreshAt = state.now;
+    if (state.loseResponses > 0) {
+      state.loseResponses -= 1;
+      throw new TypeError("fetch failed");
+    }
+    return Response.json(token.successor);
+  };
+  /** Moves T3's clock and the issuer's together. */
+  const advance = (duration: Duration.Input) => {
+    state.now += Duration.toMillis(Duration.fromInputUnsafe(duration));
+    return TestClock.adjust(duration);
+  };
+  return { fetch, state, advance };
+};
+
+const DAY = 24 * 60 * 60 * 1_000;
+const fleetIssuer = (lifetime = 3600) =>
+  rotatingIssuer({ graceMs: 60_000, slidingMs: 30 * DAY, lifetime });
+
+/**
+ * Steps virtual time until `done`. One large adjust can return before the
+ * renewal fiber's promise-based refresh settles, so small steps let it land.
+ */
+const advanceUntil = (
+  issuer: ReturnType<typeof rotatingIssuer>,
+  done: () => boolean,
+  step: Duration.Input,
+  limit: number,
+) =>
+  Effect.gen(function* () {
+    for (let index = 0; index < limit && !done(); index += 1) yield* issuer.advance(step);
+    assert.isTrue(done());
+  });
+
+/** A secret map that tells a test when T3 saved a sign-in. */
+class WatchedSecrets extends Map<string, Uint8Array> {
+  saves = 0;
+  override set(name: string, value: Uint8Array) {
+    super.set(name, value);
+    this.saves += 1;
+    return this;
+  }
+  record() {
+    const [bytes] = [...this.values()];
+    return JSON.parse(new TextDecoder().decode(bytes)) as {
+      tokens?: { access_token: string; refresh_token?: string };
+      needsAuth?: boolean;
+      refreshedAt?: number;
+    };
+  }
+}
+
+it.effect("renews an idle sign-in daily so a 30-day sliding grant never lapses", () => {
+  const issuer = fleetIssuer(7 * 24 * 3600);
+  const stored = new WatchedSecrets();
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    for (let day = 1; day <= 40; day += 1) {
+      const saves = stored.saves;
+      yield* advanceUntil(issuer, () => stored.saves > saves, "30 minutes", 100);
+    }
+    assert.isFalse(issuer.state.revoked);
+    assert.isAtLeast(issuer.state.refreshes.length, 40);
+    // Daily, not every five-minute check.
+    assert.isAtMost(issuer.state.refreshes.length, 41);
+    assert.deepEqual(
+      issuer.state.refreshes,
+      issuer.state.refreshes.map((_, index) => `rt-${index + 1}`),
+    );
+    assert.equal((yield* remoteAuth.status({})).linear?.status, "connected");
+  }).pipe(Effect.provide(layer(issuer, undefined, stored, { renewInBackground: true })));
+});
+
+it.effect("without background renewal the same idle grant lapses", () => {
+  const issuer = fleetIssuer(7 * 24 * 3600);
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    const server = yield* remoteAuth.resolveServer("linear", null);
+    yield* issuer.advance("31 days");
+    assert.isTrue(Result.isFailure(yield* Effect.result(remoteAuth.accessToken(server))));
+    assert.deepEqual(issuer.state.refreshes, ["rt-1", "rt-1"]);
+    assert.equal((yield* remoteAuth.status({})).linear?.status, "needs-auth");
+  }).pipe(Effect.provide(layer(issuer)));
+});
+
+it.effect("renews an access token in the background before it expires", () => {
+  const issuer = fleetIssuer();
+  const stored = new WatchedSecrets();
+  return Effect.gen(function* () {
+    yield* signedIn;
+    const saves = stored.saves;
+    yield* advanceUntil(issuer, () => stored.saves > saves, "1 minute", 60);
+    assert.deepEqual(issuer.state.refreshes, ["rt-1"]);
+    const record = stored.record();
+    assert.equal(record.tokens?.access_token, "at-2");
+    assert.isBelow(record.refreshedAt ?? Infinity, 3_600_000);
+  }).pipe(Effect.provide(layer(issuer, undefined, stored, { renewInBackground: true })));
+});
+
+it.effect("retries a refresh whose response was lost inside the issuer's grace window", () => {
+  const issuer = fleetIssuer();
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    const server = yield* remoteAuth.resolveServer("linear", null);
+    yield* issuer.advance("2 hours");
+    issuer.state.loseResponses = 1;
+    assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "at-2");
+    assert.deepEqual(issuer.state.refreshes, ["rt-1", "rt-1"]);
+    yield* issuer.advance("2 hours");
+    assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "at-3");
+    assert.deepEqual(issuer.state.refreshes, ["rt-1", "rt-1", "rt-2"]);
+    assert.isFalse(issuer.state.revoked);
+  }).pipe(Effect.provide(layer(issuer)));
+});
+
+it.effect("marks needs-auth only when invalid_grant survives one retry", () => {
+  const issuer = fleetIssuer();
+  const stored = new WatchedSecrets();
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    const server = yield* remoteAuth.resolveServer("linear", null);
+    yield* issuer.advance("2 hours");
+    issuer.state.failures = ["invalid_grant"];
+    assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "at-2");
+    assert.deepEqual(issuer.state.refreshes, ["rt-1", "rt-1"]);
+
+    yield* issuer.advance("2 hours");
+    issuer.state.failures = ["invalid_grant", "invalid_grant"];
+    const refused = yield* Effect.flip(remoteAuth.accessToken(server));
+    assert.equal(refused._tag, "McpOAuthError");
+    assert.deepEqual(issuer.state.refreshes, ["rt-1", "rt-1", "rt-2", "rt-2"]);
+    assert.equal((yield* remoteAuth.status({})).linear?.status, "needs-auth");
+    assert.isUndefined(stored.record().tokens?.refresh_token);
+  }).pipe(Effect.provide(layer(issuer, undefined, stored)));
+});
+
+it.effect("keeps the sign-in through timeouts, rate limits, 5xx and network errors", () => {
+  const issuer = fleetIssuer();
+  const stored = new WatchedSecrets();
+  return Effect.gen(function* () {
+    const remoteAuth = yield* signedIn;
+    const server = yield* remoteAuth.resolveServer("linear", null);
+    yield* issuer.advance("2 hours");
+    for (const failure of [429, 503, "network"] as const) {
+      issuer.state.failures = [failure, failure];
+      const unavailable = yield* Effect.flip(remoteAuth.accessToken(server));
+      assert.equal(unavailable._tag, "McpTokenRefreshUnavailable");
+      assert.equal((yield* remoteAuth.status({})).linear?.status, "connected");
+      const record = stored.record();
+      assert.equal(record.tokens?.refresh_token, "rt-1");
+      assert.notEqual(record.needsAuth, true);
+    }
+    assert.equal((yield* remoteAuth.accessToken(server)).accessToken, "at-2");
+  }).pipe(Effect.provide(layer(issuer, undefined, stored)));
+});
+
+it.effect("keeps background renewal going after a temporary failure", () => {
+  const issuer = fleetIssuer();
+  const stored = new WatchedSecrets();
+  return Effect.gen(function* () {
+    yield* signedIn;
+    issuer.state.failures = [503, 503];
+    yield* advanceUntil(issuer, () => issuer.state.refreshes.length === 2, "1 minute", 60);
+    const failedAt = issuer.state.now;
+    const saves = stored.saves;
+    yield* advanceUntil(issuer, () => stored.saves > saves, "1 minute", 60);
+    // The record survives the failure and a later check renews it.
+    assert.isAbove(issuer.state.now, failedAt);
+    assert.deepEqual(issuer.state.refreshes, ["rt-1", "rt-1", "rt-1"]);
+    assert.equal(stored.record().tokens?.access_token, "at-2");
+  }).pipe(Effect.provide(layer(issuer, undefined, stored, { renewInBackground: true })));
 });

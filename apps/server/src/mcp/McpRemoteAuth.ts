@@ -42,6 +42,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Random from "effect/Random";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -108,6 +109,8 @@ interface StoredSignIn {
   tokens?: OAuthTokens;
   expiresAt?: number;
   needsAuth?: boolean;
+  /** When the issuer last handed out tokens; sliding grants are renewed from it. */
+  refreshedAt?: number;
   /** The redirect URL the tokens were issued for; refresh must present the same client. */
   redirectUrl?: string;
   /** The client used for this grant, including when settings change during replacement consent. */
@@ -131,6 +134,20 @@ interface PendingSignIn {
 const SIGN_IN_TIMEOUT = Duration.minutes(10);
 /** Refresh this long before the stated expiry so a token never dies mid-request. */
 const EXPIRY_MARGIN_MS = 60_000;
+const REFRESH_TIMEOUT_MS = 30_000;
+/**
+ * Issuers accept a rotated refresh token again for about a minute, so one
+ * retry recovers a refresh whose response was lost after the issuer rotated.
+ */
+const REFRESH_RETRY_DELAY = Duration.seconds(3);
+/** Background renewal: how often to look, and how close to expiry a token gets renewed. */
+const RENEWAL_INTERVAL_MS = 5 * 60_000;
+const RENEWAL_JITTER_MS = 60_000;
+const RENEWAL_LEAD_MS = 15 * 60_000;
+/** Sliding grants (30 days at most issuers) never lapse when every grant is used daily. */
+const RENEWAL_MAX_AGE_MS = 24 * 60 * 60_000;
+const RENEWAL_BACKOFF_BASE_MS = 60_000;
+const RENEWAL_BACKOFF_MAX_MS = 60 * 60_000;
 
 const secretName = (server: McpOAuthServer) =>
   `mcp-oauth-${NodeCrypto.createHash("sha256")
@@ -156,6 +173,7 @@ function setTokens(record: StoredSignIn, tokens: OAuthTokens, redirectUrl: strin
   record.tokens = tokens;
   record.redirectUrl = redirectUrl;
   record.needsAuth = false;
+  record.refreshedAt = now;
   if (tokens.expires_in === undefined) delete record.expiresAt;
   else record.expiresAt = now + tokens.expires_in * 1_000;
 }
@@ -183,6 +201,13 @@ const needsSignIn = (server: McpOAuthServer, record: StoredSignIn) =>
   (record.deviceGrant !== undefined && record.deviceGrant !== deviceGrantFor(server)) ||
   (record.needsAuth === true &&
     (!record.tokens?.refresh_token || !record.redirectUrl || !grantClient(record, server)));
+
+/** Records without `refreshedAt` predate background renewal and are renewed once at startup. */
+const renewalDue = (record: StoredSignIn, now: number) =>
+  Boolean(record.tokens?.refresh_token) &&
+  ((record.expiresAt !== undefined && record.expiresAt - now <= RENEWAL_LEAD_MS) ||
+    record.refreshedAt === undefined ||
+    now - record.refreshedAt >= RENEWAL_MAX_AGE_MS);
 
 const isOAuthServer = (
   name: string,
@@ -212,6 +237,9 @@ const describe = (cause: unknown): string =>
 export interface McpRemoteAuthOptions {
   /** Replaces global fetch for discovery, registration and token requests. */
   readonly fetch?: FetchLike;
+  /** Renew stored sign-ins on a timer while T3 runs. Defaults to true. */
+  readonly renewInBackground?: boolean;
+  readonly refreshRetryDelay?: Duration.Input;
 }
 
 export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemoteAuthOptions = {}) {
@@ -221,6 +249,7 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
   const grantLocks = yield* KeyedLock.make<string>();
   const deviceAttempts = new Map<string, Deferred.Deferred<never, McpOAuthError>>();
   const fetchFn = options.fetch;
+  const refreshRetryDelay = options.refreshRetryDelay ?? REFRESH_RETRY_DELAY;
 
   const fail = (server: string, detail: string) => new McpOAuthError({ server, detail });
 
@@ -549,10 +578,69 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
     },
   );
 
+  type RefreshFailure = "client" | "grant" | "temporary";
+
+  /** One refresh request. It never starts a new grant, unlike interactive SDK auth. */
+  const requestRefresh = (
+    server: McpOAuthServer,
+    record: StoredSignIn,
+    provider: OAuthClientProvider,
+    clientInformation: OAuthClientInformationMixed,
+    refreshToken: string,
+  ) =>
+    Effect.tryPromise({
+      try: async () => {
+        const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
+        const fetchRefresh: FetchLike = async (url, init) => {
+          const response = await (fetchFn ?? fetch)(url, { ...init, signal });
+          if (response.status === 429 || response.status >= 500) {
+            await response.body?.cancel();
+            throw new Error("The OAuth issuer is temporarily unavailable.");
+          }
+          return response;
+        };
+        const discovery =
+          record.discovery ??
+          (await discoverOAuthServerInfo(server.transport.url, { fetchFn: fetchRefresh }));
+        const metadata =
+          discovery.authorizationServerMetadata ??
+          (await discoverAuthorizationServerMetadata(discovery.authorizationServerUrl, {
+            fetchFn: fetchRefresh,
+          }));
+        const resource = await selectResourceURL(
+          server.transport.url,
+          provider,
+          discovery.resourceMetadata,
+        );
+        const tokens = await refreshAuthorization(discovery.authorizationServerUrl, {
+          ...(metadata === undefined ? {} : { metadata }),
+          clientInformation,
+          refreshToken,
+          ...(resource === undefined ? {} : { resource }),
+          fetchFn: fetchRefresh,
+        });
+        return {
+          tokens,
+          discovery:
+            metadata === undefined
+              ? discovery
+              : { ...discovery, authorizationServerMetadata: metadata },
+        };
+      },
+      catch: (cause): RefreshFailure => {
+        if (cause instanceof InvalidClientError || cause instanceof UnauthorizedClientError)
+          return "client";
+        if (cause instanceof InvalidGrantError || cause instanceof AccessDeniedError)
+          return "grant";
+        // Timeouts, network errors, 429, 5xx and malformed replies.
+        return "temporary";
+      },
+    }).pipe(Effect.result);
+
   const renew = (
     server: McpOAuthServer,
     observed: McpOAuthCredential | undefined,
-    reason: "expiry" | "rejection",
+    reason: "expiry" | "rejection" | "renewal",
   ) =>
     grantLocks.withLock(
       secretName(server),
@@ -572,13 +660,17 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
           });
         }
         const now = yield* Clock.currentTimeMillis;
-        if (
+        const current = { accessToken: record.tokens.access_token, grantId };
+        if (reason === "renewal") {
+          // Another request may have renewed it while this one waited for the lock.
+          if (!record.needsAuth && !renewalDue(record, now)) return current;
+        } else if (
           !record.needsAuth &&
           tokenIsFresh(record, now) &&
           (reason === "expiry" ||
             (observed !== undefined && observed.accessToken !== record.tokens.access_token))
         ) {
-          return { accessToken: record.tokens.access_token, grantId };
+          return current;
         }
         const refreshToken = record.tokens.refresh_token;
         if (!refreshToken) {
@@ -592,55 +684,15 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
           yield* save(server, { ...record, needsAuth: true });
           return yield* fail(server.name, `${server.name} needs you to sign in again.`);
         }
-        // Interactive SDK auth may fall back to the authorization page on a server
-        // or network error. A background refresh must never start a new grant.
-        const result = yield* Effect.tryPromise({
-          try: async () => {
-            const signal = AbortSignal.timeout(15_000);
-            const fetchRefresh: FetchLike = async (url, init) => {
-              const response = await (fetchFn ?? fetch)(url, { ...init, signal });
-              if (response.status === 429 || response.status >= 500) {
-                await response.body?.cancel();
-                throw new Error("The OAuth issuer is temporarily unavailable.");
-              }
-              return response;
-            };
-            const discovery =
-              record.discovery ??
-              (await discoverOAuthServerInfo(server.transport.url, { fetchFn: fetchRefresh }));
-            const metadata =
-              discovery.authorizationServerMetadata ??
-              (await discoverAuthorizationServerMetadata(discovery.authorizationServerUrl, {
-                fetchFn: fetchRefresh,
-              }));
-            const resource = await selectResourceURL(
-              server.transport.url,
-              provider,
-              discovery.resourceMetadata,
-            );
-            const tokens = await refreshAuthorization(discovery.authorizationServerUrl, {
-              ...(metadata === undefined ? {} : { metadata }),
-              clientInformation,
-              refreshToken,
-              ...(resource === undefined ? {} : { resource }),
-              fetchFn: fetchRefresh,
-            });
-            return {
-              tokens,
-              discovery:
-                metadata === undefined
-                  ? discovery
-                  : { ...discovery, authorizationServerMetadata: metadata },
-            };
-          },
-          catch: (cause): "client" | "grant" | "temporary" => {
-            if (cause instanceof InvalidClientError || cause instanceof UnauthorizedClientError)
-              return "client";
-            if (cause instanceof InvalidGrantError || cause instanceof AccessDeniedError)
-              return "grant";
-            return "temporary";
-          },
-        }).pipe(Effect.result);
+        const attempt = requestRefresh(server, record, provider, clientInformation, refreshToken);
+        let result = yield* attempt;
+        // A lost response (the issuer rotated, the reply never came) and a reuse
+        // rejection inside the issuer's grace window both clear on one retry with
+        // the same token. Only a refusal that survives it ends the grant.
+        if (Result.isFailure(result) && result.failure !== "client") {
+          yield* Effect.sleep(refreshRetryDelay);
+          result = yield* attempt;
+        }
         if (Result.isFailure(result)) {
           if (result.failure !== "temporary") {
             delete record.tokens.refresh_token;
@@ -741,6 +793,48 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
       });
     }),
   );
+
+  // An idle T3 still renews every grant, so issuer grant limits never lapse
+  // while it runs. Failures back off per server; temporary ones never end a grant.
+  const backoff = new Map<string, { failures: number; notBefore: number }>();
+  const renewOne = Effect.fn("McpRemoteAuth.renewOne")(function* (
+    key: string,
+    server: McpOAuthServer,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    if ((backoff.get(key)?.notBefore ?? 0) > now) return;
+    const record = yield* load(server);
+    if (record.tokens === undefined || needsSignIn(server, record)) return;
+    if (!record.needsAuth && !renewalDue(record, now)) return;
+    const outcome = yield* Effect.exit(renew(server, undefined, "renewal"));
+    if (outcome._tag === "Success") {
+      backoff.delete(key);
+      return;
+    }
+    const failures = (backoff.get(key)?.failures ?? 0) + 1;
+    const ceiling = Math.min(RENEWAL_BACKOFF_BASE_MS * 2 ** (failures - 1), RENEWAL_BACKOFF_MAX_MS);
+    const delay = ceiling / 2 + (yield* Random.nextBetween(0, ceiling / 2));
+    backoff.set(key, { failures, notBefore: (yield* Clock.currentTimeMillis) + delay });
+    yield* Effect.logWarning(`Could not renew the ${server.name} sign-in; retrying later.`);
+  });
+  const renewAll = Effect.gen(function* () {
+    for (const [key, server] of lastReferenced) {
+      // A corrupt record must not end renewal for the others. Not logged: a
+      // JSON parse error quotes the stored record.
+      yield* renewOne(key, server).pipe(Effect.ignoreCause);
+    }
+  });
+  if (options.renewInBackground !== false) {
+    const pause = (baseMs: number) =>
+      Random.nextBetween(0, RENEWAL_JITTER_MS).pipe(
+        Effect.flatMap((jitter) => Effect.sleep(Duration.millis(baseMs + jitter))),
+      );
+    yield* Effect.forkScoped(
+      pause(0).pipe(
+        Effect.andThen(renewAll.pipe(Effect.andThen(pause(RENEWAL_INTERVAL_MS)), Effect.forever)),
+      ),
+    );
+  }
 
   return McpRemoteAuth.of({
     status,
