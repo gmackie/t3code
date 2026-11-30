@@ -901,10 +901,17 @@ const make = Effect.gen(function* () {
           ? standalone
           : { tracker: IssueTrackerKind.make(gitHost.definition.kind), link: gitHost.link };
       if (parsed === null) {
+        const page = parseUrl(url);
+        const reason =
+          page === null
+            ? null
+            : registry.standalone
+                .map((api) => api.unreadIssueUrlReason?.(page) ?? null)
+                .find((found) => found !== null);
         return yield* new IssueOperationError({
           operation: "resolveUrl",
           reason: "not-found",
-          detail: "This is not a recognised issue URL.",
+          detail: reason ?? "This is not a recognised issue URL.",
         });
       }
       const { tracker, link } = parsed;

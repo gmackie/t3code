@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -232,6 +233,40 @@ describe("LinearIssueTracker", () => {
       ]) {
         expect(api.parseIssueUrl(new URL(url)), url).toBeNull();
       }
+    }),
+  );
+
+  it.effect("parses issue links on the Linear-compatible server it is pointed at", () =>
+    Effect.gen(function* () {
+      const kanbanger = "https://tasks.gmac.io/gmacko/issue/CREA2-9";
+      const onLinear = yield* fakeLinear({}).tracker;
+      expect(onLinear.parseIssueUrl(new URL(kanbanger))).toBeNull();
+      expect(onLinear.unreadIssueUrlReason(new URL(kanbanger))).toContain("T3CODE_LINEAR_API_URL");
+      expect(onLinear.unreadIssueUrlReason(new URL("https://example.com/acme/pulls/1"))).toBeNull();
+
+      const onKanbanger = yield* fakeLinear({}).tracker.pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: { T3CODE_LINEAR_API_URL: "https://tasks.gmac.io/graphql" },
+            }),
+          ),
+        ),
+      );
+      // Keyed as Linear, so a project bound to the tracker still serves it.
+      // Clients learn the host from the descriptor, so their links resolve as the server's do.
+      expect(onLinear.standalone.webHost).toBeUndefined();
+      expect(onKanbanger.standalone.webHost).toBe("tasks.gmac.io");
+      expect(onKanbanger.parseIssueUrl(new URL(kanbanger))).toEqual({
+        host: "linear.app",
+        workspace: "gmacko",
+        scope: "CREA2",
+        key: "CREA2-9",
+      });
+      expect(
+        onKanbanger.parseIssueUrl(new URL("https://linear.app/acme/issue/ENG-1")),
+      ).toMatchObject({ key: "ENG-1" });
+      expect(onKanbanger.unreadIssueUrlReason(new URL(kanbanger))).toBeNull();
     }),
   );
 

@@ -657,6 +657,26 @@ describe("IssueService with a standalone tracker", () => {
     }),
   );
 
+  it.effect("says why a URL shaped like a standalone tracker's is not read", () =>
+    Effect.gen(function* () {
+      const reason = "tasks.example reads like a Linear-compatible tracker it is not pointed at.";
+      const standalone: StandaloneIssueTrackerApi = {
+        ...fakeStandaloneTracker(),
+        unreadIssueUrlReason: (url) => (url.host === "tasks.example" ? reason : null),
+      };
+      const service = yield* makeService({
+        projects: [project({ id: "web", repository: "acme/web" })],
+        trackers: [fakeTracker(), standalone],
+      });
+      const unread = yield* Effect.flip(
+        service.resolveUrl("https://tasks.example/acme/issue/ENG-1"),
+      );
+      expect(unread.message).toContain(reason);
+      const other = yield* Effect.flip(service.resolveUrl("https://elsewhere.example/x"));
+      expect(other.message).toContain("not a recognised issue URL");
+    }),
+  );
+
   it.effect("reads each project's team as the account it is bound with", () =>
     Effect.gen(function* () {
       const asWhom = Effect.map(IssueTrackerAccount, (account) => account ?? "first");

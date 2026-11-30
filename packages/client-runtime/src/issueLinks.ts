@@ -6,8 +6,8 @@ import {
   type RepositoryIdentity,
 } from "@t3tools/contracts";
 import {
-  LINEAR_HOST,
   LINEAR_KIND,
+  isLinearShapedIssueUrl,
   parseLinearIssueUrl,
 } from "@t3tools/issue-tracker-linear/shared/issueUrl";
 
@@ -61,28 +61,27 @@ function parseIssueLink(
   return null;
 }
 
-function parseStandaloneIssueLink(url: string) {
-  try {
-    const link = parseLinearIssueUrl(new URL(url));
-    return link === null ? null : { tracker: LINEAR_KIND, link };
-  } catch {
-    return null;
-  }
+/** `webHost` is the Linear-compatible server the environment's Linear tracker reads, if any. */
+function parseStandaloneIssueLink(url: string, webHost: string | null) {
+  const page = URL.parse(url);
+  const link = page === null ? null : parseLinearIssueUrl(page, webHost);
+  return link === null ? null : { tracker: LINEAR_KIND, link };
 }
 
-/** Whether `url` is a standalone tracker's issue link, which only bindings can resolve. */
+/**
+ * Whether `url` may be a standalone tracker's issue link, which only bindings can resolve. Its
+ * shape is enough: a Linear-compatible server's host is only known once the trackers are read.
+ */
 export function isStandaloneIssueLink(url: string): boolean {
-  return parseStandaloneIssueLink(url) !== null;
+  const page = URL.parse(url);
+  return page !== null && isLinearShapedIssueUrl(page);
 }
 
-const LINEAR_LINK_HINT_PATTERN = new RegExp(
-  `${LINEAR_HOST.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?::\\d*)?/`,
-  "i",
-);
+const ISSUE_LINK_HINT_PATTERN = /https:\/\/[^\s/]+\/[^\s/]+\/issue\/[A-Z][A-Z0-9_]*-[1-9]/i;
 
 /** A cheap pre-check, so text without such a link never asks for the bindings. */
 export function mayContainStandaloneIssueLink(text: string): boolean {
-  return LINEAR_LINK_HINT_PATTERN.test(text);
+  return ISSUE_LINK_HINT_PATTERN.test(text);
 }
 
 /**
@@ -96,8 +95,11 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
   trackers: IssueTrackerConnectionList | undefined,
   preferredProjectId: string | undefined,
 ): { readonly project: Project; readonly ref: IssueRef } | null {
-  const parsed = trackers === undefined ? null : parseStandaloneIssueLink(url);
-  if (parsed === null || trackers === undefined) return null;
+  if (trackers === undefined) return null;
+  const webHost =
+    trackers.trackers.find((connection) => connection.tracker === LINEAR_KIND)?.webHost ?? null;
+  const parsed = parseStandaloneIssueLink(url, webHost);
+  if (parsed === null) return null;
   const { tracker, link } = parsed;
   const accounts = new Set(
     [...trackers.trackers, ...(trackers.accounts ?? [])]

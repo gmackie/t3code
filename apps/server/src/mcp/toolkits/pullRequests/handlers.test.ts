@@ -546,6 +546,50 @@ describe("pull request toolkit handlers", () => {
     }),
   );
 
+  it.effect("links a ForgeGraph PR by repository and number as it does by its URL", () =>
+    Effect.gen(function* () {
+      const url = "https://git.forgegraf.com/gmackie/creator/pulls/26";
+      for (const remoteUrl of [
+        "git@git.forgegraf.com:gmackie/creator.git",
+        "ssh://git@git.forgegraf.com/gmackie/creator.git",
+        "https://git.forgegraf.com/gmackie/creator.git",
+      ]) {
+        const harness = yield* makeHarness({
+          project: makeProject({
+            canonicalKey: "git.forgegraf.com/gmackie/creator",
+            locator: { source: "git-remote", remoteName: "origin", remoteUrl },
+            provider: SourceControlProviderKind.make("forgegraph"),
+            displayName: "gmackie/creator",
+            owner: "gmackie",
+            name: "creator",
+          }),
+        });
+        const byNumber = yield* harness.call("link_pull_request", {
+          repository: "gmackie/creator",
+          number: 26,
+        });
+        expect(byNumber).toEqual({
+          host: "git.forgegraf.com",
+          repository: "gmackie/creator",
+          number: 26,
+          url,
+          alreadyLinked: false,
+        });
+        const byUrl = yield* harness.call("link_pull_request", { url });
+        expect(byUrl).toMatchObject({ number: 26, url });
+      }
+
+      // With no project identity, the ForgeGraph git host names its own URL shape.
+      const bare = yield* makeHarness({ project: makeProject(null) });
+      const onHost = yield* bare.call("link_pull_request", {
+        host: "git.forgegraf.com",
+        repository: "gmackie/creator",
+        number: 26,
+      });
+      expect(onHost.url).toBe(url);
+    }),
+  );
+
   it.effect("says when repository is not owner/repo on a known host", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ project: makeProject() });

@@ -226,6 +226,7 @@ export const makeWith = Effect.fn("ForgeGraphSourceControlProvider.makeWith")(fu
           .map((pull) => toChangeRequest(pull, server));
       },
     ),
+    createsDraftChangeRequests: true,
     createChangeRequest: Effect.fn("ForgeGraphSourceControlProvider.createChangeRequest")(
       function* (input) {
         const operation = "createChangeRequest";
@@ -258,7 +259,13 @@ export const makeWith = Effect.fn("ForgeGraphSourceControlProvider.makeWith")(fu
                 vcsType: "git",
                 changeId: branch,
                 repositorySlug: found.appSlug ?? found.repository.slug,
-                title: input.title,
+                // FORGE-502 servers read `draft` (a native draft drops the marker); older ones
+                // ignore it, and Forgejo, the PR backend, reads the WIP title as a draft.
+                title:
+                  input.draft === true && !Json.isDraftTitle(input.title)
+                    ? `${Json.DRAFT_TITLE_PREFIX}${input.title}`
+                    : input.title,
+                ...(input.draft === true ? { draft: true } : {}),
                 body,
                 branch,
                 base: input.target?.refName ?? input.baseRefName,
