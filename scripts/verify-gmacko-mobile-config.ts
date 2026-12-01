@@ -20,21 +20,40 @@ export function verifyGmackoMobileConfig(config: unknown): void {
     false,
     "GMACKO must not receive upstream OTA updates",
   );
+  const relayUrl = atPath(config, "extra", "relay", "url");
+  NodeAssert.ok(isHttpsUrl(relayUrl), "GMACKO requires an HTTPS relay URL");
+
+  // Nathan (id.gmac.io) builds sign in with OIDC and leave Clerk empty.
+  const oidcIssuer = atPath(config, "extra", "oidc", "issuer");
+  const oidcClientId = atPath(config, "extra", "oidc", "clientId");
+  if (oidcIssuer !== undefined && oidcIssuer !== null) {
+    NodeAssert.ok(isHttpsUrl(oidcIssuer), "GMACKO requires an HTTPS OIDC issuer");
+    NodeAssert.ok(
+      typeof oidcClientId === "string" && oidcClientId.trim(),
+      "GMACKO requires the OIDC client id",
+    );
+    return;
+  }
+
   const publishableKey = atPath(config, "extra", "clerk", "publishableKey");
   const jwtTemplate = atPath(config, "extra", "clerk", "jwtTemplate");
-  const relayUrl = atPath(config, "extra", "relay", "url");
   NodeAssert.ok(
     typeof publishableKey === "string" && publishableKey.startsWith("pk_live_"),
-    "GMACKO requires the production Clerk publishable key",
+    "GMACKO requires the production Clerk publishable key or an OIDC issuer",
   );
   NodeAssert.ok(
     typeof jwtTemplate === "string" && jwtTemplate.trim(),
     "GMACKO requires the Clerk JWT template",
   );
-  NodeAssert.ok(
-    typeof relayUrl === "string" && new URL(relayUrl).protocol === "https:",
-    "GMACKO requires an HTTPS relay URL",
-  );
+}
+
+function isHttpsUrl(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 if (
