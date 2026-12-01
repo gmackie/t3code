@@ -301,6 +301,8 @@ const makeHarness = Effect.fn("makePullRequestSyncHarness")(function* (options: 
           view: () => Effect.void,
           isViewed: () => false,
           viewed: Ref.get(options.viewed),
+          previewTheme: () => undefined,
+          watchPreviewTheme: () => Stream.never,
         }),
   );
 

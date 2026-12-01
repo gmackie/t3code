@@ -111,7 +111,6 @@ const agentToolsPaths = [
   "packages/provider-acp/src/server/**",
   "packages/provider-acp-registry/src/server/**",
   "packages/provider-cursor/src/server/**",
-  "packages/provider-grok/src/server/**",
   "packages/provider-opencode/src/server/**",
   "apps/server/src/mcp/resolveAgentTools.ts",
   "apps/server/src/mcp/McpRemoteAuth.ts",
@@ -273,7 +272,6 @@ export const lanes: ReadonlyArray<Lane> = [
       "provider-acp",
       "provider-acp-registry",
       "provider-cursor",
-      "provider-grok",
       "provider-opencode",
     ].flatMap((pkg) => [
       {
