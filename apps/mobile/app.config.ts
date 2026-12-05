@@ -29,6 +29,20 @@ const observeEndpointUrl = repoEnv.T3CODE_RELAY_URL?.trim()
   ? new URL("/v1/mobile/observe", repoEnv.T3CODE_RELAY_URL.trim()).toString()
   : "https://observe.invalid";
 
+// A Sentry DSN is public. Development builds report only when SENTRY_DSN is set.
+const DEFAULT_SENTRY_DSN =
+  "https://ff3d4e9c932ecc600f0c20c5c5546995@o4509749405810688.ingest.us.sentry.io/4512548259299328";
+// Rejects unresolved CI placeholders such as `$SENTRY_DSN`, which would break Sentry.init.
+const SENTRY_DSN_PATTERN =
+  /^https?:\/\/\w+(?::\w*)?@(?:\[[:.%\w]+\]|[\w.-]+)(?::\d+)?\/(?:[^\s?#]+\/)?\d+$/;
+const configuredSentryDsn = repoEnv.SENTRY_DSN?.trim();
+const sentryDsn =
+  configuredSentryDsn && SENTRY_DSN_PATTERN.test(configuredSentryDsn)
+    ? configuredSentryDsn
+    : APP_VARIANT === "development"
+      ? null
+      : DEFAULT_SENTRY_DSN;
+
 const fromRepoRoot = (relativePath: string) => `../../${relativePath}`;
 const androidAdaptiveForeground = "./assets/android-icon-foreground.png";
 
@@ -490,6 +504,16 @@ const config: ExpoConfig = {
         },
       },
     ],
+    [
+      "@sentry/react-native/expo",
+      {
+        url: "https://sentry.io/",
+        organization: repoEnv.SENTRY_ORG?.trim() || "gmacko-ventrues",
+        project: repoEnv.SENTRY_PROJECT?.trim() || "t3code-mobile",
+        // Without a token, the source map and dSYM upload phases would fail release builds.
+        disableAutoUpload: !repoEnv.SENTRY_AUTH_TOKEN?.trim(),
+      },
+    ],
     "./plugins/withIosCocoaPodsUuidCache.cjs",
     // Compile out the unused pedometer to avoid an iOS motion purpose string.
     ["expo-sensors", { motionPermission: false }],
@@ -527,6 +551,9 @@ const config: ExpoConfig = {
     EXPO_PUBLIC_CLERK_GOOGLE_IOS_CLIENT_ID: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_IOS_CLIENT_ID,
     EXPO_PUBLIC_CLERK_GOOGLE_ANDROID_CLIENT_ID: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_ANDROID_CLIENT_ID,
     EXPO_PUBLIC_CLERK_GOOGLE_IOS_URL_SCHEME: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_IOS_URL_SCHEME,
+    sentry: {
+      dsn: sentryDsn,
+    },
     observability: {
       tracesUrl: repoEnv.EXPO_PUBLIC_OTLP_TRACES_URL ?? "https://api.axiom.co/v1/traces",
       tracesDataset: repoEnv.EXPO_PUBLIC_OTLP_TRACES_DATASET ?? null,
