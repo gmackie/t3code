@@ -1,5 +1,10 @@
 import { CONNECT_OAUTH_SCOPES } from "@t3tools/shared/connectAuth";
-import { encodeOidcClientState } from "@t3tools/shared/oidcAuth";
+import {
+  encodeOidcClientState,
+  extractOidcErrorMessage,
+  oidcIdTokenExpiryMs,
+  oidcJwtClaims,
+} from "@t3tools/shared/oidcAuth";
 import type { CloudAccountSource } from "@t3tools/client-runtime/relay";
 import Constants from "expo-constants";
 import * as ExpoCrypto from "expo-crypto";
@@ -44,35 +49,13 @@ export function base64UrlBytes(bytes: Uint8Array): string {
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
-function decodeBase64UrlText(value: string): string {
-  const padded =
-    value.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (value.length % 4)) % 4);
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return new TextDecoder().decode(bytes);
-}
-
-function jwtStringClaim(token: string, claim: "sub" | "email"): string | null {
-  const payload = token.split(".")[1];
-  if (!payload) return null;
-  try {
-    const json: unknown = JSON.parse(decodeBase64UrlText(payload));
-    if (typeof json !== "object" || json === null) return null;
-    const value = (json as Record<string, unknown>)[claim];
-    return typeof value === "string" && value.length > 0 ? value : null;
-  } catch {
-    return null;
-  }
-}
-
 export function jwtSubject(token: string): string | null {
-  return jwtStringClaim(token, "sub");
+  return oidcJwtClaims(token)?.sub ?? null;
 }
 
 /** The account's email from its ID token, for labels. */
 export function sessionEmail(session: OidcSession): string | null {
-  return jwtStringClaim(session.idToken, "email");
+  return oidcJwtClaims(session.idToken)?.email ?? null;
 }
 
 export function buildAuthorizeUrl(input: {
@@ -124,7 +107,9 @@ export function sessionFromTokenResponse(
 ): OidcSession | null {
   if (typeof body !== "object" || body === null) return null;
   const record = body as { id_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
-  const idToken = typeof record.id_token === "string" ? record.id_token : previous?.idToken;
+  const freshIdToken =
+    typeof record.id_token === "string" && record.id_token.length > 0 ? record.id_token : null;
+  const idToken = freshIdToken ?? previous?.idToken;
   if (!idToken) return null;
   const sub = jwtSubject(idToken);
   if (!sub) return null;
@@ -132,8 +117,17 @@ export function sessionFromTokenResponse(
     typeof record.refresh_token === "string"
       ? record.refresh_token
       : (previous?.refreshToken ?? "");
-  const expiresIn = typeof record.expires_in === "number" ? record.expires_in : 3600;
-  return { idToken, refreshToken, sub, expiresAtEpochMs: now + expiresIn * 1000 };
+  const expiresAtEpochMs =
+    freshIdToken !== null
+      ? oidcIdTokenExpiryMs(idToken, record.expires_in, now)
+      : Math.min(
+          previous?.expiresAtEpochMs ?? now,
+          oidcIdTokenExpiryMs(idToken, record.expires_in, now),
+        );
+  if (freshIdToken === null && expiresAtEpochMs <= now) {
+    return null;
+  }
+  return { idToken, refreshToken, sub, expiresAtEpochMs };
 }
 
 function decodeStoredSession(raw: string | null): OidcSession | null {
@@ -143,11 +137,16 @@ function decodeStoredSession(raw: string | null): OidcSession | null {
     if (!parsed?.idToken || !parsed.sub || typeof parsed.expiresAtEpochMs !== "number") {
       return null;
     }
+    const jwtExp = oidcJwtClaims(parsed.idToken)?.exp;
+    const effectiveExpiry =
+      jwtExp !== undefined
+        ? Math.min(parsed.expiresAtEpochMs, jwtExp * 1_000)
+        : parsed.expiresAtEpochMs;
     return {
       idToken: parsed.idToken,
       refreshToken: parsed.refreshToken ?? "",
       sub: parsed.sub,
-      expiresAtEpochMs: parsed.expiresAtEpochMs,
+      expiresAtEpochMs: effectiveExpiry,
     };
   } catch {
     return null;
@@ -167,7 +166,10 @@ async function postToken(
     body: new URLSearchParams({ ...params, client_id: config.clientId }).toString(),
   });
   if (!response.ok) {
-    throw new Error(`id.gmac.io token request failed (${response.status}).`);
+    const bodyText = await response.text().catch(() => "");
+    throw new Error(
+      extractOidcErrorMessage(response.status, bodyText, "id.gmac.io token request failed"),
+    );
   }
   return response.json();
 }
@@ -175,16 +177,24 @@ async function postToken(
 interface Snapshot {
   readonly isLoaded: boolean;
   readonly session: OidcSession | null;
+  readonly lastError: string | null;
+  readonly lastRefreshAtEpochMs: number | null;
 }
 
 type AccountListener = Parameters<CloudAccountSource["addListener"]>[0];
 
 /** The signed-in Nathan account, persisted in the keychain. */
 export function createOidcSessionStore(config: OidcPublicConfig) {
-  let snapshot: Snapshot = { isLoaded: false, session: null };
+  let snapshot: Snapshot = {
+    isLoaded: false,
+    session: null,
+    lastError: null,
+    lastRefreshAtEpochMs: null,
+  };
   const viewListeners = new Set<() => void>();
   const accountListeners = new Set<AccountListener>();
-  let refreshing: Promise<string | null> | null = null;
+  let refreshing: Promise<{ readonly token: string | null; readonly error: string | null }> | null =
+    null;
 
   const emitAccount = (listener: AccountListener) =>
     // The service waits for a confirmed client before acting on a sign-out.
@@ -193,10 +203,41 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
       user: snapshot.session ? { id: snapshot.session.sub } : null,
     });
 
-  const publish = (session: OidcSession | null) => {
-    snapshot = { isLoaded: true, session };
+  const notifyViews = () => {
     for (const listener of viewListeners) listener();
+  };
+
+  const publish = (
+    session: OidcSession | null,
+    meta?: { readonly lastError?: string | null; readonly lastRefreshAtEpochMs?: number | null },
+  ) => {
+    snapshot = {
+      isLoaded: true,
+      session,
+      lastError: meta?.lastError !== undefined ? meta.lastError : snapshot.lastError,
+      lastRefreshAtEpochMs:
+        meta?.lastRefreshAtEpochMs !== undefined
+          ? meta.lastRefreshAtEpochMs
+          : snapshot.lastRefreshAtEpochMs,
+    };
+    notifyViews();
     for (const listener of accountListeners) emitAccount(listener);
+  };
+
+  const updateMeta = (meta: {
+    readonly lastError?: string | null;
+    readonly lastRefreshAtEpochMs?: number | null;
+    readonly session?: OidcSession | null;
+  }) => {
+    snapshot = {
+      ...snapshot,
+      ...(meta.session !== undefined ? { session: meta.session } : {}),
+      ...(meta.lastError !== undefined ? { lastError: meta.lastError } : {}),
+      ...(meta.lastRefreshAtEpochMs !== undefined
+        ? { lastRefreshAtEpochMs: meta.lastRefreshAtEpochMs }
+        : {}),
+    };
+    notifyViews();
   };
 
   const persist = async (session: OidcSession | null) => {
@@ -205,30 +246,67 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
   };
 
   void SecureStore.getItemAsync(SESSION_KEY).then(
-    (raw) => publish(decodeStoredSession(raw)),
-    () => publish(null),
+    (raw) => publish(decodeStoredSession(raw), { lastError: null }),
+    () => publish(null, { lastError: "Could not read saved gmackonnect session from keychain." }),
   );
 
-  const refresh = async (stored: OidcSession): Promise<string | null> => {
-    if (!stored.refreshToken) return stored.idToken;
+  const refresh = async (
+    stored: OidcSession,
+  ): Promise<{ readonly token: string | null; readonly error: string | null }> => {
+    if (!stored.refreshToken) {
+      if (stored.expiresAtEpochMs > Date.now()) {
+        return { token: stored.idToken, error: null };
+      }
+      const error = "Session expired and has no refresh token. Sign in again.";
+      updateMeta({ lastError: error });
+      return { token: null, error };
+    }
     try {
       const body = await postToken(config, {
         grant_type: "refresh_token",
         refresh_token: stored.refreshToken,
       });
       const refreshed = sessionFromTokenResponse(body, stored, Date.now());
-      if (!refreshed || refreshed.sub !== stored.sub) return stored.idToken;
+      if (!refreshed || refreshed.sub !== stored.sub) {
+        const error = "id.gmac.io refresh did not return a fresh ID token. Sign in again.";
+        updateMeta({ lastError: error });
+        return { token: stored.expiresAtEpochMs > Date.now() ? stored.idToken : null, error };
+      }
       await persist(refreshed);
       if (snapshot.session?.sub === refreshed.sub) {
-        snapshot = { isLoaded: true, session: refreshed };
+        updateMeta({
+          session: refreshed,
+          lastError: null,
+          lastRefreshAtEpochMs: Date.now(),
+        });
       }
-      return refreshed.idToken;
-    } catch {
-      return stored.idToken;
+      return { token: refreshed.idToken, error: null };
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : "Token refresh failed.";
+      updateMeta({ lastError: error });
+      return {
+        token: stored.expiresAtEpochMs > Date.now() ? stored.idToken : null,
+        error,
+      };
     }
   };
 
+  const readToken = async (
+    force = false,
+  ): Promise<{ readonly token: string | null; readonly error: string | null }> => {
+    const stored = snapshot.session;
+    if (!stored) return { token: null, error: m(msg("Not signed in to gmackonnect.")) };
+    if (!force && stored.expiresAtEpochMs - REFRESH_MARGIN_MS > Date.now()) {
+      return { token: stored.idToken, error: null };
+    }
+    refreshing ??= refresh(stored).finally(() => {
+      refreshing = null;
+    });
+    return refreshing;
+  };
+
   return {
+    config,
     getSnapshot: () => snapshot,
     subscribe: (listener: () => void) => {
       viewListeners.add(listener);
@@ -243,14 +321,11 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
       };
     },
     /** A current ID token for the relay, refreshed shortly before it expires. */
-    readRelayToken: async (): Promise<string | null> => {
-      const stored = snapshot.session;
-      if (!stored) return null;
-      if (stored.expiresAtEpochMs - REFRESH_MARGIN_MS > Date.now()) return stored.idToken;
-      refreshing ??= refresh(stored).finally(() => {
-        refreshing = null;
-      });
-      return refreshing;
+    readRelayToken: async (): Promise<string | null> => (await readToken(false)).token,
+    /** Forces a refresh against id.gmac.io and reports the outcome for diagnostics/recovery. */
+    forceRefresh: async (): Promise<{ readonly ok: boolean; readonly error: string | null }> => {
+      const result = await readToken(true);
+      return { ok: result.token !== null && result.error === null, error: result.error };
     },
     signIn: async (): Promise<OidcSignInOutcome> => {
       const scheme = appScheme();
@@ -274,10 +349,19 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
       );
       if (result.type !== "success") return { status: "cancelled" };
       const callback = parseCallbackUrl(result.url);
-      if (!callback) return { status: "failed", message: m(msg("Sign-in returned no code.")) };
-      if ("error" in callback) return { status: "failed", message: callback.error };
+      if (!callback) {
+        const message = m(msg("Sign-in returned no code."));
+        updateMeta({ lastError: message });
+        return { status: "failed", message };
+      }
+      if ("error" in callback) {
+        updateMeta({ lastError: callback.error });
+        return { status: "failed", message: callback.error };
+      }
       if (callback.state !== state) {
-        return { status: "failed", message: m(msg("Sign-in state did not match. Try again.")) };
+        const message = m(msg("Sign-in state did not match. Try again."));
+        updateMeta({ lastError: message });
+        return { status: "failed", message };
       }
       try {
         const body = await postToken(config, {
@@ -287,21 +371,23 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
           code_verifier: verifier,
         });
         const session = sessionFromTokenResponse(body, null, Date.now());
-        if (!session)
-          return { status: "failed", message: m(msg("id.gmac.io returned no ID token.")) };
+        if (!session) {
+          const message = m(msg("id.gmac.io returned no ID token."));
+          updateMeta({ lastError: message });
+          return { status: "failed", message };
+        }
         await persist(session);
-        publish(session);
+        publish(session, { lastError: null, lastRefreshAtEpochMs: Date.now() });
         return { status: "signed-in" };
       } catch (error) {
-        return {
-          status: "failed",
-          message: error instanceof Error ? error.message : m(msg("Sign-in failed.")),
-        };
+        const message = error instanceof Error ? error.message : m(msg("Sign-in failed."));
+        updateMeta({ lastError: message });
+        return { status: "failed", message };
       }
     },
     signOut: async () => {
       await persist(null).catch(() => undefined);
-      publish(null);
+      publish(null, { lastError: null, lastRefreshAtEpochMs: null });
     },
   };
 }
@@ -316,4 +402,16 @@ function appScheme(): string | null {
 
 export function useOidcSnapshot(store: OidcSessionStore): Snapshot {
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+}
+
+const noopSubscribe = () => () => undefined;
+const emptySnapshot = () => null;
+
+/** Unconditional hook for components that work in both OIDC and Clerk builds. */
+export function useOptionalOidcSnapshot(store: OidcSessionStore | null): Snapshot | null {
+  return useSyncExternalStore(
+    store ? store.subscribe : noopSubscribe,
+    store ? store.getSnapshot : emptySnapshot,
+    store ? store.getSnapshot : emptySnapshot,
+  );
 }

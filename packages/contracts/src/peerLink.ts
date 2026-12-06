@@ -26,9 +26,20 @@ export type PeerLink = typeof PeerLink.Type;
 export const PeerLinkStatus = Schema.Literals(["reachable", "unreachable", "expired"]);
 export type PeerLinkStatus = typeof PeerLinkStatus.Type;
 
+/** Per-address reachability check captured when listing linked environments. */
+export const PeerLinkUrlCheck = Schema.Struct({
+  url: TrimmedNonEmptyString,
+  ok: Schema.Boolean,
+  durationMs: Schema.Int,
+  error: Schema.NullOr(Schema.String),
+});
+export type PeerLinkUrlCheck = typeof PeerLinkUrlCheck.Type;
+
 export const PeerLinkSummary = Schema.Struct({
   ...PeerLink.fields,
   status: PeerLinkStatus,
+  /** Per-address probe outcomes from the latest status check. Older servers omit it. */
+  urlChecks: Schema.optional(Schema.Array(PeerLinkUrlCheck)),
 });
 export type PeerLinkSummary = typeof PeerLinkSummary.Type;
 
@@ -62,6 +73,13 @@ export type PeerLinkCreateInput = typeof PeerLinkCreateInput.Type;
 
 export const PeerLinkRemoveInput = Schema.Struct({ environmentId: EnvironmentId });
 export type PeerLinkRemoveInput = typeof PeerLinkRemoveInput.Type;
+
+export const PeerLinkUpdateUrlsInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  /** Candidate base URLs to probe; every URL answering as this peer replaces the stored list. */
+  urls: Schema.NonEmptyArray(TrimmedNonEmptyString),
+});
+export type PeerLinkUpdateUrlsInput = typeof PeerLinkUpdateUrlsInput.Type;
 
 export const PeerLinkRemoveResult = Schema.Struct({
   removed: Schema.Boolean,

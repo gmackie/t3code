@@ -1220,7 +1220,7 @@ export interface DesktopBridge {
   ) => Promise<T | null>;
   receiveProviderAuthCallback: (authorizationUrl: string) => Promise<string>;
   cancelProviderAuthCallback: (authorizationUrl: string) => Promise<void>;
-  /** Opens a T3 Connect sign-in in the browser and resolves with its loopback callback URL. */
+  /** Opens a gmackonnect sign-in in the browser and resolves with its loopback callback URL. */
   receiveConnectAuthCallback: (authorizationUrl: string) => Promise<string>;
   startFileDrag: (input: { environmentId: EnvironmentId; path: string }) => Promise<boolean>;
   openExternal: (url: string) => Promise<boolean>;

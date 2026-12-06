@@ -11,9 +11,12 @@ import {
   PeerLinkError,
   type PeerLinkName,
   type PeerLinkSummary,
+  type PeerLinkUpdateUrlsInput,
+  type PeerLinkUrlCheck,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -120,6 +123,8 @@ export class PeerLinks extends Context.Service<
     readonly unlink: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<{ readonly removed: boolean; readonly endedThere: boolean }, PeerLinkError>;
+    /** Probes candidate URLs and replaces the stored URL list with the ones that answer as this peer. */
+    readonly updateUrls: (input: PeerLinkUpdateUrlsInput) => Effect.Effect<PeerLink, PeerLinkError>;
     /** An address that answers as the linked peer, with its token, ready to call. */
     readonly resolve: (
       environmentId: EnvironmentId,
@@ -629,15 +634,114 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<PeerLinkSummary> {
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
     // A race over no addresses never settles.
-    if (link.urls.length === 0) return { ...link, status: "unreachable" };
+    if (link.urls.length === 0) {
+      return {
+        ...link,
+        status: "unreachable",
+        lastError: link.lastError ?? "No addresses stored for this linked environment.",
+        urlChecks: [],
+      };
+    }
+    const startedAt = yield* Clock.currentTimeMillis;
+    const outcomes = new Map<string, PeerLinkUrlCheck>();
     const answered = yield* Effect.raceAll(
       link.urls.map((url) =>
-        answersAs(url, link.environmentId).pipe(Effect.flatMap(Effect.fromOption)),
+        Effect.gen(function* () {
+          const urlStart = yield* Clock.currentTimeMillis;
+          const result = yield* probe(url).pipe(Effect.result);
+          const urlEnd = yield* Clock.currentTimeMillis;
+          const durationMs = Math.max(0, Math.round(urlEnd - urlStart));
+          if (Result.isFailure(result)) {
+            outcomes.set(url, { url, ok: false, durationMs, error: result.failure.message });
+            return yield* result.failure;
+          }
+          if (result.success.environmentId !== link.environmentId) {
+            const message = `${url} answered as another environment (${result.success.label}).`;
+            outcomes.set(url, { url, ok: false, durationMs, error: message });
+            return yield* new PeerLinkError({ reason: "unreachable", message });
+          }
+          outcomes.set(url, { url, ok: true, durationMs, error: null });
+          return result.success;
+        }),
       ),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
-    if (Option.isNone(answered)) return { ...link, status: "unreachable" };
-    return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
+    const endedAt = yield* Clock.currentTimeMillis;
+    const elapsedMs = Math.max(0, Math.round(endedAt - startedAt));
+    if (Option.isNone(answered)) {
+      const timeoutSeconds = Duration.toSeconds(LIST_PROBE_TIMEOUT);
+      const urlChecks: Array<PeerLinkUrlCheck> = link.urls.map(
+        (url) =>
+          outcomes.get(url) ?? {
+            url,
+            ok: false,
+            durationMs: elapsedMs,
+            error: `${url} did not answer within ${timeoutSeconds} seconds.`,
+          },
+      );
+      const probeSummary = urlChecks
+        .map((entry) => entry.error)
+        .filter((error): error is string => error !== null)
+        .join(" ");
+      return {
+        ...link,
+        status: "unreachable",
+        lastError: link.lastError ?? (probeSummary || `${link.label} did not answer.`),
+        urlChecks,
+      };
+    }
+    const urlChecks: Array<PeerLinkUrlCheck> = link.urls.map(
+      (url) =>
+        outcomes.get(url) ?? {
+          url,
+          ok: false,
+          durationMs: elapsedMs,
+          error: null,
+        },
+    );
+    return {
+      ...(yield* withLabel(link, answered.value.label)),
+      status: "reachable",
+      urlChecks,
+    };
   });
+
+  const updateUrls: PeerLinks["Service"]["updateUrls"] = Effect.fn("PeerLinks.updateUrls")(
+    function* (input) {
+      if (!(yield* enabled)) {
+        return yield* new PeerLinkError({ reason: "disabled", message: LINKED_ENVIRONMENTS_OFF });
+      }
+      const row = yield* readRow(input.environmentId);
+      if (Option.isNone(row)) {
+        return yield* new PeerLinkError({
+          reason: "unknown_link",
+          message: `This environment is not linked to ${input.environmentId}.`,
+        });
+      }
+      const existing = yield* toLink(row.value);
+      const { peer, origins } = yield* answeringAs(
+        input.urls,
+        existing.environmentId,
+        existing.label,
+      );
+      const urlsJson = yield* encodeUrls(origins).pipe(Effect.catch(failStorage));
+      const now = yield* DateTime.now;
+      yield* sql`
+        UPDATE peer_environment_links
+        SET label = ${peer.label},
+            urls_json = ${urlsJson},
+            last_reached_at = ${DateTime.formatIso(now)},
+            last_error = NULL
+        WHERE environment_id = ${existing.environmentId}
+      `.pipe(Effect.catch(failStorage));
+      return {
+        ...existing,
+        label: peer.label,
+        urls: origins,
+        lastReachedAt: now,
+        lastError: null,
+      } satisfies PeerLink;
+    },
+  );
 
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
     const links = yield* Effect.forEach(yield* readRows, toLink);
@@ -821,6 +925,7 @@ const make = Effect.gen(function* () {
     names,
     get,
     unlink,
+    updateUrls,
     resolve,
     recordOutcome,
     recordExpiry,

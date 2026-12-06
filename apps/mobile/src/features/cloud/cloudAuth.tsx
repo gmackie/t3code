@@ -15,7 +15,7 @@ import {
 } from "./publicConfig";
 
 /**
- * The account behind T3 Connect, decided at build time: gmacko builds sign in
+ * The account behind gmackonnect, decided at build time: gmacko builds sign in
  * with Nathan (id.gmac.io), upstream-shaped builds with Clerk, and builds
  * without relay config have no account at all.
  */

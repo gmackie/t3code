@@ -31,6 +31,7 @@ import {
   parseStartupCrashRecords,
   type StartupCrashRecord,
 } from "./crash-log-model";
+import { GmackonnectDiagnosticsSection } from "./GmackonnectDiagnosticsSection";
 
 // expo-updates retains only seven days of logs.
 const LOG_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -109,6 +110,8 @@ export function SettingsDiagnosticsRouteScreen() {
       >
         {crashReportingAvailable ? <CrashReportsSetting /> : null}
         {connectionTracesAvailable ? <ConnectionTracesSetting /> : null}
+
+        <GmackonnectDiagnosticsSection />
 
         <SettingsSection title={gt("Startup crashes")}>
           {state.status === "loading" ? (
@@ -220,7 +223,7 @@ function ConnectionTracesSetting() {
       <Text className="px-2 text-sm leading-normal text-foreground-muted">
         {gt(
           "When the app connects to a computer through {product}, it sends the T3 Code team how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code.",
-          { product: "T3 Connect" },
+          { product: "gmackonnect" },
         )}
       </Text>
     </View>

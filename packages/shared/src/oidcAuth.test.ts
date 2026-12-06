@@ -3,7 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   DESKTOP_OIDC_LOOPBACK_CALLBACK,
   encodeOidcClientState,
+  extractOidcErrorMessage,
   isAllowedOidcReturnTarget,
+  oidcIdTokenExpiryMs,
+  oidcJwtClaims,
   oidcLoopbackAuthorizationRequest,
   oidcLoopbackCallbackUrl,
   oidcReturnTarget,
@@ -90,5 +93,42 @@ describe("oidc loopback requests", () => {
     expect(() => oidcLoopbackCallbackUrl("/callback?state=s", to, "s")).toThrow();
     expect(() => oidcLoopbackCallbackUrl("/other?code=c&state=s", to, "s")).toThrow();
     expect(() => oidcLoopbackCallbackUrl("/callback?code=a&code=b&state=s", to, "s")).toThrow();
+  });
+});
+
+describe("oidc token helpers", () => {
+  const jwt = (claims: Record<string, unknown>) => {
+    const enc = (value: unknown) =>
+      btoa(JSON.stringify(value)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+    return `${enc({ alg: "EdDSA" })}.${enc(claims)}.sig`;
+  };
+
+  it("reads claims and respects the ID token's own exp over a longer expires_in", () => {
+    const token = jwt({
+      sub: "user-1",
+      email: "me@gmac.io",
+      exp: 1_200,
+      iss: "https://id.gmac.io/api/auth",
+    });
+    expect(oidcJwtClaims(token)).toEqual({
+      sub: "user-1",
+      email: "me@gmac.io",
+      exp: 1_200,
+      iss: "https://id.gmac.io/api/auth",
+    });
+    expect(oidcIdTokenExpiryMs(token, 3600, 1_000_000)).toBe(1_200_000);
+  });
+
+  it("extracts OAuth2 error details from JSON error bodies", () => {
+    expect(
+      extractOidcErrorMessage(
+        400,
+        JSON.stringify({ error: "invalid_grant", error_description: "Refresh token expired" }),
+        "id.gmac.io token request failed",
+      ),
+    ).toBe("id.gmac.io token request failed (400: invalid_grant: Refresh token expired)");
+    expect(extractOidcErrorMessage(502, "<html>bad gateway</html>", "Token refresh failed")).toBe(
+      "Token refresh failed (502)",
+    );
   });
 });

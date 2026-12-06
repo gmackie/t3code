@@ -133,6 +133,11 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
       tag: WS_METHODS.peerLinksUnlink,
       onSuccess: ({ environmentId }, registry) => refreshLinks(registry, environmentId),
     }),
+    updateUrls: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:peer-links:update-urls",
+      tag: WS_METHODS.peerLinksUpdateUrls,
+      onSuccess: ({ environmentId }, registry) => refreshLinks(registry, environmentId),
+    }),
     threadView: (target: LinkedThreadViewTarget) => threadView(threadViewKey(target)),
     lastThreadView: (target: LinkedThreadViewTarget) => lastThreadView(threadViewKey(target)),
     /** One item of a linked environment's thread in full, for a row the reader opened. */

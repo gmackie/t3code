@@ -8,6 +8,8 @@ import type { HttpClient } from "effect/http";
 import {
   EnvironmentCloudEndpointUnavailableError,
   type EnvironmentCloudLinkStateResult,
+  type EnvironmentCloudRecoverAction,
+  type EnvironmentCloudRecoverResult,
   type EnvironmentConnectReachability,
   EnvironmentHttpBadRequestError,
   EnvironmentHttpConflictError,
@@ -285,7 +287,7 @@ export const readCloudLinkState: (input: {
     );
   });
 
-/** Runs the environment's T3 Connect reachability check now; the link state then reports it. */
+/** Runs the environment's gmackonnect reachability check now; the link state then reports it. */
 export const checkCloudReachability: (input: {
   readonly target: CloudLinkTarget;
 }) => Effect.Effect<EnvironmentConnectReachability, CloudEnvironmentLinkError, CloudLinkServices> =
@@ -300,8 +302,32 @@ export const checkCloudReachability: (input: {
         request: ({ client, headers }) => client.checkReachability({ headers }),
       },
       {
-        message: msg("Could not check T3 Connect."),
-        withDetail: msg("Could not check T3 Connect: {detail}"),
+        message: msg("Could not check gmackonnect."),
+        withDetail: msg("Could not check gmackonnect: {detail}"),
+      },
+    );
+  });
+
+/** Runs a server-side gmackonnect recovery action and returns the updated link state. */
+export const recoverCloudLink: (input: {
+  readonly target: CloudLinkTarget;
+  readonly action: EnvironmentCloudRecoverAction;
+}) => Effect.Effect<EnvironmentCloudRecoverResult, CloudEnvironmentLinkError, CloudLinkServices> =
+  Effect.fn("linkEnvironment.recoverCloudLink")(function* (input: {
+    readonly target: CloudLinkTarget;
+    readonly action: EnvironmentCloudRecoverAction;
+  }) {
+    return yield* connectRequest(
+      input.target,
+      {
+        method: "POST",
+        url: (urls) => urls.recover(),
+        request: ({ client, headers }) =>
+          client.recover({ headers, payload: { action: input.action } }),
+      },
+      {
+        message: msg("Could not run gmackonnect recovery."),
+        withDetail: msg("Could not run gmackonnect recovery: {detail}"),
       },
     );
   });
@@ -369,7 +395,7 @@ export const unlinkEnvironmentFromCloud: (input: {
           decodedRelayClientError(
             m(
               msg(
-                "Disconnected locally, but T3 Connect did not confirm it removed this environment",
+                "Disconnected locally, but gmackonnect did not confirm it removed this environment",
               ),
             ),
           ),
