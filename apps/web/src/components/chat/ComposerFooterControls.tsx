@@ -250,7 +250,6 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
           threadId={props.routingThread.threadId}
         />
       ) : null}
-      {props.children}
       <ComposerPrimaryActions
         compact={props.compact}
         canOperateThread={props.canOperateThread}
