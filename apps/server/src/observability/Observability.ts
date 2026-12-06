@@ -1,11 +1,14 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 import { makeLocalFileTracer, makeTraceSink } from "@t3tools/shared/observability";
+import { sentryDefectReporter } from "@t3tools/shared/sentryEffect";
 import * as SharedObservability from "@t3tools/shared/observability";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import * as Effect from "effect/Effect";
+import * as ErrorReporter from "effect/ErrorReporter";
 import * as Layer from "effect/Layer";
 import * as LogLevel from "effect/LogLevel";
+import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Tracer from "effect/Tracer";
 import * as OtlpExporter from "effect/observability/OtlpExporter";
@@ -19,6 +22,7 @@ import * as ServerLogger from "../serverLogger.ts";
 import * as BrowserTraceCollector from "./BrowserTraceCollector.ts";
 import * as HeapAttribution from "./HeapAttribution.ts";
 import * as OtlpExportFailures from "./OtlpExportFailures.ts";
+import * as ServerSentry from "./Sentry.ts";
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
@@ -30,6 +34,7 @@ export const layer = Layer.unwrap(
     const layerSerialization = SharedObservability.layerOtlpSerialization(traces.protocol);
     const resource = ServerConfig.otlpResource(config, yield* HostProcess.Hostname);
     const attribution = yield* ResourceAttribution.ResourceAttribution;
+    const sentryTracer = yield* ServerSentry.start();
 
     const layerTraceReferences = Layer.mergeAll(
       Layer.succeed(Tracer.MinimumTraceLevel, config.traceMinLevel),
@@ -74,7 +79,8 @@ export const layer = Layer.unwrap(
           sampleRoutineSpans:
             config.traceTimingEnabled &&
             LogLevel.isGreaterThanOrEqualTo(config.traceMinLevel, "Info"),
-          ...(delegate ? { delegate } : {}),
+          // Sentry goes first so local trace ids match the ones in Sentry.
+          delegates: [...Option.toArray(sentryTracer), ...(delegate ? [delegate] : [])],
         });
 
         const heapAttribution = yield* HeapAttribution.make(tracer);
@@ -104,9 +110,19 @@ export const layer = Layer.unwrap(
       Effect.forEach(config.otelEnvironment.warnings, (warning) => Effect.logWarning(warning)),
     );
 
+    const layerSentryDefects = Option.isSome(sentryTracer)
+      ? ErrorReporter.layer([sentryDefectReporter], { mergeWithExisting: true })
+      : Layer.empty;
+
     return layerOtelWarnings.pipe(
       Layer.provideMerge(
-        Layer.mergeAll(ServerLogger.layer, layerTraceReferences, layerTracer, metricsLayer),
+        Layer.mergeAll(
+          ServerLogger.layer,
+          layerTraceReferences,
+          layerTracer,
+          metricsLayer,
+          layerSentryDefects,
+        ),
       ),
       Layer.provide(
         OtelEnvironment.layerResourceAttributes(config.otelEnvironment.resourceAttributes),

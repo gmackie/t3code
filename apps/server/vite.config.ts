@@ -175,6 +175,9 @@ export default mergeConfig(
         __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: JSON.stringify(
           repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN?.trim() ?? "",
         ),
+        __T3CODE_BUILD_SENTRY_SERVER_DSN__: JSON.stringify(
+          repoEnv.T3CODE_SENTRY_SERVER_DSN?.trim() ?? "",
+        ),
       },
     },
     test: {

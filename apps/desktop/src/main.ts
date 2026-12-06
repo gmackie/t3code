@@ -52,6 +52,7 @@ import * as DesktopManagedPolicy from "./app/DesktopManagedPolicy.ts";
 import * as DesktopLifecycle from "./app/DesktopLifecycle.ts";
 import * as DesktopLinuxUrlHandler from "./app/DesktopLinuxUrlHandler.ts";
 import * as DesktopShutdown from "./app/DesktopShutdown.ts";
+import * as DesktopSentry from "./app/DesktopSentry.ts";
 import * as DesktopObservability from "./app/DesktopObservability.ts";
 import * as DesktopServerExposure from "./backend/DesktopServerExposure.ts";
 import * as DesktopClientSettings from "./settings/DesktopClientSettings.ts";
@@ -91,6 +92,9 @@ if (process.argv.includes("--version")) {
   }
   Electron.app.exit(0);
 }
+
+// Before any layer runs: Sentry must register its renderer protocol before the app's own schemes.
+DesktopSentry.init();
 
 const layerDesktopEnvironment = Layer.unwrap(
   Effect.gen(function* () {
