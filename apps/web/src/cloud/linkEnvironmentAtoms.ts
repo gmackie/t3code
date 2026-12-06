@@ -3,11 +3,14 @@ import {
   createRuntimeCommand,
 } from "@t3tools/client-runtime/state/runtime";
 
+import type { EnvironmentCloudRecoverAction } from "@t3tools/contracts";
+
 import { connectionAtomRuntime } from "../connection/runtime";
 import {
   checkCloudReachability,
   linkEnvironmentToCloud,
   readCloudLinkState,
+  recoverCloudLink,
   type CloudLinkMode,
   type CloudLinkTarget,
   unlinkEnvironmentFromCloud,
@@ -58,4 +61,14 @@ export const checkReachability = createRuntimeCommand(connectionAtomRuntime, {
 export const readLinkState = createRuntimeCommand(connectionAtomRuntime, {
   label: "web:cloud:read-link-state",
   execute: (input: { readonly target: CloudLinkTarget }) => readCloudLinkState(input),
+});
+
+export const recoverEnvironmentCloudLink = createRuntimeCommand(connectionAtomRuntime, {
+  label: "web:cloud:recover",
+  scheduler: cloudLinkScheduler,
+  concurrency: cloudLinkConcurrency,
+  execute: (input: {
+    readonly target: CloudLinkTarget;
+    readonly action: EnvironmentCloudRecoverAction;
+  }) => recoverCloudLink(input),
 });

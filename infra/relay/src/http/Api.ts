@@ -200,8 +200,8 @@ export const layerOauthCallbackRoute = HttpRouter.add(
     }
     const safeCode = code && /^[A-Za-z0-9._~-]{1,512}$/u.test(code) ? code : "";
     const body = safeCode
-      ? `<!doctype html><title>T3 Connect</title><p>Paste this code into the terminal that asked you to sign in.</p><pre>${safeCode}</pre>`
-      : `<!doctype html><title>T3 Connect</title><p>Sign-in did not return a code.</p>`;
+      ? `<!doctype html><title>gmackonnect</title><p>Paste this code into the terminal that asked you to sign in.</p><pre>${safeCode}</pre>`
+      : `<!doctype html><title>gmackonnect</title><p>Sign-in did not return a code.</p>`;
     return HttpServerResponse.html(body);
   }),
 );

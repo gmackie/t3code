@@ -966,3 +966,60 @@ it("reads Node's TLS verification code from anywhere in a cause chain", () => {
   expect(PeerLinks.certificateErrorCode({ cause: { code: "ECONNREFUSED" } })).toBeUndefined();
   expect(PeerLinks.certificateErrorCode(new Error("timed out"))).toBeUndefined();
 });
+
+it.live(
+  "reports per-URL probe diagnostics, populates lastError when unreachable, and replaces stale URLs via updateUrls",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const closed = "http://127.0.0.1:2";
+        const b = yield* serveB(box);
+        const replacement = yield* serveApart(box);
+        const impostor = yield* serveApart(descriptorOf("environment-impostor", "Impostor"));
+        const a = yield* makeA(laptop);
+
+        const pairing = yield* b.auth.issuePairingCredential();
+        yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
+
+        // Replace stored URL with a dead address and confirm urlChecks + lastError surface the cause.
+        yield* a.sql`
+          UPDATE peer_environment_links
+          SET urls_json = ${JSON.stringify([closed])}
+          WHERE environment_id = ${box.environmentId}
+        `;
+        const [unreachable] = yield* a.links.list;
+        expect(unreachable?.status).toBe("unreachable");
+        expect(unreachable?.lastError).toContain("did not answer");
+        expect(unreachable?.urlChecks).toEqual([
+          expect.objectContaining({
+            url: closed,
+            ok: false,
+          }),
+        ]);
+
+        // updateUrls refuses an impostor address without overwriting the link.
+        const wrongPeer = yield* a.links
+          .updateUrls({ environmentId: box.environmentId, urls: [impostor.url] })
+          .pipe(Effect.flip);
+        expect(wrongPeer.reason).toBe("unreachable");
+        expect(Option.getOrUndefined(yield* a.links.get(box.environmentId))?.urls).toEqual([
+          closed,
+        ]);
+
+        // updateUrls verifies candidate URLs and keeps only the answering peer address.
+        const updated = yield* a.links.updateUrls({
+          environmentId: box.environmentId,
+          urls: [closed, replacement.url],
+        });
+        expect(updated.urls).toEqual([replacement.url]);
+        const [recovered] = yield* a.links.list;
+        expect(recovered?.status).toBe("reachable");
+        expect(recovered?.urlChecks).toEqual([
+          expect.objectContaining({
+            url: replacement.url,
+            ok: true,
+          }),
+        ]);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);

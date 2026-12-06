@@ -84,7 +84,17 @@ const layerLinkProofRoutes = HttpApiBuilder.layer(LinkProofTestApi).pipe(
   Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
   Layer.provide(EnvironmentKeys.layer),
   Layer.provide(
-    Layer.mock(ConnectReachability.ConnectReachability)({ latest: Effect.succeedNone }),
+    Layer.mock(ConnectReachability.ConnectReachability)({
+      latest: Effect.succeedNone,
+      check: Effect.succeed({
+        status: "unreachable",
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        cause: "not_linked",
+        reason: "The server has not set up a gmackonnect tunnel.",
+        hint: null,
+        fix: "Run `t3 connect`, then restart T3 Code so it applies the link.",
+      }),
+    }),
   ),
   Layer.provide(EnvironmentAuth.layer),
   Layer.provide([
@@ -102,6 +112,7 @@ const layerLinkProofRoutes = HttpApiBuilder.layer(LinkProofTestApi).pipe(
     }),
     Layer.mock(ManagedEndpointRuntime.CloudManagedEndpointRuntime)({
       withLinkStateLock: (effect) => effect,
+      inspectConnector: Effect.succeed(null),
     }),
     Layer.mock(CliTokenManager.CloudCliTokenManager)({}),
     Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
@@ -313,6 +324,39 @@ describe("link proof over a non-loopback transport", () => {
       for (const path of ["/api/t3-connect/health", "/api/t3-connect/mint-credential"]) {
         expect((yield* post(path, payload)).status, path).toBe(413);
       }
+    }),
+  );
+
+  it.effect("recovers cloud link state only for sessions allowed to configure the relay", () =>
+    Effect.gen(function* () {
+      const { post, exchange } = yield* linkProofClient;
+      const writeOnly = yield* exchange(DESKTOP_BOOTSTRAP_TOKEN, "relay:write");
+      const denied = yield* post(
+        "/api/connect/recover",
+        { action: "recheck_reachability" },
+        { authorization: `Bearer ${writeOnly}` },
+      );
+      expect(denied.status).toBe(403);
+      expect(yield* responseJson(denied)).toMatchObject({
+        code: "insufficient_scope",
+        requiredPermission: "relay:configure",
+      });
+
+      const admin = yield* exchange(DESKTOP_BOOTSTRAP_TOKEN);
+      const response = yield* post(
+        "/api/connect/recover",
+        { action: "recheck_reachability" },
+        { authorization: `Bearer ${admin}` },
+      );
+      expect(response.status).toBe(200);
+      expect(yield* responseJson(response)).toMatchObject({
+        ok: false,
+        action: "recheck_reachability",
+        linkState: {
+          linked: false,
+          relayUrlMismatch: false,
+        },
+      });
     }),
   );
 });

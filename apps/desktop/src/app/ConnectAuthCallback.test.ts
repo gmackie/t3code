@@ -24,7 +24,7 @@ function authorizeUrl(port: number) {
   return url.toString();
 }
 
-describe("desktop T3 Connect callback", () => {
+describe("desktop gmackonnect callback", () => {
   it("listens before opening the browser and returns only the callback for this sign-in", async () => {
     const port = await freePort();
     const url = authorizeUrl(port);
@@ -55,7 +55,7 @@ describe("desktop T3 Connect callback", () => {
         opened = true;
         return true;
       }),
-    ).rejects.toThrow("Invalid T3 Connect sign-in request.");
+    ).rejects.toThrow("Invalid gmackonnect sign-in request.");
     expect(opened).toBe(false);
   });
 

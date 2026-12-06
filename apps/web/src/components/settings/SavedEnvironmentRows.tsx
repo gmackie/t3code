@@ -8,6 +8,7 @@ import {
   RouteIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import {
   AuthRelayWriteScope,
@@ -526,7 +527,7 @@ export function LocalEnvironmentMcpUrlRow({ entry }: { readonly entry: Connectio
             })
           : tunnelReachability?.status === "unreachable"
             ? gt(
-                "T3 Connect is unreachable right now, so a hosted agent can use this URL after the tunnel recovers: {url}",
+                "gmackonnect is unreachable right now, so a hosted agent can use this URL after the tunnel recovers: {url}",
                 { url: mcpUrl },
               )
             : tunnelAvailable
@@ -562,7 +563,7 @@ function CloudLinkSwitch({
   const gt = useGT();
   const control = (
     <Switch
-      aria-label={ariaLabel ?? gt("Enable T3 Connect")}
+      aria-label={ariaLabel ?? gt("Enable gmackonnect")}
       checked={checked}
       disabled={disabled}
       {...(onCheckedChange ? { onCheckedChange } : {})}
@@ -677,7 +678,7 @@ function ConfiguredCloudLinkRow({
 
   const disabledReason = canManageRelay
     ? null
-    : gt("Your session does not have permission to manage T3 Connect access.");
+    : gt("Your session does not have permission to manage gmackonnect access.");
   const isBusy = isUpdating || isUpdatingPreference;
   const switchDisabled =
     !canManageRelay ||
@@ -686,7 +687,7 @@ function ConfiguredCloudLinkRow({
     cloudLinkState.isPending ||
     isBusy;
   const configureReason = gt(
-    "This connection needs the relay configuration permission to configure T3 Connect.",
+    "This connection needs the relay configuration permission to configure gmackonnect.",
   );
   const tunnelNeedsConfigure = needsRelayConfiguration({
     managedTunnel: !managedTunnelActive,
@@ -747,15 +748,15 @@ function ConfiguredCloudLinkRow({
       toastManager.add({
         type: "success",
         title: enabled
-          ? gt("T3 Connect linked")
+          ? gt("gmackonnect linked")
           : publishAgentActivity
-            ? gt("T3 Connect tunnel disabled")
-            : gt("T3 Connect unlinked"),
+            ? gt("gmackonnect tunnel disabled")
+            : gt("gmackonnect unlinked"),
         description: enabled
-          ? gt("This environment is available through T3 Connect.")
+          ? gt("This environment is available through gmackonnect.")
           : publishAgentActivity
             ? gt("The managed tunnel was removed. Agent activity publishing stays on.")
-            : gt("This environment is no longer available through T3 Connect."),
+            : gt("This environment is no longer available through gmackonnect."),
       });
     }
     setIsUpdating(false);
@@ -790,7 +791,7 @@ function ConfiguredCloudLinkRow({
         title: enabled ? gt("Webhooks held while offline") : gt("Webhooks no longer held"),
         description: enabled
           ? gt(
-              "T3 Connect keeps webhook requests for up to 24 hours while this environment is offline.",
+              "gmackonnect keeps webhook requests for up to 24 hours while this environment is offline.",
             )
           : gt(
               "Requests to an offline environment now fail. Anything already held is still delivered.",
@@ -810,24 +811,26 @@ function ConfiguredCloudLinkRow({
               ? connectDenial
               : signedOut
                 ? gt(
-                    "Sign in to make this environment available to your other devices through T3 Connect.",
+                    "Sign in to make this environment available to your other devices through gmackonnect.",
                   )
                 : linkRevoked
-                  ? gt("This environment was removed from T3 Connect. Turn it on to link it again.")
+                  ? gt(
+                      "This environment was removed from gmackonnect. Turn it on to link it again.",
+                    )
                   : managedTunnelActive
                     ? reachability?.status === "unreachable"
-                      ? gt("T3 Connect is on, but other devices cannot reach this environment.")
+                      ? gt("gmackonnect is on, but other devices cannot reach this environment.")
                       : reachability?.status === "reachable"
                         ? gt(
-                            "This environment is available to your other devices through T3 Connect.",
+                            "This environment is available to your other devices through gmackonnect.",
                           )
-                        : gt("T3 Connect is on. Reachability has not been checked yet.")
+                        : gt("gmackonnect is on. Reachability has not been checked yet.")
                     : managedTunnelOutOfSync
                       ? gt(
-                          "T3 Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn T3 Connect on to repair it.",
+                          "gmackonnect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn gmackonnect on to repair it.",
                         )
                       : gt(
-                          "Make this environment available to your other devices through T3 Connect.",
+                          "Make this environment available to your other devices through gmackonnect.",
                         )
           }
           status={operationError ?? cloudLinkState.error ?? reachabilityStatus}
@@ -853,7 +856,7 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={setting("t3-connect").title}
           description={gt(
-            "This environment was removed from T3 Connect. Run `t3 connect link` on the host to link it again.",
+            "This environment was removed from gmackonnect. Run `t3 connect link` on the host to link it again.",
           )}
         />
       ) : (
@@ -868,7 +871,7 @@ function ConfiguredCloudLinkRow({
           description={
             signedOut
               ? gt("Sign in to send activity to mobile notifications and Live Activities.")
-              : gt("Send activity to mobile notifications and Live Activities without T3 Connect.")
+              : gt("Send activity to mobile notifications and Live Activities without gmackonnect.")
           }
           managed={connectDenial}
           control={
@@ -890,7 +893,7 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={setting("hold-webhooks-while-offline").title}
           description={gt(
-            "Keep webhook requests for up to 24 hours while this environment is offline, then deliver them. Off: T3 Connect only forwards requests and stores nothing.",
+            "Keep webhook requests for up to 24 hours while this environment is offline, then deliver them. Off: gmackonnect only forwards requests and stores nothing.",
           )}
           managed={connectDenial}
           control={
@@ -908,12 +911,12 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={setting("connect-device-approval").title}
           description={gt(
-            "Devices that sign in to your T3 Connect account wait until someone already connected here approves them.",
+            "Devices that sign in to your gmackonnect account wait until someone already connected here approves them.",
           )}
           managed={connectDenial}
           control={
             <CloudLinkSwitch
-              ariaLabel={gt("Require approval for new T3 Connect devices")}
+              ariaLabel={gt("Require approval for new gmackonnect devices")}
               checked={connectDeviceApproval.required}
               disabled={!connectDeviceApproval.canManage}
               disabledReason={
@@ -928,7 +931,49 @@ function ConfiguredCloudLinkRow({
           }
         />
       ) : null}
+      <GmackonnectDiagnosticsEntryRow
+        relayUrlMismatch={Boolean(cloudLinkState.data?.relayUrlMismatch)}
+        storedRelayUrl={cloudLinkState.data?.relayUrl ?? null}
+        configuredRelayUrl={cloudLinkState.data?.configuredRelayUrl ?? null}
+      />
     </>
+  );
+}
+
+/** Quick jump from Sharing & access into gmackonnect diagnostics and recovery controls. */
+function GmackonnectDiagnosticsEntryRow(props: {
+  readonly relayUrlMismatch: boolean;
+  readonly storedRelayUrl: string | null;
+  readonly configuredRelayUrl: string | null;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  return (
+    <SettingsRow
+      title={gt("gmackonnect diagnostics & recovery")}
+      description={
+        props.relayUrlMismatch
+          ? gt(
+              "Relay mismatch: linked to {stored}, configured for {configured}. Open diagnostics to inspect and recover.",
+              {
+                stored: props.storedRelayUrl ?? "unknown",
+                configured: props.configuredRelayUrl ?? "unknown",
+              },
+            )
+          : gt(
+              "Inspect relay, id.gmac.io sign-in, tunnel status, and peer routes or run recovery actions.",
+            )
+      }
+      control={
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() => void navigate({ to: "/settings/diagnostics" })}
+        >
+          {gt("Open diagnostics")}
+        </Button>
+      }
+    />
   );
 }
 
@@ -954,7 +999,7 @@ export function CloudLinkRow({
   if (!canReadRelay) {
     return (
       <SettingsRow
-        title={gt("T3 Connect")}
+        title={gt("gmackonnect")}
         description={gt(
           "To edit these settings, pair this connection with both View relay and Manage relay permissions.",
         )}
@@ -984,7 +1029,7 @@ function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnable
         <EmptyDescription>
           {cloudEnabled
             ? gt(
-                "Click “Add environment” to pair another environment, or connect one from T3 Connect.",
+                "Click “Add environment” to pair another environment, or connect one from gmackonnect.",
               )
             : gt("Click “Add environment” to pair another environment.")}
         </EmptyDescription>

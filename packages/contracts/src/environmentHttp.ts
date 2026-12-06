@@ -217,7 +217,7 @@ export class EnvironmentScopeRequiredError extends Schema.TaggedError<Environmen
   }
 }
 
-/** The host requires approval for this T3 Connect device and nobody has given it yet. */
+/** The host requires approval for this gmackonnect device and nobody has given it yet. */
 export class EnvironmentConnectApprovalPendingError extends Schema.TaggedError<EnvironmentConnectApprovalPendingError>()(
   "EnvironmentConnectApprovalPendingError",
   {
@@ -479,7 +479,7 @@ export const EnvironmentConnectReachabilityCause = Schema.Literals([
 ]);
 export type EnvironmentConnectReachabilityCause = typeof EnvironmentConnectReachabilityCause.Type;
 
-/** Whether other devices can reach this environment through its T3 Connect tunnel. */
+/** Whether other devices can reach this environment through its gmackonnect tunnel. */
 export const EnvironmentConnectReachability = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("reachable"),
@@ -564,8 +564,43 @@ export const EnvironmentCloudLinkStateResult = Schema.Struct({
   tunnelHostname: Schema.optional(Schema.String),
   /** Whether this is the desktop app's own session, which may link from where it is. */
   linkableHere: Schema.optional(Schema.Boolean),
+  /** Relay URL configured in this build or environment, for detecting relay migration mismatches. */
+  configuredRelayUrl: Schema.optional(Schema.NullOr(Schema.String)),
+  /** OIDC issuer configured in this build or environment, when using OIDC sign-in. */
+  configuredOidcIssuer: Schema.optional(Schema.NullOr(Schema.String)),
+  /** True when the host is linked to a different relay URL than the configured one. */
+  relayUrlMismatch: Schema.optional(Schema.Boolean),
+  /** Live managed connector process ID, when running. */
+  connectorPid: Schema.optional(Schema.NullOr(Schema.Int)),
+  /** Local origin configured on the running connector ingress, when reported. */
+  connectorOrigin: Schema.optional(Schema.NullOr(Schema.String)),
+  /** Ready connections reported by the running connector, when available. */
+  connectorReadyConnections: Schema.optional(Schema.NullOr(Schema.Int)),
+  /** Active transport protocol reported by the running connector (quic / http2). */
+  connectorProtocol: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type EnvironmentCloudLinkStateResult = typeof EnvironmentCloudLinkStateResult.Type;
+
+export const EnvironmentCloudRecoverAction = Schema.Literals([
+  "recheck_reachability",
+  "restart_tunnel",
+  "reconcile_tunnel",
+  "reset_local_link",
+]);
+export type EnvironmentCloudRecoverAction = typeof EnvironmentCloudRecoverAction.Type;
+
+export const EnvironmentCloudRecoverRequest = Schema.Struct({
+  action: EnvironmentCloudRecoverAction,
+});
+export type EnvironmentCloudRecoverRequest = typeof EnvironmentCloudRecoverRequest.Type;
+
+export const EnvironmentCloudRecoverResult = Schema.Struct({
+  ok: Schema.Boolean,
+  action: EnvironmentCloudRecoverAction,
+  message: Schema.String,
+  linkState: EnvironmentCloudLinkStateResult,
+});
+export type EnvironmentCloudRecoverResult = typeof EnvironmentCloudRecoverResult.Type;
 
 export const EnvironmentCloudPreferencesRequest = Schema.Struct({
   publishAgentActivity: Schema.Boolean,
@@ -706,7 +741,7 @@ class EnvironmentMcpOAuthHttpApi extends HttpApiGroup.make("mcpOAuth")
   .add(HttpApiEndpoint.get("authorize", "/oauth/mcp/authorize"))
   .add(
     HttpApiEndpoint.post("approval", "/oauth/mcp/approval", {
-      // The hosted app sends the owner's T3 Connect credential; the environment's own page uses its cookie.
+      // The hosted app sends the owner's gmackonnect credential; the environment's own page uses its cookie.
       headers: OptionalBearerHeaders,
       payload: AuthMcpAuthorizationRequest,
       success: [AuthMcpApprovalDetails, AuthMcpApprovalRedirect],
@@ -715,7 +750,7 @@ class EnvironmentMcpOAuthHttpApi extends HttpApiGroup.make("mcpOAuth")
   )
   .add(
     HttpApiEndpoint.post("decision", "/oauth/mcp/decision", {
-      // The hosted app sends the owner's T3 Connect credential; the environment's own page uses its cookie.
+      // The hosted app sends the owner's gmackonnect credential; the environment's own page uses its cookie.
       headers: OptionalBearerHeaders,
       payload: AuthMcpApprovalDecisionRequest,
       success: AuthMcpApprovalRedirect,
@@ -1028,6 +1063,14 @@ class EnvironmentConnectHttpApi extends HttpApiGroup.make("connect")
     HttpApiEndpoint.post("checkReachability", "/api/connect/reachability", {
       headers: OptionalBearerHeaders,
       success: EnvironmentConnectReachability,
+      error: EnvironmentHttpCloudErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("recover", "/api/connect/recover", {
+      headers: OptionalBearerHeaders,
+      payload: EnvironmentCloudRecoverRequest,
+      success: EnvironmentCloudRecoverResult,
       error: EnvironmentHttpCloudErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )

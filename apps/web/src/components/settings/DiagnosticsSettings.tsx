@@ -48,6 +48,7 @@ import {
   formatShortProcessName,
 } from "./DiagnosticsSettings.logic";
 import { ExpandableText } from "./ExpandableText";
+import { GmackonnectDiagnostics } from "./GmackonnectDiagnostics";
 import { ResourceTelemetryDiagnostics } from "./ResourceTelemetryDiagnostics";
 import { formatCpuTime } from "./ResourceTelemetryDiagnostics.logic";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
@@ -971,6 +972,8 @@ function DiagnosticsSettingsBody() {
 
   return (
     <SettingsPageContainer width="expanded" className="gap-10">
+      {environmentId !== null ? <GmackonnectDiagnostics environmentId={environmentId} /> : null}
+
       <ResourceTelemetryDiagnostics environmentId={environmentId} />
 
       <SettingsSection

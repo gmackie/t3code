@@ -30,7 +30,7 @@ export const receiveConnectAuthCallback = DesktopIpc.makeIpcMethod({
           detail:
             cause instanceof Error
               ? cause.message
-              : "Could not receive T3 Connect sign-in on this computer. Try again.",
+              : "Could not receive gmackonnect sign-in on this computer. Try again.",
         }),
     });
     const window = yield* windows.currentMainOrFirst;

@@ -135,7 +135,7 @@ export const hostedAppUrlConfig = makePublicValueConfig(
 const NIGHTLY_HOSTED_APP_URL = "https://nightly.app.t3.codes";
 
 /**
- * Where agent sign-ins on the T3 Connect address are approved. A nightly build defaults to the
+ * Where agent sign-ins on the gmackonnect address are approved. A nightly build defaults to the
  * nightly hosted app, which ships the same approval page; app.t3.codes serves stable.
  */
 export const agentApprovalAppUrlConfig = makePublicValueConfig(
@@ -282,6 +282,19 @@ export const cloudCliOAuthConfig = makeCloudCliOAuthConfig();
 
 const runtimeOidcIssuer = process.env.T3CODE_OIDC_ISSUER?.trim() || buildTimeOidcIssuer;
 const runtimeOidcClientId = process.env.T3CODE_OIDC_CLIENT_ID?.trim() || buildTimeOidcClientId;
+
+export function resolveConfiguredRelayUrl(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | null {
+  return normalizeSecureRelayUrl(env.T3CODE_RELAY_URL ?? "") ?? (buildTimeRelayUrl || null);
+}
+
+export function resolveConfiguredOidcIssuer(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | null {
+  const issuer = env.T3CODE_OIDC_ISSUER?.trim() || buildTimeOidcIssuer;
+  return issuer.length > 0 ? issuer : null;
+}
 
 export const hasCloudPublicConfig = Boolean(
   (normalizeSecureRelayUrl(process.env.T3CODE_RELAY_URL ?? "") ?? buildTimeRelayUrl) &&

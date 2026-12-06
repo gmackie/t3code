@@ -80,7 +80,7 @@ export interface OidcLoopbackAuthorizationRequest {
 
 /** Validates an authorize URL whose state returns to a loopback listener on this computer. */
 export function oidcLoopbackAuthorizationRequest(value: string): OidcLoopbackAuthorizationRequest {
-  const invalid = () => new Error("Invalid T3 Connect sign-in request.");
+  const invalid = () => new Error("Invalid gmackonnect sign-in request.");
   if (value.length > 16_384) throw invalid();
   let url: URL;
   try {
@@ -116,6 +116,83 @@ export function oidcLoopbackCallbackUrl(value: string, returnTo: string, state: 
     throw new Error("This response does not belong to the active sign-in.");
   }
   return url.toString();
+}
+
+export interface OidcJwtClaims {
+  readonly sub?: string;
+  readonly email?: string;
+  readonly exp?: number;
+  readonly iss?: string;
+}
+
+/** Reads unverified display/expiry claims from an OIDC ID token payload. */
+export function oidcJwtClaims(token: string): OidcJwtClaims | null {
+  const payload = token.split(".")[1];
+  if (!payload) return null;
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(decodeBase64Url(payload)));
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const record = parsed as Record<string, unknown>;
+    return {
+      ...(typeof record.sub === "string" && record.sub.length > 0 ? { sub: record.sub } : {}),
+      ...(typeof record.email === "string" && record.email.length > 0
+        ? { email: record.email }
+        : {}),
+      ...(typeof record.exp === "number" && Number.isFinite(record.exp) ? { exp: record.exp } : {}),
+      ...(typeof record.iss === "string" && record.iss.length > 0 ? { iss: record.iss } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Computes when an ID token stops being accepted by the relay.
+ * Uses the JWT's own `exp` claim when present so a long access-token `expires_in`
+ * never hides an already-expired ID token.
+ */
+export function oidcIdTokenExpiryMs(
+  idToken: string,
+  expiresInSeconds: unknown,
+  nowMs: number,
+): number {
+  const claims = oidcJwtClaims(idToken);
+  const jwtExpMs = claims?.exp !== undefined ? claims.exp * 1_000 : null;
+  const fallbackMs =
+    typeof expiresInSeconds === "number" &&
+    Number.isFinite(expiresInSeconds) &&
+    expiresInSeconds > 0
+      ? nowMs + expiresInSeconds * 1_000
+      : nowMs + 3_600_000;
+  return jwtExpMs !== null ? Math.min(jwtExpMs, fallbackMs) : fallbackMs;
+}
+
+/** Extracts an actionable error line from an OAuth2/OIDC error response body. */
+export function extractOidcErrorMessage(
+  status: number,
+  bodyText: string,
+  fallback: string,
+): string {
+  const trimmed = bodyText.trim();
+  if (trimmed.length > 0) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (typeof parsed === "object" && parsed !== null) {
+        const record = parsed as Record<string, unknown>;
+        const description =
+          typeof record.error_description === "string" ? record.error_description.trim() : "";
+        const code = typeof record.error === "string" ? record.error.trim() : "";
+        if (description && code && description !== code) {
+          return `${fallback} (${status}: ${code}: ${description})`;
+        }
+        if (description) return `${fallback} (${status}: ${description})`;
+        if (code) return `${fallback} (${status}: ${code})`;
+      }
+    } catch {
+      // Non-JSON body; fall back to status only to avoid leaking HTML pages.
+    }
+  }
+  return `${fallback} (${status})`;
 }
 
 function decodeOidcClientState(

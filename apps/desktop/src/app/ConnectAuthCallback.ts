@@ -20,10 +20,10 @@ let active: AbortController | null = null;
 let released: Promise<void> = Promise.resolve();
 
 const RECEIVED_PAGE =
-  '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>T3 Code</title><style>body{font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:360px;padding:32px}h1{font-size:24px}p{line-height:1.6;opacity:.7}</style></head><body><main><h1>Return to T3 Code</h1><p>You are signed in to T3 Connect. T3 Code is finishing the connection. You can close this tab.</p></main></body></html>';
+  '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>T3 Code</title><style>body{font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:360px;padding:32px}h1{font-size:24px}p{line-height:1.6;opacity:.7}</style></head><body><main><h1>Return to T3 Code</h1><p>You are signed in to gmackonnect. T3 Code is finishing the connection. You can close this tab.</p></main></body></html>';
 
 /**
- * Opens a T3 Connect authorize URL in the browser and waits for the relay to forward the
+ * Opens a gmackonnect authorize URL in the browser and waits for the relay to forward the
  * code to the loopback target in its state. Returns the callback URL; the renderer runs
  * the PKCE exchange. A new sign-in replaces one still waiting.
  */
@@ -75,7 +75,7 @@ export async function receiveConnectAuthCallback(
       server.once("error", () =>
         reject(
           new Error(
-            "The T3 Connect sign-in port is in use on this computer. Close the other sign-in and try again.",
+            "The gmackonnect sign-in port is in use on this computer. Close the other sign-in and try again.",
           ),
         ),
       );

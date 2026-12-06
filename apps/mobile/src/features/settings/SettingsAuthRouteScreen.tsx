@@ -18,7 +18,7 @@ import { T3ConnectProfilePage } from "../cloud/T3ConnectProfilePage";
 const USER_PROFILE_CUSTOM_PAGES = [
   {
     path: "t3-connect",
-    label: "T3 Connect",
+    label: "gmackonnect",
     icon: "globe",
     content: <T3ConnectProfilePage />,
   },
@@ -30,7 +30,7 @@ export function SettingsAuthRouteScreen() {
   return cloudAuthMode === "clerk" ? <ConfiguredSettingsAuthRouteScreen /> : null;
 }
 
-/** Gmacko builds: sign in with id.gmac.io, then manage T3 Connect servers. */
+/** Gmacko builds: sign in with id.gmac.io, then manage gmackonnect servers. */
 function NathanSettingsAuthRouteScreen() {
   const gt = useGT();
   const { email, isLoaded, isSignedIn } = useCloudAuth();
@@ -54,7 +54,7 @@ function NathanSettingsAuthRouteScreen() {
       <View collapsable={false} className="flex-1 items-center justify-center gap-4 bg-sheet px-6">
         <AppText className="text-center text-base text-foreground-muted">
           {gt(
-            "Sign in with your id.gmac.io account to reach your environments through T3 Connect.",
+            "Sign in with your id.gmac.io account to reach your environments through gmackonnect.",
           )}
         </AppText>
         <Button
@@ -79,8 +79,8 @@ function NathanSettingsAuthRouteScreen() {
           size="compact"
           onPress={() =>
             Dialog.confirm({
-              title: gt("Sign out of T3 Connect?"),
-              message: gt("Environments reached through T3 Connect are removed from this device."),
+              title: gt("Sign out of gmackonnect?"),
+              message: gt("Environments reached through gmackonnect are removed from this device."),
               confirmText: gt("Sign out"),
               onConfirm: () => void store.signOut(),
             })
@@ -102,7 +102,7 @@ function ConfiguredSettingsAuthRouteScreen() {
   if (isSignedIn && !hasBeenSignedIn) setHasBeenSignedIn(true);
 
   // Clerk reports sign-out only through its auth store (the native profile view
-  // and the T3 Connect page can both sign out), so this follows that store.
+  // and the gmackonnect page can both sign out), so this follows that store.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pops the navigator when Clerk's auth store reports a sign-out from the profile view or Connect page
   useEffect(() => {
     if (hasBeenSignedIn && isLoaded && isSignedIn === false) {

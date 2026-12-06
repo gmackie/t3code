@@ -1,6 +1,8 @@
 import {
   type EnvironmentCloudLinkStateResult,
   type EnvironmentCloudPreferencesRequest,
+  type EnvironmentCloudRecoverAction,
+  type EnvironmentCloudRecoverResult,
   type EnvironmentCloudRelayConfigResult,
 } from "@t3tools/contracts";
 import {
@@ -98,7 +100,11 @@ import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { relayUrlConfig } from "./publicConfig.ts";
+import {
+  relayUrlConfig,
+  resolveConfiguredOidcIssuer,
+  resolveConfiguredRelayUrl,
+} from "./publicConfig.ts";
 import {
   filterRelayResponse,
   relayRequestError,
@@ -168,7 +174,7 @@ export class CloudLinkNotLinkedError extends Schema.TaggedError<CloudLinkNotLink
   {},
 ) {
   override get message(): string {
-    return "Link this environment to T3 Connect first.";
+    return "Link this environment to gmackonnect first.";
   }
 }
 
@@ -240,15 +246,16 @@ const INTERNAL_OPERATION_MESSAGES = {
   "persist-relay-config": "Could not persist environment relay configuration.",
   "register-endpoint-origin": "Could not register the managed endpoint origin.",
   "resolve-server-origin": "Could not resolve the local server origin.",
-  "persist-desired-link": "Could not persist desired T3 Connect link state.",
+  "persist-desired-link": "Could not persist desired gmackonnect link state.",
   "sign-recovery-proof": "Could not sign the managed tunnel recovery request.",
   "unsupported-recovered-tunnel":
-    "T3 Connect returned an unsupported managed tunnel configuration.",
+    "gmackonnect returned an unsupported managed tunnel configuration.",
   "persist-recovered-tunnel": "Could not persist the recovered managed tunnel configuration.",
+  "recover-cloud-link": "Could not recover the gmackonnect link on this host.",
   "read-relay-config": "Could not read environment relay configuration.",
   "remove-relay-config": "Could not remove environment relay configuration.",
-  "update-live-activity-preference": "Could not update T3 Connect Live Activity preferences.",
-  "update-webhook-settings": "Could not update T3 Connect webhook settings.",
+  "update-live-activity-preference": "Could not update gmackonnect Live Activity preferences.",
+  "update-webhook-settings": "Could not update gmackonnect webhook settings.",
   "read-preferences": "Could not read environment cloud preferences.",
   "persist-preferences": "Could not persist environment cloud preferences.",
   "answer-health": "Could not answer cloud health request.",
@@ -296,7 +303,7 @@ export const shouldRetryCloudLink = (error: unknown): boolean =>
   !(CliTokenManager.isCloudCliCredentialRefreshError(error) && error.requiresLogin);
 
 const rollbackFailed = (cause: unknown) =>
-  Effect.logWarning("Could not roll back a T3 Connect preference", { cause });
+  Effect.logWarning("Could not roll back a gmackonnect preference", { cause });
 
 const requireRelayUrl = relayUrlConfig.pipe(
   Effect.mapError(
@@ -438,6 +445,12 @@ export class CloudLink extends Context.Service<
     readonly linkState: () => Effect.Effect<
       EnvironmentCloudLinkStateResult,
       CloudLinkInternalError
+    >;
+    readonly recover: (
+      action: EnvironmentCloudRecoverAction,
+    ) => Effect.Effect<
+      EnvironmentCloudRecoverResult,
+      CloudLinkInternalError | CloudLinkOriginInvalidError | RelayRequestError
     >;
     readonly unlink: () => Effect.Effect<EnvironmentCloudRelayConfigResult, CloudLinkInternalError>;
     readonly updatePreferences: (
@@ -1000,7 +1013,7 @@ const make = Effect.gen(function* () {
           return false;
         }
         yield* Effect.logWarning(
-          "T3 Connect no longer accepts this environment's link. Link it again to restore remote access.",
+          "gmackonnect no longer accepts this environment's link. Link it again to restore remote access.",
           { cause },
         );
         yield* secrets.set(CLOUD_LINK_REVOKED, stringToBytes("true"));
@@ -1341,11 +1354,21 @@ const make = Effect.gen(function* () {
         Option.isNone(endpointRuntimeConfig) ||
         !(result.status === "unreachable" && result.cause === "not_linked"),
     );
+    const storedRelayUrl = Option.isSome(relayUrl) ? bytesToString(relayUrl.value) : null;
+    const configuredRelayUrl = resolveConfiguredRelayUrl();
+    const configuredOidcIssuer = resolveConfiguredOidcIssuer();
+    const normalizedStoredRelay = storedRelayUrl ? normalizeSecureRelayUrl(storedRelayUrl) : null;
+    const relayUrlMismatch = Boolean(
+      Option.isSome(cloudUserId) &&
+      normalizedStoredRelay &&
+      configuredRelayUrl &&
+      normalizedStoredRelay !== configuredRelayUrl,
+    );
     return {
       linked: Option.isSome(cloudUserId),
       linkRevoked: Option.isSome(cloudUserId) && Option.isSome(revoked),
       cloudUserId: Option.isSome(cloudUserId) ? bytesToString(cloudUserId.value) : null,
-      relayUrl: Option.isSome(relayUrl) ? bytesToString(relayUrl.value) : null,
+      relayUrl: storedRelayUrl,
       relayIssuer: Option.isSome(relayIssuer) ? bytesToString(relayIssuer.value) : null,
       managedTunnelActive: Option.isSome(endpointRuntimeConfig),
       publishAgentActivity: Option.isSome(publishAgentActivity)
@@ -1355,6 +1378,13 @@ const make = Effect.gen(function* () {
         Option.isSome(holdWebhooks) && bytesToString(holdWebhooks.value) === "true",
       ...(Option.isSome(currentReachability) ? { reachability: currentReachability.value } : {}),
       ...(connector?.hostname ? { tunnelHostname: connector.hostname } : {}),
+      configuredRelayUrl,
+      configuredOidcIssuer,
+      relayUrlMismatch,
+      connectorPid: connector?.pid ?? null,
+      connectorOrigin: connector?.origin ?? null,
+      connectorReadyConnections: connector?.readyConnections ?? null,
+      connectorProtocol: connector?.protocol ?? null,
     } satisfies EnvironmentCloudLinkStateResult;
   });
 
@@ -1391,6 +1421,83 @@ const make = Effect.gen(function* () {
       );
     },
     Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("remove-relay-config")),
+  );
+
+  const recover = Effect.fn("environment.cloud.recover")(
+    function* (action: EnvironmentCloudRecoverAction) {
+      if (action === "recheck_reachability") {
+        const result = yield* reachability.check;
+        const state = yield* readCloudLinkState();
+        return {
+          ok: result.status === "reachable",
+          action,
+          message:
+            result.status === "reachable" ? "Tunnel reachability check passed." : result.reason,
+          linkState: state,
+        } satisfies EnvironmentCloudRecoverResult;
+      }
+      if (action === "reset_local_link") {
+        yield* unlink();
+        const state = yield* readCloudLinkState();
+        return {
+          ok: true,
+          action,
+          message: "Cleared local gmackonnect link state. You can now link this host again.",
+          linkState: state,
+        } satisfies EnvironmentCloudRecoverResult;
+      }
+      if (action === "restart_tunnel") {
+        const connector = yield* endpointRuntime.inspectConnector;
+        let restarted = false;
+        if (connector !== null) {
+          restarted = yield* endpointRuntime.restartConnector(connector.pid, Effect.succeed(true));
+        } else {
+          const runtimeConfigRaw = yield* secrets.get(CLOUD_ENDPOINT_RUNTIME_CONFIG);
+          const decoded = Option.flatMap(runtimeConfigRaw, (bytes) =>
+            decodeRuntimeConfig(bytesToString(bytes)),
+          );
+          if (Option.isSome(decoded)) {
+            const status = yield* endpointRuntime.applyConfig(decoded.value);
+            restarted = status.status === "running";
+          }
+        }
+        const checked = yield* reachability.check;
+        const state = yield* readCloudLinkState();
+        return {
+          ok: restarted && checked.status === "reachable",
+          action,
+          message: restarted
+            ? checked.status === "reachable"
+              ? "Restarted the managed tunnel connector and verified reachability."
+              : `Restarted tunnel connector, but reachability reported: ${checked.reason}`
+            : "No managed tunnel configuration is active on this host to restart.",
+          linkState: state,
+        } satisfies EnvironmentCloudRecoverResult;
+      }
+      // reconcile_tunnel
+      const address = httpServer.address;
+      if (typeof address === "string" || !("port" in address)) {
+        return yield* new CloudLinkInternalError({ operation: "resolve-server-origin" });
+      }
+      const localOrigin = `http://${loopbackUrlHostForAddress(address)}:${address.port}`;
+      const recovered = yield* recoverManagedTunnel(localOrigin, undefined, {
+        retryRuntimeFailures: true,
+      }).pipe(Effect.catchTags({ CloudLinkEndpointUnavailableError: () => Effect.succeed(false) }));
+      const checked = yield* reachability.check;
+      const state = yield* readCloudLinkState();
+      return {
+        ok: recovered && checked.status === "reachable",
+        action,
+        message: recovered
+          ? checked.status === "reachable"
+            ? "Reconciled managed tunnel credentials with the relay and verified reachability."
+            : `Reconciled tunnel with the relay, but reachability reported: ${checked.reason}`
+          : "Tunnel reconciliation did not complete. Check relay URL match and link status.",
+        linkState: state,
+      } satisfies EnvironmentCloudRecoverResult;
+    },
+    Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("recover-cloud-link")),
+    Effect.catchTags({ SchemaError: internalError("recover-cloud-link") }),
   );
 
   const pushHoldWebhooksWhileOffline = Effect.fn("CloudPreferences.pushHoldWebhooksWhileOffline")(
@@ -1705,9 +1812,9 @@ const make = Effect.gen(function* () {
   if (!ManagedLimits.allowsConnect(managedPolicy)) {
     // Reading state and unlinking stay available so clients can show and leave the old link.
     yield* unlink().pipe(
-      Effect.tap(() => Effect.logInfo("T3 Connect is off by managed policy; unlinked.")),
+      Effect.tap(() => Effect.logInfo("gmackonnect is off by managed policy; unlinked.")),
       Effect.catch((cause) =>
-        Effect.logWarning("Failed to unlink T3 Connect turned off by managed policy", { cause }),
+        Effect.logWarning("Failed to unlink gmackonnect turned off by managed policy", { cause }),
       ),
     );
     const refused = Effect.fn("CloudLink.refusedByPolicy")(function* () {
@@ -1718,10 +1825,27 @@ const make = Effect.gen(function* () {
     );
     const notDesired = Effect.fn("CloudLink.notDesiredByPolicy")(() => Effect.succeed(null));
     const notStarted = Effect.fn("CloudLink.notStartedByPolicy")(() => Effect.succeed(false));
+    const recoverByPolicy = Effect.fn("CloudLink.recoverByPolicy")(function* (
+      action: EnvironmentCloudRecoverAction,
+    ) {
+      if (action === "reset_local_link") {
+        return yield* recover(action);
+      }
+      const state = yield* readCloudLinkState().pipe(
+        Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("read-relay-config")),
+      );
+      return {
+        ok: false,
+        action,
+        message: "gmackonnect is disabled by managed policy on this host.",
+        linkState: state,
+      } satisfies EnvironmentCloudRecoverResult;
+    });
     return CloudLink.of({
       linkProof: refused,
       applyRelayConfig: refused,
       linkState,
+      recover: recoverByPolicy,
       unlink,
       updatePreferences: refused,
       updateLiveActivityPreference: refused,
@@ -1739,6 +1863,7 @@ const make = Effect.gen(function* () {
     linkProof,
     applyRelayConfig,
     linkState,
+    recover,
     unlink,
     updatePreferences,
     updateLiveActivityPreference,
