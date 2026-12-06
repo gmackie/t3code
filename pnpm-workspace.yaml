@@ -60,6 +60,9 @@ catalog:
   "@pierre/diffs": 1.7.0-beta.4
   "@pierre/highlights": 0.5.0
   "@pierre/trees": 1.0.0
+  # One version for every Sentry SDK: @sentry/electron pins its @sentry/* dependencies.
+  "@sentry/core": 11.16.0
+  "@sentry/node": 11.16.0
   "@tailwindcss/node": 4.3.3
   "@tailwindcss/oxide": 4.3.3
   "@tailwindcss/vite": 4.3.3

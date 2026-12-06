@@ -1,3 +1,5 @@
+import * as Sentry from "@sentry/node";
+import { SENTRY_RUN_ID_ATTRIBUTE, SENTRY_THREAD_ID_ATTRIBUTE } from "@t3tools/shared/sentry";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -39,6 +41,7 @@ import * as UnityHandlers from "./toolkits/unity/handlers.ts";
 import { CoordinationToolkit } from "./toolkits/coordination/tools.ts";
 import * as CoordinationHandlers from "./toolkits/coordination/handlers.ts";
 import packageJson from "../../package.json" with { type: "json" };
+import * as AgentRunTracing from "../observability/AgentRunTracing.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -1685,6 +1688,58 @@ export const layerInProcessMcpServer = McpServer.middleware<{
   { global: true },
 ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
 
+const TRACED_METHODS: ReadonlySet<McpServer.MiddlewareMethod> = new Set([
+  "tools/call",
+  "prompts/get",
+  "resources/read",
+]);
+
+/**
+ * Sentry's MCP server conventions, recorded by hand because `wrapMcpServerWithSentry` only wraps
+ * the official MCP SDK's server. Each tool call, prompt or resource read is a root span with op
+ * `mcp.server`, named `tools/call <tool>`, and tagged with the calling thread and its active run.
+ * Arguments, results and resource URIs are never recorded.
+ */
+export const layerRequestTracing = McpServer.middleware()(
+  Effect.gen(function* () {
+    const runs = yield* Effect.serviceOption(AgentRunTracing.AgentRunTracing);
+    return (effect, { method, target, sessionId }) => {
+      if (!TRACED_METHODS.has(method) || !Sentry.isInitialized()) return effect;
+      return Effect.flatMap(
+        Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+        (invocation) => {
+          const thread = Option.getOrUndefined(invocation)?.thread;
+          const runId =
+            thread === undefined
+              ? undefined
+              : Option.getOrUndefined(runs)?.activeRun(thread.threadId);
+          return Effect.withSpan(
+            effect,
+            method === "resources/read" ? method : `${method} ${target}`,
+            {
+              root: true,
+              kind: "server",
+              attributes: {
+                "sentry.op": "mcp.server",
+                "mcp.method.name": method,
+                ...(method === "tools/call" ? { "mcp.tool.name": target } : {}),
+                ...(method === "prompts/get" ? { "mcp.prompt.name": target } : {}),
+                "mcp.transport": "http",
+                "network.transport": "tcp",
+                "network.protocol.version": "2.0",
+                ...(sessionId === undefined ? {} : { "mcp.session.id": sessionId }),
+                ...(thread === undefined ? {} : { [SENTRY_THREAD_ID_ATTRIBUTE]: thread.threadId }),
+                ...(runId === undefined ? {} : { [SENTRY_RUN_ID_ATTRIBUTE]: runId }),
+              },
+            },
+          );
+        },
+      );
+    };
+  }),
+  { global: true },
+);
+
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
   McpServer.layerHttp({
     name: "T3 Code",
@@ -1692,7 +1747,7 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,
     allowSessionTermination: true,
-    registrations,
+    registrations: Layer.merge(registrations, layerRequestTracing),
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */

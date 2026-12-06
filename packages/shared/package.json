@@ -726,6 +726,18 @@
     "./cuaDriverRelease": {
       "types": "./src/cuaDriverRelease.ts",
       "import": "./src/cuaDriverRelease.ts"
+    },
+    "./sentry": {
+      "types": "./src/sentry.ts",
+      "import": "./src/sentry.ts"
+    },
+    "./sentryEffect": {
+      "types": "./src/sentryEffect.ts",
+      "import": "./src/sentryEffect.ts"
+    },
+    "./sentryTesting": {
+      "types": "./src/sentryTesting.ts",
+      "import": "./src/sentryTesting.ts"
     }
   },
   "scripts": {
@@ -735,6 +747,7 @@
   "dependencies": {
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
+    "@sentry/core": "catalog:",
     "@t3tools/contracts": "workspace:*",
     "effect": "catalog:",
     "ffi-rs": "1.3.2",

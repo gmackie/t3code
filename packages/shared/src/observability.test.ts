@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import { cast } from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as References from "effect/References";
@@ -175,14 +176,16 @@ describe("observability", () => {
           flushSync: () => {},
           close: () => Effect.void,
         },
-        delegate: Tracer.make({
-          span: (options) => {
-            const span = new Tracer.NativeSpan(options);
-            span._spanId = "1".repeat(14) + (options.name === "sample" ? "00" : "01");
-            delegates.push(span);
-            return span;
-          },
-        }),
+        delegates: [
+          Tracer.make({
+            span: (options) => {
+              const span = new Tracer.NativeSpan(options);
+              span._spanId = "1".repeat(14) + (options.name === "sample" ? "00" : "01");
+              delegates.push(span);
+              return span;
+            },
+          }),
+        ],
       });
       for (const name of ["fast", "routine", "sample", "slow", "failed", "logged", "other"]) {
         const span = yield* Effect.makeSpan(name).pipe(
@@ -225,13 +228,15 @@ describe("observability", () => {
               flushSync: () => {},
               close: () => Effect.void,
             },
-            delegate: Tracer.make({
-              span: (options) => {
-                const span = new Tracer.NativeSpan({ ...options, sampled });
-                delegates.push(span);
-                return span;
-              },
-            }),
+            delegates: [
+              Tracer.make({
+                span: (options) => {
+                  const span = new Tracer.NativeSpan(options);
+                  delegates.push(span);
+                  return span;
+                },
+              }),
+            ],
           });
           const payload = { turnItems: [{ output: [{ text: "synthetic-result" }] }] };
           let span: Tracer.Span | undefined;
@@ -239,7 +244,7 @@ describe("observability", () => {
             span = yield* Effect.currentSpan;
             return payload;
           }).pipe(
-            Effect.withSpan("read-thread-projection"),
+            Effect.withSpan("read-thread-projection", { sampled }),
             Effect.provideService(Tracer.Tracer, tracer),
           );
           assert.strictEqual(result, payload);
@@ -256,6 +261,50 @@ describe("observability", () => {
           );
         }
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("parents each delegate's span on that delegate's own parent span", () =>
+    Effect.gen(function* () {
+      const recorded: Array<EffectTraceRecord> = [];
+      const delegateSpans = [new Array<Tracer.NativeSpan>(), new Array<Tracer.NativeSpan>()];
+      const delegate = (spans: Array<Tracer.NativeSpan>, sampled: boolean) =>
+        Tracer.make({
+          span: (options) => {
+            const span = new Tracer.NativeSpan({ ...options, sampled });
+            spans.push(span);
+            return span;
+          },
+        });
+      const tracer = yield* makeLocalFileTracer({
+        filePath: "unused",
+        maxBytes: 1024,
+        maxFiles: 1,
+        batchWindowMs: 10_000,
+        sink: {
+          filePath: "unused",
+          push: (record) => {
+            if (record.type === "effect-span") recorded.push(record);
+          },
+          flush: Effect.void,
+          flushSync: () => {},
+          close: () => Effect.void,
+        },
+        // The first delegate samples nothing, as Sentry does for a trace it drops.
+        delegates: [delegate(delegateSpans[0]!, false), delegate(delegateSpans[1]!, true)],
+      });
+      yield* Effect.void.pipe(
+        Effect.withSpan("child"),
+        Effect.withSpan("parent"),
+        Effect.provideService(Tracer.Tracer, tracer),
+      );
+      for (const [parent, child] of delegateSpans) {
+        assert.strictEqual(Option.getOrUndefined(child!.parent), parent);
+      }
+      assert.deepStrictEqual(
+        recorded.map((record) => record.name),
+        ["child", "parent"],
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it("normalizes circular arrays, maps, and sets without recursing forever", () => {
@@ -472,13 +521,15 @@ describe("observability", () => {
           maxFiles: 2,
           batchWindowMs: 10_000,
           sink,
-          delegate: Tracer.make({
-            span: (options) => {
-              const span = new Tracer.NativeSpan(options);
-              delegates.push(span);
-              return span;
-            },
-          }),
+          delegates: [
+            Tracer.make({
+              span: (options) => {
+                const span = new Tracer.NativeSpan(options);
+                delegates.push(span);
+                return span;
+              },
+            }),
+          ],
         });
         const url = "/ws?wsTicket=ticket-secret&dpop=proof-secret&clientSurface=web";
 

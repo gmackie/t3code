@@ -17,6 +17,12 @@ The server sends usage events to `ingest.t3.codes` under a hashed random install
 
 T3 Connect sends connection timings, request paths, environment/thread IDs, and error types (no addresses, logs, or stack frames) to Axiom. Disabled by the server telemetry opt-outs above or by `T3CODE_OTEL_SDK_DISABLED` / `OTEL_SDK_DISABLED`.
 
+## Error reports and agent traces (Sentry)
+
+gmacko builds report server errors and agent traces to the fork's Sentry project; builds without a Sentry DSN send nothing. Errors carry the error type, the message with file paths, URLs, emails, tokens and environment values removed, app-relative stack frames, and OS and runtime versions. Traces cover each agent run and each T3 MCP tool call: timings, outcome, provider, catalog model, the kind of each tool the agent ran, and the T3 thread and run IDs. Prompts, responses, tool arguments and results, file contents, request data, host names and breadcrumbs are never sent.
+
+The telemetry opt-outs above turn Sentry off too. An empty `T3CODE_SENTRY_SERVER_DSN=` also turns it off, and a DSN there sends to your own project instead. Other server work is traced only when `T3CODE_SENTRY_TRACES_SAMPLE_RATE` is above 0.
+
 ## Agent feedback
 
 Optional tool for agents to report T3 Code bugs or missing capabilities. Configure in **Settings → Labs → Agent feedback**:
