@@ -183,7 +183,8 @@ export interface TraceSink {
 
 export interface LocalFileTracerOptions extends TraceSinkOptions {
   readonly sampleRoutineSpans?: boolean;
-  readonly delegate?: Tracer.Tracer;
+  /** Every delegate receives every span. The first owns span ids and the fiber context. */
+  readonly delegates?: ReadonlyArray<Tracer.Tracer>;
   readonly sink?: TraceSink;
 }
 
@@ -615,27 +616,29 @@ class LocalFileSpan implements Tracer.Span {
   status: Tracer.SpanStatus;
   attributes: Map<string, unknown>;
   events: Array<[name: string, startTime: bigint, attributes: Record<string, unknown>]>;
-  private readonly delegate: Tracer.Span;
+  readonly delegates: ReadonlyArray<Tracer.Span>;
   private readonly sampleRoutineSpans: boolean;
   private readonly push: (record: EffectTraceRecord) => void;
 
   constructor(
     options: Parameters<Tracer.Tracer["span"]>[0],
-    delegate: Tracer.Span,
+    delegates: readonly [Tracer.Span, ...Array<Tracer.Span>],
     push: (record: EffectTraceRecord) => void,
     sampleRoutineSpans: boolean,
   ) {
-    this.delegate = delegate;
+    const [primary] = delegates;
+    this.delegates = delegates;
     this.sampleRoutineSpans = sampleRoutineSpans;
     this.push = push;
-    this.name = delegate.name;
-    this.spanId = delegate.spanId;
-    this.traceId = delegate.traceId;
+    this.name = primary.name;
+    this.spanId = primary.spanId;
+    this.traceId = primary.traceId;
     this.parent = options.parent;
     this.annotations = options.annotations;
     this.links = [...options.links];
-    this.sampled = delegate.sampled;
-    this.kind = delegate.kind;
+    // A sampling delegate such as Sentry decides only what it exports, not what is recorded here.
+    this.sampled = options.sampled;
+    this.kind = primary.kind;
     this.status = {
       _tag: "Started",
       startTime: options.startTime,
@@ -653,7 +656,8 @@ class LocalFileSpan implements Tracer.Span {
       endTime,
       exit: traceExit,
     };
-    this.delegate.end(endTime, redactExitCredentials(traceExit));
+    const delegateExit = redactExitCredentials(traceExit);
+    for (const delegate of this.delegates) delegate.end(endTime, delegateExit);
 
     if (this.sampled && !(this.sampleRoutineSpans && this.isDroppableRoutine(endTime, traceExit))) {
       this.push(spanToTraceRecord(this));
@@ -678,7 +682,7 @@ class LocalFileSpan implements Tracer.Span {
         ? redactUrlCredentials(value)
         : value;
     this.attributes.set(key, recorded);
-    this.delegate.attribute(key, recorded);
+    for (const delegate of this.delegates) delegate.attribute(key, recorded);
   }
 
   event(name: string, startTime: bigint, attributes?: Record<string, unknown>): void {
@@ -688,14 +692,20 @@ class LocalFileSpan implements Tracer.Span {
         ? { ...attributes, "effect.cause": redactUrlCredentials(cause) }
         : (attributes ?? {});
     this.events.push([name, startTime, nextAttributes]);
-    this.delegate.event(name, startTime, nextAttributes);
+    for (const delegate of this.delegates) delegate.event(name, startTime, nextAttributes);
   }
 
   addLinks(links: ReadonlyArray<Tracer.SpanLink>): void {
     this.links.push(...links);
-    this.delegate.addLinks(links);
+    for (const delegate of this.delegates) delegate.addLinks(links);
   }
 }
+
+/** The spans a `makeLocalFileTracer` span forwards to, in delegate order. */
+export const delegateSpansOf = (span: Tracer.AnySpan | undefined): ReadonlyArray<Tracer.Span> =>
+  span instanceof LocalFileSpan ? span.delegates : [];
+
+const nativeTracer = Tracer.make({ span: (spanOptions) => new Tracer.NativeSpan(spanOptions) });
 
 export const makeLocalFileTracer = Effect.fn("makeLocalFileTracer")(function* (
   options: LocalFileTracerOptions,
@@ -710,22 +720,27 @@ export const makeLocalFileTracer = Effect.fn("makeLocalFileTracer")(function* (
       ...(options.onFlush ? { onFlush: options.onFlush } : {}),
     }));
 
-  const delegate =
-    options.delegate ??
-    Tracer.make({
-      span: (spanOptions) => new Tracer.NativeSpan(spanOptions),
-    });
+  const [primary = nativeTracer, ...secondary] = options.delegates ?? [];
 
   return Tracer.make({
     span(spanOptions) {
+      // Each delegate parents its span on its own span, so its span tree stays intact.
+      const parent = Option.getOrUndefined(spanOptions.parent);
+      const optionsFor = (index: number) =>
+        parent instanceof LocalFileSpan
+          ? { ...spanOptions, parent: Option.fromNullishOr(parent.delegates[index]) }
+          : spanOptions;
       return new LocalFileSpan(
         spanOptions,
-        delegate.span(spanOptions),
+        [
+          primary.span(optionsFor(0)),
+          ...secondary.map((delegate, index) => delegate.span(optionsFor(index + 1))),
+        ],
         sink.push,
         options.sampleRoutineSpans === true,
       );
     },
-    ...(delegate.context ? { context: delegate.context } : {}),
+    ...(primary.context ? { context: primary.context } : {}),
   });
 });
 

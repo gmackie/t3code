@@ -136,14 +136,33 @@ const NIGHTLY_HOSTED_APP_URL = "https://nightly.app.t3.codes";
 
 /**
  * Where agent sign-ins on the gmackonnect address are approved. A nightly build defaults to the
- * nightly hosted app, which ships the same approval page; app.t3.codes serves stable.
+ * nightly hosted app, which ships the same approval page; app.t3.codes serves stable. Custom
+ * OIDC builds without an explicit `T3CODE_HOSTED_APP_URL` keep approval on the environment's own
+ * `/connect-agent` page instead of redirecting to upstream `app.t3.codes`.
  */
-export const agentApprovalAppUrlConfig = makePublicValueConfig(
-  "T3CODE_HOSTED_APP_URL",
-  typeof __T3CODE_BUILD_CHANNEL__ !== "undefined" && __T3CODE_BUILD_CHANNEL__ === "nightly"
-    ? NIGHTLY_HOSTED_APP_URL
-    : DEFAULT_HOSTED_APP_URL,
-).pipe(Config.mapEffect(validateHostedAppUrl));
+export const agentApprovalAppUrlConfig: Effect.Effect<
+  Option.Option<string>,
+  Config.ConfigError
+> = Effect.gen(function* () {
+  const explicitHostedUrl = yield* Config.option(Config.NonEmptyString("T3CODE_HOSTED_APP_URL"));
+  if (Option.isSome(explicitHostedUrl)) {
+    return Option.some(yield* validateHostedAppUrl(explicitHostedUrl.value.trim()));
+  }
+  const oidcIssuer = Option.getOrElse(
+    yield* Config.option(Config.NonEmptyString("T3CODE_OIDC_ISSUER")),
+    () => buildTimeOidcIssuer,
+  );
+  if (oidcIssuer.length > 0) {
+    return Option.none();
+  }
+  return Option.some(
+    yield* validateHostedAppUrl(
+      typeof __T3CODE_BUILD_CHANNEL__ !== "undefined" && __T3CODE_BUILD_CHANNEL__ === "nightly"
+        ? NIGHTLY_HOSTED_APP_URL
+        : DEFAULT_HOSTED_APP_URL,
+    ),
+  );
+});
 
 function validateHostedAppUrl(value: string) {
   try {

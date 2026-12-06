@@ -10,6 +10,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SharedObservability from "@t3tools/shared/observability";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import { releaseChannelOf, releaseResourceAttributes } from "@t3tools/shared/releaseResource";
+import { makeSentryTracer, sentryDefectReporter } from "@t3tools/shared/sentryEffect";
 import {
   parsePersistedServerObservabilitySettings,
   type PersistedServerObservabilitySettings,
@@ -17,6 +18,7 @@ import {
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as ErrorReporter from "effect/ErrorReporter";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -35,6 +37,7 @@ import { OtlpExporter, OtlpLogger, OtlpTracer } from "effect/observability";
 import desktopPackageJson from "../../package.json" with { type: "json" };
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import * as DesktopSentryState from "./DesktopSentryState.ts";
 
 const DESKTOP_LOG_FILE_MAX_BYTES = 10 * 1024 * 1024;
 const DESKTOP_LOG_FILE_MAX_FILES = 10;
@@ -685,7 +688,11 @@ const layerTelemetry = Layer.unwrap(
           maxFiles: DESKTOP_LOG_FILE_MAX_FILES,
           batchWindowMs: DESKTOP_TRACE_BATCH_WINDOW_MS,
           sink,
-          ...(delegate ? { delegate } : {}),
+          // Sentry goes first so local trace ids match the ones in Sentry.
+          delegates: [
+            ...(DesktopSentryState.isTracing() ? [makeSentryTracer()] : []),
+            ...(delegate ? [delegate] : []),
+          ],
         });
 
         return Layer.succeed(Tracer.Tracer, tracer);
@@ -696,8 +703,12 @@ const layerTelemetry = Layer.unwrap(
       Effect.forEach(endpoints.warnings, (warning) => Effect.logWarning(warning)),
     );
 
+    const layerSentryDefects = DesktopSentryState.isStarted()
+      ? ErrorReporter.layer([sentryDefectReporter], { mergeWithExisting: true })
+      : Layer.empty;
+
     return layerOtelWarnings.pipe(
-      Layer.provideMerge(Layer.mergeAll(layerLogger, layerTracer)),
+      Layer.provideMerge(Layer.mergeAll(layerLogger, layerTracer, layerSentryDefects)),
       Layer.provide(OtelEnvironment.layerResourceAttributes(endpoints.resourceAttributes)),
     );
   }),

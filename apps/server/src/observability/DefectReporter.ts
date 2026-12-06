@@ -1,3 +1,4 @@
+import { sentryDefectReporter } from "@t3tools/shared/sentryEffect";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as ErrorReporter from "effect/ErrorReporter";
@@ -15,4 +16,4 @@ const reporter: ErrorReporter.ErrorReporter = {
   },
 };
 
-export const layer = ErrorReporter.layer([reporter]);
+export const layer = ErrorReporter.layer([reporter, sentryDefectReporter]);

@@ -33,6 +33,7 @@ import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
+import * as DesktopSentryState from "../../app/DesktopSentryState.ts";
 import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
@@ -100,9 +101,10 @@ export const getAppBranding = DesktopIpc.makeSyncIpcMethod({
 });
 
 /**
- * Relay traces leave the machine, so a policy with `telemetry: false`, or one that cannot be read,
- * stops them. Read once here: a sync IPC handler cannot wait on the filesystem. Until the login
- * shell's environment (which may opt out) is known, answer null so the renderer asks again.
+ * Relay traces and Sentry reports leave the machine, so a policy with `telemetry: false`, or one
+ * that cannot be read, stops them. Read once here: a sync IPC handler cannot wait on the filesystem.
+ * Until the login shell's environment (which may opt out) is known, answer null so the renderer
+ * asks again, and Sentry sends nothing.
  */
 export const installRelayTelemetryEnabled = Effect.fn("desktop.ipc.window.installRelayTelemetry")(
   function* () {
@@ -113,16 +115,18 @@ export const installRelayTelemetryEnabled = Effect.fn("desktop.ipc.window.instal
       Effect.orElseSucceed(() => false),
     );
     const shellEnvironment = yield* DesktopShellEnvironment.DesktopShellEnvironment;
+    const telemetryAllowed = shellEnvironment.discoveryFinished.pipe(
+      Effect.map((known) =>
+        !policyAllows || !isRelayTracingEnabled(env) ? false : known ? true : null,
+      ),
+    );
+    const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+    DesktopSentryState.allowSendingWhen(() => runSync(telemetryAllowed) === true);
     yield* ipc.handleSync(
       DesktopIpc.makeSyncIpcMethod({
         channel: IpcChannels.GET_RELAY_TELEMETRY_ENABLED_CHANNEL,
         result: Schema.NullOr(Schema.Boolean),
-        handler: () =>
-          shellEnvironment.discoveryFinished.pipe(
-            Effect.map((known) =>
-              !policyAllows || !isRelayTracingEnabled(env) ? false : known ? true : null,
-            ),
-          ),
+        handler: () => telemetryAllowed,
       }),
     );
   },

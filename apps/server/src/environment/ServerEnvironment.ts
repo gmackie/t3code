@@ -19,6 +19,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { resolveServerInstallation } from "../cli/invocation.ts";
 import { readAgentActivityPublishingActive } from "../cloud/config.ts";
+import { agentApprovalAppUrlConfig } from "../cloud/publicConfig.ts";
 import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
@@ -210,6 +211,9 @@ export const make = Effect.gen(function* () {
     serverConfig.desktopTelemetryControlFd !== undefined;
 
   const databaseMigration = databaseMigrationHead(serverConfig.dbPath);
+  const mcpHostedApproval = Option.isSome(
+    yield* agentApprovalAppUrlConfig.pipe(Effect.orElseSucceed(() => Option.none<string>())),
+  );
   const descriptor: ExecutionEnvironmentDescriptor = {
     environmentId,
     label,
@@ -309,7 +313,7 @@ export const make = Effect.gen(function* () {
       threadImport: true,
       mcpApprovalCodes: true,
       peerLinkPairingCodes: true,
-      mcpHostedApproval: true,
+      mcpHostedApproval,
       shellThreadFamilies: true,
       shellOlderSettled: true,
       htmlPreviewTheme: true,
