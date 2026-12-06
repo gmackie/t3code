@@ -33,6 +33,7 @@ try {
           "__SENTRY_TRACING__",
           "__SENTRY_BROWSER_BUNDLE__",
           "__SENTRY_CHANNEL_INJECTION__",
+          "__SENTRY_RELEASE__",
           // xmlbuilder has a latent undefined `children` in insertBefore.
           // Its vendored desktop code is unrelated to application imports.
           ...(desktop ? ["children"] : []),
