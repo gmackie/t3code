@@ -1,9 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 
 import {
+  agentApprovalAppUrlConfig,
   hostedAppUrlConfig,
   makeCloudCliOAuthConfig,
   makeRelayUrlConfig,
@@ -102,3 +104,25 @@ it("product opt-out disables relay tracing with either built-in or runtime crede
     null,
   );
 });
+
+it.effect(
+  "disables hosted MCP approval redirect on OIDC builds unless T3CODE_HOSTED_APP_URL is set",
+  () =>
+    Effect.gen(function* () {
+      const oidcWithoutHosted = yield* agentApprovalAppUrlConfig.pipe(
+        provideEnv({ T3CODE_OIDC_ISSUER: "https://id.gmac.io/api/auth" }),
+      );
+      assert.isTrue(Option.isNone(oidcWithoutHosted));
+
+      const oidcWithHosted = yield* agentApprovalAppUrlConfig.pipe(
+        provideEnv({
+          T3CODE_OIDC_ISSUER: "https://id.gmac.io/api/auth",
+          T3CODE_HOSTED_APP_URL: "https://app.gmac.io",
+        }),
+      );
+      assert.deepEqual(oidcWithHosted, Option.some("https://app.gmac.io"));
+
+      const defaultHosted = yield* agentApprovalAppUrlConfig.pipe(provideEnv({}));
+      assert.deepEqual(defaultHosted, Option.some("https://app.t3.codes"));
+    }),
+);
