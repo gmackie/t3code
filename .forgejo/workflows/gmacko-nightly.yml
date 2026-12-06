@@ -702,6 +702,12 @@ jobs:
       T3CODE_OIDC_CLIENT_ID: ${{ needs.relay_public_config.outputs.oidc_client_id }}
       T3CODE_OIDC_REDIRECT_URI: ${{ needs.relay_public_config.outputs.oidc_redirect_uri }}
       T3CODE_RELAY_URL: ${{ needs.relay_public_config.outputs.relay_url }}
+      # This fork's Sentry projects (org gmacko-ventrues). DSNs are public ingest keys, not secrets.
+      # The server, desktop and web builds bake them in; T3CODE_TELEMETRY_ENABLED=false, DO_NOT_TRACK=1
+      # or a managed policy turns reporting off on an install. See docs/user/telemetry.md.
+      T3CODE_SENTRY_SERVER_DSN: https://ad08d9ff8ac2d94aa1676c7b04f63072@o4509749405810688.ingest.us.sentry.io/4512548259430400
+      T3CODE_SENTRY_DESKTOP_DSN: https://b571b89e3b38e0326219fbbfe6fea8bb@o4509749405810688.ingest.us.sentry.io/4512548259495936
+      T3CODE_SENTRY_WEB_DSN: https://bbfbf013280715d76edb415d621b2878@o4509749405810688.ingest.us.sentry.io/4512548259627008
     strategy:
       fail-fast: false
       matrix:
