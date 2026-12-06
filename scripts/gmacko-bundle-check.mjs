@@ -28,6 +28,11 @@ try {
           "WebKitCSSMatrix",
           // @pierre/diffs' worker flag, read only behind a typeof guard.
           "__DIFFS_WORKER__",
+          // Guarded compile-time flags in @sentry/core, @sentry/browser, and @sentry/electron.
+          "__SENTRY_DEBUG__",
+          "__SENTRY_TRACING__",
+          "__SENTRY_BROWSER_BUNDLE__",
+          "__SENTRY_CHANNEL_INJECTION__",
           // xmlbuilder has a latent undefined `children` in insertBefore.
           // Its vendored desktop code is unrelated to application imports.
           ...(desktop ? ["children"] : []),
