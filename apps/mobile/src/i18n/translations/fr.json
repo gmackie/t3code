@@ -2283,7 +2283,7 @@
   "0b1e4aecbd38e0cf": "Quand l’app se connecte à un ordinateur via {product}, elle envoie à l’équipe T3 Code la durée de chaque étape, le type d’erreur, un identifiant de cette session de l’app et la version de l’app. Les traces n’incluent jamais vos fils, prompts ni votre code.",
   "93eb8ae0bf209025": "Lecture du journal des plantages…",
   "4429ccae147b2b2f": "Collez le rapport dans une issue GitHub. Il contient la version de l’app, le message d’erreur JavaScript et la pile des composants. Les messages d’erreur peuvent citer des valeurs de l’app, relisez-le donc avant de le partager.",
-  "58df920ec2681250": "Quand l’app plante ou rencontre une erreur, elle envoie à l’équipe T3 Code le message d’erreur, la trace de pile, la version de l’app, ainsi que le modèle et la version du système de l’appareil. Chaque lancement envoie aussi les temps de démarrage. Les rapports portent un ID aléatoire propre à cette installation.",
+  "da6e3e45ea8f68eb": "Quand l’app plante ou rencontre une erreur, elle envoie à l’équipe T3 Code le message d’erreur, la trace de pile, les requêtes et événements récents de l’app, la version de l’app, ainsi que le modèle et la version du système de l’appareil. Les requêtes omettent les chaînes de requête. Chaque lancement envoie aussi les temps de démarrage. Les rapports portent un ID aléatoire propre à cette installation.",
   "9544305f2964486f": "Impossible d’afficher le diff",
   "a488d0f5de859d6b": "Essayez de recharger la vue du diff.",
   "0c72282254a37568": "Recharger le diff",
