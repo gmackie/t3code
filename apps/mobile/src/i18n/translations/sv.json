@@ -2291,7 +2291,7 @@
   "0b1e4aecbd38e0cf": "När appen ansluter till en dator via {product} skickar den hur lång tid varje steg tog, feltypen, ett ID för den här appsessionen och appversionen till T3 Code-teamet. Spårningar innehåller aldrig dina trådar, prompter eller din kod.",
   "93eb8ae0bf209025": "Läser kraschloggen…",
   "4429ccae147b2b2f": "Klistra in rapporten i ett GitHub-ärende. Den innehåller appversionen, JavaScript-felmeddelandet och komponentstacken. Felmeddelanden kan citera värden från appen, så läs igenom den innan du delar den.",
-  "58df920ec2681250": "När appen kraschar eller stöter på ett fel skickas felmeddelandet, stackspårningen, appversionen samt enhetsmodell och OS-version till T3 Code-teamet. Varje start skickar också starttider. Rapporterna har ett slumpmässigt id för den här installationen.",
+  "da6e3e45ea8f68eb": "När appen kraschar eller stöter på ett fel skickas felmeddelandet, stackspårningen, senaste förfrågningar och apphändelser, appversionen samt enhetsmodell och OS-version till T3 Code-teamet. Förfrågningar skickas utan frågesträngar. Varje start skickar också starttider. Rapporterna har ett slumpmässigt id för den här installationen.",
   "9544305f2964486f": "Kunde inte visa diffen",
   "a488d0f5de859d6b": "Försök läsa in diff-vyn igen.",
   "0c72282254a37568": "Försök med diffen igen",

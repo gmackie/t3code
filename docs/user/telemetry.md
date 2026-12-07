@@ -23,6 +23,10 @@ gmacko builds report errors from the server, the desktop app and the web app, an
 
 The telemetry opt-outs above turn Sentry off too, for the server and for the desktop app and its window. An empty `T3CODE_SENTRY_SERVER_DSN=` or `T3CODE_SENTRY_DESKTOP_DSN=` turns that part off, and a DSN there sends to your own project instead. Other server and desktop work is traced only when `T3CODE_SENTRY_TRACES_SAMPLE_RATE` is above 0. Like relay tracing, the web app in a browser does not read these variables: a web build made with a DSN reports its errors.
 
+## Mobile crash reports
+
+When the iOS or Android app crashes or hits an error, it sends the error message, stack trace, app version, and device model and OS version under a random install ID, and each launch sends startup timings. Reports go through the T3 Connect relay to Axiom. Builds with a Sentry DSN also send them to Sentry with recent requests and app lifecycle events; a request shows only its method, status, and host, so it can name a server the app connected to. Messages have file paths, URL paths, emails, tokens and environment values removed. Reports never include threads, prompts, screenshots, screen contents, console output, or request bodies, but an error message can still quote a value the app was handling. **Send crash reports** turns off both.
+
 ## Agent feedback
 
 Optional tool for agents to report T3 Code bugs or missing capabilities. Configure in **Settings → Labs → Agent feedback**:
