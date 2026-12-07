@@ -686,9 +686,12 @@ it.effect("shell resume keeps a repeated unpin receipt from a later replay batch
         subscribeChanges: PubSub.subscribe(yield* PubSub.unbounded()),
       } as unknown as ProjectEnrichment.ProjectEnrichmentService["Service"]),
     );
+    // Replay projects references in one pass, so the newest receipt covers every repeat.
     assert.deepEqual(
-      items.flatMap((item) => (item.kind === "thread.updated" ? [item.sequence] : [])),
-      [sequences[512], sequences[513]],
+      items.flatMap((item) =>
+        item.kind === "thread.updated" ? [[item.sequence, "acknowledgesCommand" in item]] : [],
+      ),
+      [[sequences[513], true]],
     );
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );

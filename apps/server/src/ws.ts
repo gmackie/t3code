@@ -1990,17 +1990,15 @@ export const layerWsRpc = (
           currentSettings,
           settingsClient,
         );
-        const {
-          availableEditors,
-          fileManagerRevealKind,
-          remoteOpenTargets: cachedRemoteOpenTargets,
-        } = yield* configDiscovery.get;
+        // A deferred subscription resolves editors and targets itself and sends them late.
+        const cached = options.deferOpenDiscovery ? undefined : yield* configDiscovery.get;
         const discovery = yield* resolveOpenDiscoveryForConfig({
-          editors: Effect.succeed(availableEditors),
-          fileManagerRevealKind: Effect.succeed(fileManagerRevealKind),
-          remoteOpenTargets: Effect.succeed(
-            options.deferOpenDiscovery ? [] : cachedRemoteOpenTargets,
-          ),
+          editors: Effect.succeed(cached?.availableEditors ?? []),
+          fileManagerRevealKind:
+            cached === undefined
+              ? externalLauncher.resolveFileManagerRevealKind()
+              : Effect.succeed(cached.fileManagerRevealKind),
+          remoteOpenTargets: Effect.succeed(cached?.remoteOpenTargets ?? []),
           directEndpoints: options.deferOpenDiscovery
             ? directEndpoints.resolveAvailable()
             : directEndpoints.resolve(),

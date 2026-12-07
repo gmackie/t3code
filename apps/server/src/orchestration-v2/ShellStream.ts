@@ -584,7 +584,11 @@ export function toShellApplicationEvent(
   stored: ApplicationStoredEvent | ApplicationEventReference,
 ): ShellApplicationEvent {
   if ("aggregateKind" in stored && stored.aggregateKind === "thread") {
-    return { sequence: stored.sequence, event: { threadId: stored.aggregateId } };
+    return {
+      sequence: stored.sequence,
+      event: { threadId: stored.aggregateId },
+      ...(ACKNOWLEDGED_THREAD_EVENTS.has(stored.type) && { acknowledgesCommand: true }),
+    };
   }
   return "aggregateKind" in stored
     ? {
