@@ -3,6 +3,7 @@
  * Background work that only matters to someone looking (polling a linked pull request)
  * asks here and slows down for threads nobody is looking at.
  */
+import type { HtmlPreviewTheme } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -27,6 +28,8 @@ export class ThreadViewers extends Context.Service<
     readonly isViewed: (threadId: string) => boolean;
     /** The threads shown now, or within the last couple of minutes. */
     readonly viewed: Effect.Effect<ReadonlySet<string>>;
+    readonly previewTheme: (threadId: string) => HtmlPreviewTheme | undefined;
+    readonly watchPreviewTheme: (threadId: string, theme: HtmlPreviewTheme) => Stream.Stream<true>;
   }
 >()("t3/orchestration-v2/ThreadViewers") {}
 
@@ -34,6 +37,7 @@ export class ThreadViewers extends Context.Service<
 export const make = Effect.sync(() => {
   const open = new Map<string, number>();
   const leftAt = new Map<string, number>();
+  const previewThemes = new Map<string, Set<HtmlPreviewTheme>>();
 
   const arrive = (threadId: string) =>
     Effect.sync(() => {
@@ -73,6 +77,25 @@ export const make = Effect.sync(() => {
       Effect.asVoid(Effect.acquireRelease(arrive(threadId), () => leave(threadId))),
     ),
     isViewed: (threadId) => open.has(threadId),
+    previewTheme: (threadId) => [...(previewThemes.get(threadId) ?? [])].at(-1),
+    // Once a viewer leaves, use the previous viewer's palette without persisting device settings.
+    watchPreviewTheme: (threadId, theme) =>
+      Stream.unwrap(
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const active = previewThemes.get(threadId) ?? new Set<HtmlPreviewTheme>();
+            const entry = { ...theme };
+            active.add(entry);
+            previewThemes.set(threadId, active);
+            return { active, entry };
+          }),
+          ({ active, entry }) =>
+            Effect.sync(() => {
+              active.delete(entry);
+              if (active.size === 0) previewThemes.delete(threadId);
+            }),
+        ).pipe(Effect.as(Stream.succeed(true as const).pipe(Stream.concat(Stream.never)))),
+      ),
   });
 });
 

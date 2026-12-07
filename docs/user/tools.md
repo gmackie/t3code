@@ -67,6 +67,27 @@ accept `https` or `localhost` return addresses, so on a plain-http remote connec
 the desktop app on that machine, or over an `https` address. A project that points the server at a
 different URL signs in separately.
 
+Without **Sign in with OAuth**, Claude and Codex sign in to the server themselves: the first agent
+session that uses one shows a notice with a **Sign in** button. Some servers, such as Google's, only
+accept a client you registered with them yourself. Give that client's ID and secret under `oauth`,
+the secret as a `${NAME}` variable or saved by an agent like any other key:
+
+```json
+{
+  "mcpServers": {
+    "gmail": {
+      "url": "https://gmailmcp.googleapis.com/mcp/v1",
+      "oauth": {
+        "clientId": "1234-abc.apps.googleusercontent.com",
+        "clientSecret": "${GMAIL_CLIENT_SECRET}"
+      }
+    }
+  }
+}
+```
+
+Only Claude and Codex use `oauth`; other agents connect to the server without it.
+
 GitHub’s hosted MCP server uses a device code. Use the public client ID of your own device-enabled
 GitHub OAuth app in the server’s OAuth settings. Select **Sign in**, enter the code shown by T3
 on GitHub’s verification page, and approve the requested access. The environment completes sign-in
@@ -76,7 +97,7 @@ With a project selected, servers you add belong to that project. Giving one the 
 environment server replaces it for the project, which is how to point a project at a different
 account. Inherited servers can be switched off for the project without removing them elsewhere.
 
-Claude, Codex, Cursor, OpenCode, Grok and other ACP agents get these servers. ACP agents that don't
+Claude, Codex, Cursor, Grok Build, OpenCode and ACP agents get these servers. ACP agents that don't
 support URL servers only get command servers. Pi and Muse aren't supported yet. OpenCode 1
 connections using an external server URL don't receive these servers: that server retains dynamic
 configuration after the T3 session ends. Configure MCP in that external server directly.
