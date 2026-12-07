@@ -137,6 +137,7 @@ import { InspectorContentScope, ThreadInspectorPreview } from "./thread-inspecto
 import { useStartSideChat } from "./useStartSideChat";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
+import { routeInspectorRevealKey } from "./thread-inspector-reveal";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { usePluginPanelMenu } from "../plugins/usePluginPanelMenu";
 
@@ -1304,13 +1305,11 @@ function ThreadRouteContent(
       {inspectorHeader}
       {!props.inspectorPresentation && inspectorContent ? (
         <Inspector
-          // A route's inspector opens once per thread. Resizing keeps the user's choice.
-          revealKey={
-            props.routeInspector &&
-            (props.routeInspector.kind === "review" || selectedThreadCwd !== null)
-              ? (routeThreadIdentity ?? undefined)
-              : undefined
-          }
+          revealKey={routeInspectorRevealKey({
+            routeInspectorKind: props.routeInspector?.kind,
+            threadCwd: selectedThreadCwd,
+            threadIdentity: routeThreadIdentity,
+          })}
           content={inspectorContent}
         />
       ) : null}
