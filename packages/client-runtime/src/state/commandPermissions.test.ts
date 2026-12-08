@@ -148,7 +148,7 @@ describe("command permissions", () => {
     }),
   );
 
-  it.effect.each([WS_METHODS.scheduledTasksDelete])(
+  it.effect.each([WS_METHODS.scheduledTasksDelete, WS_METHODS.serverRunBrowserTabsAction])(
     "uses the target grant for both availability and execution of %s",
     (method) =>
       Effect.gen(function* () {
@@ -163,7 +163,6 @@ describe("command permissions", () => {
         const denied = yield* permissions.authorize(registry, other).pipe(Effect.flip);
         expect(denied._tag).toBe("EnvironmentAuthorizationError");
       }),
-    WS_METHODS.serverRunBrowserTabsAction,
   );
   it.effect("saving workflow definitions takes more than operating threads", () =>
     Effect.gen(function* () {

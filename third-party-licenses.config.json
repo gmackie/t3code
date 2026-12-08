@@ -862,6 +862,28 @@
         "licenseId": "MIT",
         "copyrights": ["Copyright (c) Sebastian Mayr <npm@smayr.name>"]
       }
+    },
+    {
+      "name": "flow-parser",
+      "version": "0.340.0",
+      "sourceUrl": "https://github.com/meta/flow",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) Meta Platforms, Inc. and affiliates."]
+        }
+      ]
+    },
+    {
+      "name": "flow-estree",
+      "version": "0.340.0",
+      "sourceUrl": "https://github.com/meta/flow",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) Meta Platforms, Inc. and affiliates."]
+        }
+      ]
     }
   ]
 }

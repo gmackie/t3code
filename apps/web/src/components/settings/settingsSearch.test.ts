@@ -82,23 +82,23 @@ describe("searchSettings", () => {
     }
   });
 
-  it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
+  it("keeps scoped Tools available and gates gateway-specific search on the Labs switch", () => {
     for (const enabled of [false, true]) {
       const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
-      const searchPaths = searchSettings(
-        "mcp",
-        filterAvailableSettingsSearchItems({
-          hasCloudPublicConfig: false,
-          hasEnvironment: true,
-          hasProviderSettingsEnvironment: true,
-          canManageLocalBackend: false,
-          isWslSettingsRowVisible: false,
-          hasThreadAutoSettlement: false,
-          hasMcpGatewayEnvironment: enabled,
-        }),
-      ).map((item) => item.to);
-      expect(navPaths.includes("/settings/tools")).toBe(enabled);
-      expect(searchPaths.includes("/settings/tools")).toBe(enabled);
+      const available = filterAvailableSettingsSearchItems({
+        hasCloudPublicConfig: false,
+        hasEnvironment: true,
+        hasProviderSettingsEnvironment: true,
+        canManageLocalBackend: false,
+        isWslSettingsRowVisible: false,
+        hasThreadAutoSettlement: false,
+        hasMcpGatewayEnvironment: enabled,
+      });
+      expect(navPaths.filter((path) => path === "/settings/tools")).toEqual(["/settings/tools"]);
+      const availableIds = available.map((item) => item.id);
+      expect(availableIds).toContain("tools-skills");
+      expect(availableIds).toContain("tools-mcp-servers");
+      expect(availableIds.includes("mcp-servers")).toBe(enabled);
     }
   });
 
@@ -165,7 +165,7 @@ describe("searchSettings", () => {
     });
   });
 
-  it("opens Labs search results under All environments", () => {
+  it("keeps environment-specific Labs controls out of All environments", () => {
     const labsItems = filterAvailableSettingsSearchItems({
       hasCloudPublicConfig: true,
       hasEnvironment: true,
@@ -190,7 +190,7 @@ describe("searchSettings", () => {
       )
       .map((item) => item.id);
 
-    expect(blockedInAllScope).toEqual(["worktree-fast-checkout"]);
+    expect(blockedInAllScope).toEqual(["simlock-agents-avoid-local", "worktree-fast-checkout"]);
   });
 
   it("opens commit and pull request writing targets from project and checkout scopes", () => {
