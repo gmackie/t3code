@@ -167,7 +167,6 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/plugins",
       "/settings/tools",
       "/settings/threads",
-      "/settings/tools",
       "/settings/browser",
       "/settings/devices",
       "/settings/scheduled-tasks",
@@ -195,8 +194,8 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
 ];
 
 /**
- * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
- * Tools only when some environment has the Labs MCP gateway on.
+ * Secrets requires a secret-provider environment. Skills and project MCP settings keep Tools
+ * available independently of the Labs MCP gateway.
  */
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
@@ -216,9 +215,9 @@ const navGroupsWithout = (hidden: ReadonlySet<string>) =>
 /** Built once per combination, so the sidebar gets a stable list. */
 const NAV_GROUPS_BY_AVAILABILITY: Readonly<Record<string, ReturnType<typeof navGroupsWithout>>> = {
   "11": navGroupsWithout(new Set()),
-  "10": navGroupsWithout(new Set(["/settings/tools"])),
+  "10": navGroupsWithout(new Set()),
   "01": navGroupsWithout(new Set(["/settings/secrets"])),
-  "00": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools"])),
+  "00": navGroupsWithout(new Set(["/settings/secrets"])),
 };
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {

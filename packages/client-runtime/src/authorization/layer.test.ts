@@ -346,6 +346,9 @@ describe("RemoteEnvironmentAuthorization", () => {
             }
           : { socketUrl: expect.stringContaining("wsTicket=cold-ticket") },
       });
+      if (prepared?._tag === "Success") {
+        expect(prepared.success.descriptor).toMatchObject(DESCRIPTOR);
+      }
       if (directWebSocketHeaders && prepared?._tag === "Success") {
         expect(prepared.success.socketUrl).not.toContain("wsTicket=");
       }
@@ -521,8 +524,6 @@ describe("RemoteEnvironmentAuthorization", () => {
       ).toHaveLength(1);
     }),
   );
-  expect(first.descriptor).toMatchObject(DESCRIPTOR);
-  expect(second.descriptor).toMatchObject(DESCRIPTOR);
 
   it.effect("gives up on a silent loopback or LAN address sooner than on a remote one", () =>
     Effect.gen(function* () {
