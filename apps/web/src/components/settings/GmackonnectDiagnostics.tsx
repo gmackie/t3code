@@ -66,7 +66,7 @@ async function runHttpProbe(url: string, label: string): Promise<HttpProbeResult
         status: response.status,
         durationMs,
         detail: resolveMessage(
-          msg("{label} returned HTTP {status}", { label, status: response.status }),
+          msg`${{ label: label }} returned HTTP ${{ status: response.status }}`,
         ),
         checkedAt,
       };
@@ -77,7 +77,7 @@ async function runHttpProbe(url: string, label: string): Promise<HttpProbeResult
       status: response.status,
       durationMs,
       detail: resolveMessage(
-        msg("HTTP {status} · {duration}ms", { status: response.status, duration: durationMs }),
+        msg`HTTP ${{ status: response.status }} · ${{ duration: durationMs }}ms`,
       ),
       checkedAt,
     };
@@ -91,7 +91,7 @@ async function runHttpProbe(url: string, label: string): Promise<HttpProbeResult
       detail:
         error instanceof Error
           ? error.message
-          : resolveMessage(msg("Failed to reach {label}", { label })),
+          : resolveMessage(msg`Failed to reach ${{ label: label }}`),
       checkedAt,
     };
   }
@@ -101,19 +101,15 @@ function formatExpirySummary(expiresAtEpochMs: number | null): string {
   if (expiresAtEpochMs === null) return resolveMessage(msg("Not signed in"));
   const remainingSec = Math.round((expiresAtEpochMs - Date.now()) / 1_000);
   const time = new Date(expiresAtEpochMs).toLocaleTimeString();
-  if (remainingSec <= 0) return resolveMessage(msg("Expired ({time})", { time }));
+  if (remainingSec <= 0) return resolveMessage(msg`Expired (${{ time: time }})`);
   const mins = Math.floor(remainingSec / 60);
   if (mins >= 60) {
     const hrs = Math.floor(mins / 60);
     return resolveMessage(
-      msg("Valid for ~{hours}h {minutes}m (until {time})", {
-        hours: hrs,
-        minutes: mins % 60,
-        time,
-      }),
+      msg`Valid for ~${{ hours: hrs }}h ${{ minutes: mins % 60 }}m (until ${{ time: time }})`,
     );
   }
-  return resolveMessage(msg("Valid for ~{minutes}m (until {time})", { minutes: mins, time }));
+  return resolveMessage(msg`Valid for ~${{ minutes: mins }}m (until ${{ time: time }})`);
 }
 
 function StatusPill(props: { readonly ok: boolean | null; readonly label: string }) {
@@ -177,7 +173,7 @@ export function GmackonnectDiagnostics({
     } else if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
       setHostLinkError(
-        thrownErrorMessage(failure, resolveMessage) ?? gt("Could not read host link state."),
+        thrownErrorMessage(failure, resolveMessage) ?? gt`Could not read host link state.`,
       );
     }
   };
@@ -210,10 +206,7 @@ export function GmackonnectDiagnostics({
   const runRecoveryAction = async (action: EnvironmentCloudRecoverAction) => {
     if (action === "reset_local_link") {
       const confirmed = await requestConfirmDialog(
-        gt(
-          "Reset local gmackonnect link? This stops the local tunnel and clears this host's stored relay credentials so you can link it cleanly to {relay}.",
-          { relay: configuredRelayUrl ?? "gmackonnect" },
-        ),
+        gt`Reset local gmackonnect link? This stops the local tunnel and clears this host's stored relay credentials so you can link it cleanly to ${{ relay: configuredRelayUrl ?? "gmackonnect" }}.`,
         { variant: "destructive" },
       );
       if (!confirmed) return;
@@ -226,16 +219,16 @@ export function GmackonnectDiagnostics({
         setHostLinkError(null);
         toastManager.add({
           type: result.value.ok ? "success" : "warning",
-          title: result.value.ok ? gt("Recovery completed") : gt("Recovery needs attention"),
+          title: result.value.ok ? gt`Recovery completed` : gt`Recovery needs attention`,
           description: result.value.message,
         });
       } else if (!isAtomCommandInterrupted(result)) {
         const failure = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: gt("Recovery failed"),
+          title: gt`Recovery failed`,
           description:
-            thrownErrorMessage(failure, resolveMessage) ?? gt("Could not run recovery action."),
+            thrownErrorMessage(failure, resolveMessage) ?? gt`Could not run recovery action.`,
         });
       }
     } finally {
@@ -250,8 +243,8 @@ export function GmackonnectDiagnostics({
       const outcome = await oidc.forceRefresh();
       toastManager.add({
         type: outcome.ok ? "success" : "error",
-        title: outcome.ok ? gt("Session token refreshed") : gt("Could not refresh session"),
-        description: outcome.error ?? gt("Received a fresh ID token from id.gmac.io."),
+        title: outcome.ok ? gt`Session token refreshed` : gt`Could not refresh session`,
+        description: outcome.error ?? gt`Received a fresh ID token from id.gmac.io.`,
       });
       if (outcome.ok) relayEnvironments.refresh();
     } finally {
@@ -262,17 +255,15 @@ export function GmackonnectDiagnostics({
   const resetOidcSession = async () => {
     if (!oidc) return;
     const confirmed = await requestConfirmDialog(
-      gt(
-        "Reset local sign-in session? Clears the stored id.gmac.io token on this device so you can sign in fresh.",
-      ),
+      gt`Reset local sign-in session? Clears the stored id.gmac.io token on this device so you can sign in fresh.`,
       { variant: "destructive" },
     );
     if (!confirmed) return;
     oidc.resetSession();
     toastManager.add({
       type: "info",
-      title: gt("Sign-in session cleared"),
-      description: gt("Sign in again with id.gmac.io to reconnect to gmackonnect."),
+      title: gt`Sign-in session cleared`,
+      description: gt`Sign in again with id.gmac.io to reconnect to gmackonnect.`,
     });
   };
 
@@ -299,11 +290,8 @@ export function GmackonnectDiagnostics({
     if (!first) {
       toastManager.add({
         type: "warning",
-        title: gt("No alternate addresses known"),
-        description: gt(
-          "Refresh gmackonnect or connect {label} first so its current tunnel or Tailscale address is discovered.",
-          { label: link.label },
-        ),
+        title: gt`No alternate addresses known`,
+        description: gt`Refresh gmackonnect or connect ${{ label: link.label }} first so its current tunnel or Tailscale address is discovered.`,
       });
       return;
     }
@@ -316,21 +304,18 @@ export function GmackonnectDiagnostics({
       if (result._tag === "Success") {
         toastManager.add({
           type: "success",
-          title: gt("Updated peer routes"),
-          description: gt("{label} now uses: {urls}", {
-            label: link.label,
-            urls: result.value.urls.join(", "),
-          }),
+          title: gt`Updated peer routes`,
+          description: gt`${{ label: link.label }} now uses: ${{ urls: result.value.urls.join(", ") }}`,
         });
         peerLinksQuery.refresh();
       } else if (!isAtomCommandInterrupted(result)) {
         const failure = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: gt("Could not update peer routes"),
+          title: gt`Could not update peer routes`,
           description:
             thrownErrorMessage(failure, resolveMessage) ??
-            gt("None of the candidate addresses answered as {label}.", { label: link.label }),
+            gt`None of the candidate addresses answered as ${{ label: link.label }}.`,
         });
       }
     } finally {
@@ -384,8 +369,8 @@ export function GmackonnectDiagnostics({
     copyToClipboard(JSON.stringify(bundle, null, 2));
     toastManager.add({
       type: "success",
-      title: gt("Copied gmackonnect diagnostics"),
-      description: gt("Redacted JSON snapshot copied to clipboard."),
+      title: gt`Copied gmackonnect diagnostics`,
+      description: gt`Redacted JSON snapshot copied to clipboard.`,
     });
   };
 
@@ -393,7 +378,7 @@ export function GmackonnectDiagnostics({
 
   return (
     <SettingsSection
-      title={gt("gmackonnect Diagnostics & Recovery")}
+      title={gt`gmackonnect Diagnostics & Recovery`}
       headerAction={
         <div className="flex items-center gap-1.5">
           <Button
@@ -403,39 +388,30 @@ export function GmackonnectDiagnostics({
             onClick={() => void runLiveDiagnostics()}
           >
             <RefreshCwIcon />
-            {isProbing ? gt("Checking…") : gt("Run live checks")}
+            {isProbing ? gt`Checking…` : gt`Run live checks`}
           </Button>
           <Button size="xs" variant="outline" onClick={copyDiagnosticsBundle}>
             <CopyIcon />
-            {isCopied ? gt("Copied") : gt("Copy report")}
+            {isCopied ? gt`Copied` : gt`Copy report`}
           </Button>
         </div>
       }
     >
       <SettingsRow
-        title={gt("Relay & Identity endpoints")}
-        description={gt("Relay: {relay} · Identity: {issuer}", {
-          relay: configuredRelayUrl ?? gt("Not configured"),
-          issuer: configuredIssuer ?? gt("Clerk / default"),
-        })}
+        title={gt`Relay & Identity endpoints`}
+        description={gt`Relay: ${{ relay: configuredRelayUrl ?? gt`Not configured` }} · Identity: ${{ issuer: configuredIssuer ?? gt`Clerk / default` }}`}
         control={
           <div className="flex flex-wrap items-center gap-3">
             {relayProbe ? (
-              <StatusPill
-                ok={relayProbe.ok}
-                label={gt("Relay: {detail}", { detail: relayProbe.detail })}
-              />
+              <StatusPill ok={relayProbe.ok} label={gt`Relay: ${{ detail: relayProbe.detail }}`} />
             ) : (
-              <StatusPill ok={null} label={gt("Relay: not probed")} />
+              <StatusPill ok={null} label={gt`Relay: not probed`} />
             )}
             {configuredIssuer ? (
               idpProbe ? (
-                <StatusPill
-                  ok={idpProbe.ok}
-                  label={gt("IdP: {detail}", { detail: idpProbe.detail })}
-                />
+                <StatusPill ok={idpProbe.ok} label={gt`IdP: ${{ detail: idpProbe.detail }}`} />
               ) : (
-                <StatusPill ok={null} label={gt("IdP: not probed")} />
+                <StatusPill ok={null} label={gt`IdP: not probed`} />
               )
             ) : null}
           </div>
@@ -444,18 +420,11 @@ export function GmackonnectDiagnostics({
 
       {oidc ? (
         <SettingsRow
-          title={gt("id.gmac.io sign-in session")}
+          title={gt`id.gmac.io sign-in session`}
           description={
             oidc.isSignedIn
-              ? gt("{account} · {expiry} · Refresh token: {refresh}", {
-                  account: oidc.email ?? oidc.userId ?? gt("Signed in"),
-                  expiry: formatExpirySummary(oidc.expiresAtEpochMs),
-                  refresh: oidc.hasRefreshToken ? gt("present") : gt("missing"),
-                })
-              : gt("Signed out · Client: {clientId} · Redirect: {redirectUri}", {
-                  clientId: oidc.clientId,
-                  redirectUri: oidc.redirectUri,
-                })
+              ? gt`${{ account: oidc.email ?? oidc.userId ?? gt`Signed in` }} · ${{ expiry: formatExpirySummary(oidc.expiresAtEpochMs) }} · Refresh token: ${{ refresh: oidc.hasRefreshToken ? gt`present` : gt`missing` }}`
+              : gt`Signed out · Client: ${{ clientId: oidc.clientId }} · Redirect: ${{ redirectUri: oidc.redirectUri }}`
           }
           status={
             oidc.lastError ? (
@@ -472,7 +441,7 @@ export function GmackonnectDiagnostics({
                     disabled={pendingAction !== null}
                     onClick={() => void refreshOidcToken()}
                   >
-                    {gt("Refresh token")}
+                    {gt`Refresh token`}
                   </Button>
                   <Button
                     size="xs"
@@ -480,12 +449,12 @@ export function GmackonnectDiagnostics({
                     disabled={pendingAction !== null}
                     onClick={() => void resetOidcSession()}
                   >
-                    {gt("Reset session")}
+                    {gt`Reset session`}
                   </Button>
                 </>
               ) : (
                 <Button size="xs" variant="outline" onClick={oidc.openAuthPrompt}>
-                  {gt("Sign in")}
+                  {gt`Sign in`}
                 </Button>
               )}
             </div>
@@ -494,7 +463,7 @@ export function GmackonnectDiagnostics({
       ) : null}
 
       <SettingsRow
-        title={gt("Host tunnel & relay link")}
+        title={gt`Host tunnel & relay link`}
         description={
           hostLinkState
             ? hostLinkState.linked
@@ -512,20 +481,14 @@ export function GmackonnectDiagnostics({
                 ]
                   .filter(Boolean)
                   .join(" · ")
-              : gt("Not linked to a relay on this host.")
+              : gt`Not linked to a relay on this host.`
             : (hostLinkError ??
-              gt("Click “Run live checks” to inspect this host's tunnel and relay state."))
+              gt`Click “Run live checks” to inspect this host's tunnel and relay state.`)
         }
         status={
           hostLinkState?.relayUrlMismatch ? (
             <span className="text-xs font-medium text-warning-foreground">
-              {gt(
-                "Relay mismatch: host is linked to {stored}, but this build targets {configured}. Reset the local link and re-enable gmackonnect.",
-                {
-                  stored: hostLinkState.relayUrl ?? "unknown",
-                  configured: hostLinkState.configuredRelayUrl ?? "unknown",
-                },
-              )}
+              {gt`Relay mismatch: host is linked to ${{ stored: hostLinkState.relayUrl ?? "unknown" }}, but this build targets ${{ configured: hostLinkState.configuredRelayUrl ?? "unknown" }}. Reset the local link and re-enable gmackonnect.`}
             </span>
           ) : hostLinkState?.reachability?.status === "unreachable" ? (
             <span className="text-xs text-destructive">
@@ -543,7 +506,7 @@ export function GmackonnectDiagnostics({
                 disabled={pendingAction !== null}
                 onClick={() => void runRecoveryAction("recheck_reachability")}
               >
-                {gt("Check tunnel")}
+                {gt`Check tunnel`}
               </Button>
               <Button
                 size="xs"
@@ -551,7 +514,7 @@ export function GmackonnectDiagnostics({
                 disabled={pendingAction !== null}
                 onClick={() => void runRecoveryAction("restart_tunnel")}
               >
-                {gt("Restart tunnel")}
+                {gt`Restart tunnel`}
               </Button>
               <Button
                 size="xs"
@@ -559,7 +522,7 @@ export function GmackonnectDiagnostics({
                 disabled={pendingAction !== null}
                 onClick={() => void runRecoveryAction("reconcile_tunnel")}
               >
-                {gt("Reconcile")}
+                {gt`Reconcile`}
               </Button>
               <Button
                 size="xs"
@@ -567,7 +530,7 @@ export function GmackonnectDiagnostics({
                 disabled={pendingAction !== null}
                 onClick={() => void runRecoveryAction("reset_local_link")}
               >
-                {gt("Reset link")}
+                {gt`Reset link`}
               </Button>
             </div>
           ) : undefined
@@ -575,7 +538,7 @@ export function GmackonnectDiagnostics({
       />
 
       <SettingsRow
-        title={gt("Account environments on relay")}
+        title={gt`Account environments on relay`}
         description={
           relayEnvironmentList.length > 0
             ? relayEnvironmentList
@@ -584,22 +547,22 @@ export function GmackonnectDiagnostics({
                     `${env.label} (${env.endpoint.httpBaseUrl.replace(/^https?:\/\//u, "").replace(/\/$/u, "")})`,
                 )
                 .join(" · ")
-            : gt("No environments discovered on the current relay account.")
+            : gt`No environments discovered on the current relay account.`
         }
         control={
           <Button size="xs" variant="outline" onClick={() => relayEnvironments.refresh()}>
-            {gt("Refresh list")}
+            {gt`Refresh list`}
           </Button>
         }
       />
 
       {canReadPeerLinks ? (
         <SettingsRow
-          title={gt("Linked peer routes ({count})", { count: peerLinks.length })}
+          title={gt`Linked peer routes (${{ count: peerLinks.length }})`}
           description={
             peerLinks.length === 0
-              ? gt("No linked environments on this host.")
-              : gt("Per-address reachability and stale route repair for machine-to-machine links.")
+              ? gt`No linked environments on this host.`
+              : gt`Per-address reachability and stale route repair for machine-to-machine links.`
           }
           control={
             <Button
@@ -608,7 +571,7 @@ export function GmackonnectDiagnostics({
               disabled={peerLinksQuery.isPending}
               onClick={() => peerLinksQuery.refresh()}
             >
-              {gt("Re-probe peers")}
+              {gt`Re-probe peers`}
             </Button>
           }
         >
@@ -629,7 +592,7 @@ export function GmackonnectDiagnostics({
                         />
                         {hasStaleLegacyUrl ? (
                           <span className="text-warning-foreground">
-                            {gt("Contains legacy t3coderelay.com route")}
+                            {gt`Contains legacy t3coderelay.com route`}
                           </span>
                         ) : null}
                       </div>
@@ -641,8 +604,8 @@ export function GmackonnectDiagnostics({
                           onClick={() => void repairPeerUrls(link)}
                         >
                           {repairingPeerId === link.environmentId
-                            ? gt("Updating…")
-                            : gt("Refresh routes")}
+                            ? gt`Updating…`
+                            : gt`Refresh routes`}
                         </Button>
                       ) : null}
                     </div>
@@ -653,7 +616,7 @@ export function GmackonnectDiagnostics({
                             <span
                               className={check.ok ? "text-success-foreground" : "text-destructive"}
                             >
-                              {check.ok ? gt("OK") : gt("FAIL")}
+                              {check.ok ? gt`OK` : gt`FAIL`}
                             </span>
                             <span className="break-all text-foreground">{check.url}</span>
                             <span>{check.durationMs}ms</span>

@@ -121,16 +121,7 @@ export function DiffPanel({
         <div className="space-y-1 text-xs">
           <p>
             {m(
-              msg(
-                "{identical} identical · {relocated} relocated · {changed} changed · {added} added · {removed} removed",
-                {
-                  identical: result.identical,
-                  relocated: result.relocated,
-                  changed: result.changed,
-                  added: result.added,
-                  removed: result.removed,
-                },
-              ),
+              msg`${{ identical: result.identical }} identical · ${{ relocated: result.relocated }} relocated · ${{ changed: result.changed }} changed · ${{ added: result.added }} added · ${{ removed: result.removed }} removed`,
             )}
             {result.truncated ? m(msg(" · partial")) : ""}
           </p>

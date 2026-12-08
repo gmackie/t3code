@@ -224,10 +224,7 @@ function ProjectWorkspace({
             <summary className="cursor-pointer text-muted-foreground">
               {toolsNeedingSetup.length
                 ? m(
-                    msg("Toolchain: {value0} of {value1} tools need setup", {
-                      value0: toolsNeedingSetup.length,
-                      value1: toolchain.data.tools.length,
-                    }),
+                    msg`Toolchain: ${{ value0: toolsNeedingSetup.length }} of ${{ value1: toolchain.data.tools.length }} tools need setup`,
                   )
                 : m(msg("Toolchain: everything is ready"))}
             </summary>

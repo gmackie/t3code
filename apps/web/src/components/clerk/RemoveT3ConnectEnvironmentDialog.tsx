@@ -51,7 +51,7 @@ export function RemoveT3ConnectEnvironmentDialog({
       <T>gmackonnect settings</T>
     </InlineButton>
   ) : (
-    gt("gmackonnect settings")
+    gt`gmackonnect settings`
   );
 
   return (
@@ -79,7 +79,7 @@ export function RemoveT3ConnectEnvironmentDialog({
                   <Var>{accountPageLink}</Var> to free it.
                 </T>
               ) : shown.registration === "unregistered" ? (
-                gt("It's no longer on your gmackonnect account.")
+                gt`It's no longer on your gmackonnect account.`
               ) : (
                 <T>
                   This doesn't change your gmackonnect account. To deregister it there, use{" "}

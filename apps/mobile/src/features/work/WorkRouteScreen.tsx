@@ -242,11 +242,7 @@ function WorkScreen({
           <Button
             key={entry.planId}
             label={m(
-              msg("{value0} issues · {value1} · {value2}", {
-                value0: entry.itemCount,
-                value1: entry.state,
-                value2: entry.planId.slice(0, 8),
-              }),
+              msg`${{ value0: entry.itemCount }} issues · ${{ value1: entry.state }} · ${{ value2: entry.planId.slice(0, 8) }}`,
             )}
             disabled={busy}
             onPress={() => void refresh(entry.planId)}

@@ -93,11 +93,7 @@ function McpPluginsSettings(props: { readonly environmentId: EnvironmentId }) {
               description={
                 manifest.description ??
                 m(
-                  msg('Server "{value0}" · {value1} {value2}', {
-                    value0: manifest.mcpServer.name,
-                    value1: panels,
-                    value2: panels === 1 ? "panel" : "panels",
-                  }),
+                  msg`Server "${{ value0: manifest.mcpServer.name }}" · ${{ value1: panels }} ${{ value2: panels === 1 ? "panel" : "panels" }}`,
                 )
               }
               control={

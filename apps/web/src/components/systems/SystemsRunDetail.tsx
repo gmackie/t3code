@@ -90,16 +90,7 @@ export function SystemsRunDetail({
         <dt className="text-muted-foreground">{m(msg("Progress"))}</dt>
         <dd>
           {m(
-            msg(
-              "t={time} of {stop} s · {boundaries} boundaries · {events} events · {samples} samples",
-              {
-                time: formatTime(run.lastCommittedTime),
-                stop: formatTime(run.stop),
-                boundaries: run.boundaries,
-                events: run.eventCount,
-                samples: run.sampleCount,
-              },
-            ),
+            msg`t=${{ time: formatTime(run.lastCommittedTime) }} of ${{ stop: formatTime(run.stop) }} s · ${{ boundaries: run.boundaries }} boundaries · ${{ events: run.eventCount }} events · ${{ samples: run.sampleCount }} samples`,
           )}
         </dd>
         {digests.map(([label, digest]) => (
@@ -188,7 +179,7 @@ function SignalPlot({
           </figcaption>
           <svg
             role="img"
-            aria-label={m(msg("{value0} over time", { value0: series.signalId }))}
+            aria-label={m(msg`${{ value0: series.signalId }} over time`)}
             viewBox={`-1 -1 ${PLOT.width + 2} ${PLOT.height + 2}`}
             preserveAspectRatio="none"
             className={`h-20 w-full ${LINE_CLASSES[index % LINE_CLASSES.length]}`}

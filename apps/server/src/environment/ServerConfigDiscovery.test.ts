@@ -31,11 +31,15 @@ it.effect("bounds handshake waiting and shares discovery across reconnects", () 
                       Effect.as(["vscode"] as const),
                     ),
                   resolveFileManagerRevealKind: () => Effect.undefined,
+                  resolveSettledAvailableEditors: () => Effect.succeed(["vscode"] as const),
+                  resolveSettledFileManagerRevealKind: () => Effect.undefined,
                   launchBrowser: () => Effect.void,
                   launchEditor: () => Effect.void,
                 }),
               ),
               Layer.succeed(RemoteOpenTargets.RemoteOpenTargets, {
+                resolveSettledTargets: () =>
+                  Effect.succeed([{ kind: "tailscale", host: "host.ts.net" }]),
                 resolveTargets: () => Effect.succeed([{ kind: "tailscale", host: "host.ts.net" }]),
               }),
             ),
@@ -83,11 +87,15 @@ it.effect("client cancellation leaves shared discovery bounded and keeps indepen
                 ExternalLauncher.ExternalLauncher.of({
                   resolveAvailableEditors: () => Effect.succeed(["vscode"] as const),
                   resolveFileManagerRevealKind: () => Effect.undefined,
+                  resolveSettledAvailableEditors: () => Effect.succeed(["vscode"] as const),
+                  resolveSettledFileManagerRevealKind: () => Effect.undefined,
                   launchBrowser: () => Effect.void,
                   launchEditor: () => Effect.void,
                 }),
               ),
               Layer.succeed(RemoteOpenTargets.RemoteOpenTargets, {
+                resolveSettledTargets: () =>
+                  Effect.succeed([{ kind: "tailscale", host: "host.ts.net" }]),
                 resolveTargets: () =>
                   Deferred.succeed(started, undefined).pipe(
                     Effect.andThen(Effect.never),

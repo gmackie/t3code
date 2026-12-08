@@ -96,7 +96,7 @@ export function McpOAuthSignIn({
       onChanged();
       toastManager.add({
         type: "success",
-        title: m(msg("Signed in to {value0}", { value0: server })),
+        title: m(msg`Signed in to ${{ value0: server }}`),
       });
     } else if (AsyncResult.isFailure(result)) {
       toastManager.add({

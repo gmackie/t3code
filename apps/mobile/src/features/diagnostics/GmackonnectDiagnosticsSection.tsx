@@ -31,13 +31,8 @@ async function probeEndpoint(url: string, label: string): Promise<ProbeStatus> {
       return {
         ok: response.ok,
         detail: response.ok
-          ? m(
-              msg("HTTP {status} · {duration}ms", {
-                status: response.status,
-                duration: durationMs,
-              }),
-            )
-          : m(msg("{label} HTTP {status}", { label, status: response.status })),
+          ? m(msg`HTTP ${{ status: response.status }} · ${{ duration: durationMs }}ms`)
+          : m(msg`${{ label: label }} HTTP ${{ status: response.status }}`),
         checkedAt,
       };
     } finally {
@@ -46,7 +41,7 @@ async function probeEndpoint(url: string, label: string): Promise<ProbeStatus> {
   } catch (error) {
     return {
       ok: false,
-      detail: error instanceof Error ? error.message : m(msg("{label} unreachable", { label })),
+      detail: error instanceof Error ? error.message : m(msg`${{ label: label }} unreachable`),
       checkedAt,
     };
   }
@@ -58,8 +53,8 @@ function formatExpiry(expiresAtEpochMs: number | null): string {
   if (remainingSec <= 0) return m(msg("Expired"));
   const mins = Math.floor(remainingSec / 60);
   return mins >= 60
-    ? m(msg("~{hours}h {minutes}m left", { hours: Math.floor(mins / 60), minutes: mins % 60 }))
-    : m(msg("~{minutes}m left", { minutes: mins }));
+    ? m(msg`~${{ hours: Math.floor(mins / 60) }}h ${{ minutes: mins % 60 }}m left`)
+    : m(msg`~${{ minutes: mins }}m left`);
 }
 
 function DetailRow(props: {
@@ -128,8 +123,8 @@ export function GmackonnectDiagnosticsSection() {
     try {
       const result = await oidcSessionStore.forceRefresh();
       Dialog.alert(
-        result.ok ? gt("Token refreshed") : gt("Refresh failed"),
-        result.error ?? gt("Received a fresh ID token from id.gmac.io."),
+        result.ok ? gt`Token refreshed` : gt`Refresh failed`,
+        result.error ?? gt`Received a fresh ID token from id.gmac.io.`,
       );
       if (result.ok) relayEnvs.refresh();
     } finally {
@@ -141,9 +136,9 @@ export function GmackonnectDiagnosticsSection() {
     const store = oidcSessionStore;
     if (!store) return;
     Dialog.confirm({
-      title: gt("Reset gmackonnect sign-in?"),
-      message: gt("Clears the saved id.gmac.io session on this device so you can sign in fresh."),
-      confirmText: gt("Reset session"),
+      title: gt`Reset gmackonnect sign-in?`,
+      message: gt`Clears the saved id.gmac.io session on this device so you can sign in fresh.`,
+      confirmText: gt`Reset session`,
       onConfirm: () => {
         void store.signOut();
       },
@@ -188,52 +183,52 @@ export function GmackonnectDiagnosticsSection() {
 
   return (
     <View className="gap-3">
-      <SettingsSection title={gt("gmackonnect diagnostics")}>
+      <SettingsSection title={gt`gmackonnect diagnostics`}>
         <DetailRow
           first
-          label={gt("Relay")}
-          value={`${relayUrl ?? gt("Not configured")}${relayProbe ? ` (${relayProbe.detail})` : ""}`}
+          label={gt`Relay`}
+          value={`${relayUrl ?? gt`Not configured`}${relayProbe ? ` (${relayProbe.detail})` : ""}`}
           tone={relayProbe && !relayProbe.ok ? "danger" : "default"}
         />
         {issuer ? (
           <DetailRow
-            label={gt("Identity provider")}
+            label={gt`Identity provider`}
             value={`${issuer}${idpProbe ? ` (${idpProbe.detail})` : ""}`}
             tone={idpProbe && !idpProbe.ok ? "danger" : "default"}
           />
         ) : null}
         <DetailRow
-          label={gt("Account")}
+          label={gt`Account`}
           value={
             isSignedIn
-              ? `${email ?? userId ?? gt("Signed in")} · ${formatExpiry(oidcSnapshot?.session?.expiresAtEpochMs ?? null)}`
-              : gt("Signed out")
+              ? `${email ?? userId ?? gt`Signed in`} · ${formatExpiry(oidcSnapshot?.session?.expiresAtEpochMs ?? null)}`
+              : gt`Signed out`
           }
         />
         {oidcSnapshot?.lastError ? (
-          <DetailRow label={gt("Last auth error")} value={oidcSnapshot.lastError} tone="danger" />
+          <DetailRow label={gt`Last auth error`} value={oidcSnapshot.lastError} tone="danger" />
         ) : null}
         <DetailRow
-          label={gt("Relay environments")}
+          label={gt`Relay environments`}
           value={
             (relayEnvs.data ?? []).length > 0
               ? (relayEnvs.data ?? []).map((env) => env.label).join(", ")
-              : gt("None discovered")
+              : gt`None discovered`
           }
         />
       </SettingsSection>
 
-      <SettingsSection title={gt("gmackonnect recovery")}>
+      <SettingsSection title={gt`gmackonnect recovery`}>
         <SettingsActionRow
           icon="arrow.clockwise"
-          label={probing ? gt("Checking relay & id.gmac.io…") : gt("Run live checks")}
+          label={probing ? gt`Checking relay & id.gmac.io…` : gt`Run live checks`}
           disabled={probing}
           onPress={() => void runLiveProbes()}
         />
         {oidcSessionStore ? (
           <SettingsActionRow
             icon="arrow.clockwise"
-            label={refreshingToken ? gt("Refreshing token…") : gt("Refresh id.gmac.io token")}
+            label={refreshingToken ? gt`Refreshing token…` : gt`Refresh id.gmac.io token`}
             disabled={refreshingToken || !isSignedIn}
             onPress={() => void forceRefreshToken()}
           />
@@ -241,13 +236,13 @@ export function GmackonnectDiagnosticsSection() {
         {oidcSessionStore ? (
           <SettingsActionRow
             icon="trash"
-            label={gt("Reset local sign-in session")}
+            label={gt`Reset local sign-in session`}
             onPress={resetSignIn}
           />
         ) : null}
         <SettingsActionRow
           icon={copied ? "checkmark" : "doc.on.doc"}
-          label={copied ? gt("Copied gmackonnect report") : gt("Copy gmackonnect report")}
+          label={copied ? gt`Copied gmackonnect report` : gt`Copy gmackonnect report`}
           onPress={() => void copyReport()}
         />
       </SettingsSection>

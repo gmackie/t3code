@@ -152,9 +152,7 @@ export function SystemsParameterEditor(props: {
         <Button label={m(msg("Check"))} disabled={blocked} onPress={() => void submit(true)} />
         <Button
           label={
-            operations.length > 0
-              ? m(msg("Save ({value0})", { value0: operations.length }))
-              : m(msg("Save"))
+            operations.length > 0 ? m(msg`Save (${{ value0: operations.length }})`) : m(msg("Save"))
           }
           tone="primary"
           disabled={blocked}

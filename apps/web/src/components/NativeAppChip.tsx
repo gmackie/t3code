@@ -47,7 +47,7 @@ export function NativeAppIcon({
 export function NativeAppChip(props: { app: CuaApplication; environmentId: string }) {
   const gt = useGT();
   return (
-    <ContextChip kind="mention" title={gt("Application: {name}", { name: props.app.name })}>
+    <ContextChip kind="mention" title={gt`Application: ${{ name: props.app.name }}`}>
       <NativeAppIcon {...props} />
       <ContextChipLabel>{props.app.name}</ContextChipLabel>
     </ContextChip>

@@ -203,14 +203,10 @@ export function FindingsPanel({
               <span className="font-medium">{finding.title}</span>{" "}
               <span className="text-muted-foreground">
                 {m(
-                  msg("· {kind} · {status} · by {author}", {
-                    kind: finding.kind,
-                    status: finding.status,
-                    author: finding.authorKind,
-                  }),
+                  msg`· ${{ kind: finding.kind }} · ${{ status: finding.status }} · by ${{ author: finding.authorKind }}`,
                 )}
                 {finding.statusChangedBy
-                  ? m(msg(" · status set by {value0}", { value0: finding.statusChangedBy }))
+                  ? m(msg` · status set by ${{ value0: finding.statusChangedBy }}`)
                   : ""}
               </span>
             </p>
@@ -219,10 +215,7 @@ export function FindingsPanel({
               <p key={index} className="font-mono text-muted-foreground">
                 {ref.kind === "code"
                   ? m(
-                      msg("code {value0}:{value1}", {
-                        value0: ref.location.addressSpace,
-                        value1: ref.location.address,
-                      }),
+                      msg`code ${{ value0: ref.location.addressSpace }}:${{ value1: ref.location.address }}`,
                     )
                   : ref.kind === "execution"
                     ? `${ref.source} run ${ref.runId}`

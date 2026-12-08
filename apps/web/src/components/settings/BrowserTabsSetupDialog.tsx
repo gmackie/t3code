@@ -52,7 +52,7 @@ export function BrowserTabsSetupDialog({
     const installed = await onFinish().catch(() => false);
     setInstalling(false);
     if (installed) onClose();
-    else setError(gt("Chrome DevTools MCP did not install. Try again."));
+    else setError(gt`Chrome DevTools MCP did not install. Try again.`);
   };
 
   return (

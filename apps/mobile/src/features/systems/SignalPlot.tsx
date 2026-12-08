@@ -84,7 +84,7 @@ export function SignalPlot(props: {
             {series.max} · t {plot.t0}–{plot.t1} s
           </Text>
           <Svg
-            accessibilityLabel={m(msg("{value0} over time", { value0: series.signalId }))}
+            accessibilityLabel={m(msg`${{ value0: series.signalId }} over time`)}
             width={width}
             height={PLOT_HEIGHT + 2}
             viewBox={`-1 -1 ${width + 2} ${PLOT_HEIGHT + 2}`}

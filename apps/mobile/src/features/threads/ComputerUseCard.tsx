@@ -57,7 +57,7 @@ function ComputerUseCardContent(props: {
     frame && frame.width > 0 && frame.height > 0
       ? frame.width / frame.height
       : DEFAULT_ASPECT_RATIO;
-  const label = frame?.appName ?? gt("Computer");
+  const label = frame?.appName ?? gt`Computer`;
   const caption =
     frame?.windowTitle && frame.windowTitle !== label ? `${label} · ${frame.windowTitle}` : label;
 
@@ -82,8 +82,8 @@ function ComputerUseCardContent(props: {
           >
             <AppText textRole="footnote" className="text-foreground-muted">
               {live.status === "unavailable"
-                ? (live.detail ?? gt("Preview unavailable"))
-                : gt("Waiting for the agent…")}
+                ? (live.detail ?? gt`Preview unavailable`)
+                : gt`Waiting for the agent…`}
             </AppText>
           </View>
         )}
@@ -91,12 +91,12 @@ function ComputerUseCardContent(props: {
       <View className="flex-row items-center gap-2">
         <SymbolView name="desktopcomputer" size={14} tintColorClassName="accent-icon-muted" />
         <AppText textRole="footnote" className="min-w-0 flex-1 text-foreground" numberOfLines={1}>
-          {gt("Using your computer")}
+          {gt`Using your computer`}
           {frame ? ` · ${caption}` : ""}
         </AppText>
         {props.canStop ? (
           <Button
-            label={gt("Stop", { $context: "verb, stops the running agent turn" })}
+            label={gt({ context: "verb, stops the running agent turn" })`Stop`}
             tone="text"
             onPress={props.onStop}
           />

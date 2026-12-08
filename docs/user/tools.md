@@ -19,6 +19,15 @@ off and can't be turned on here.
 With a project selected, a switch overrides the environment for that project only: you can turn a
 skill off for one project, or back on where the environment has it off.
 
+**Found in your agents** in Settings → Tools lists the servers Claude, Codex, Grok Build, Kiro,
+Antigravity and fx load from their own config files on that environment. **Add** copies one
+into T3 Code's list, so every agent gets it. `${NAME}` references come along; keys and other values
+written into the agent's config don't, so the form asks for them again. T3 Code never changes those
+files. A server that signs in with OAuth needs signing in again in T3 Code.
+
+If the file isn't valid JSON or holds a value T3 Code can't read, T3 Code runs on default settings
+until the file is fixed. The server log says what it couldn't read.
+
 ## MCP servers
 
 The **MCP servers** tab lists servers T3 Code adds to supported agent sessions, next to its own
@@ -51,7 +60,13 @@ into the file, name an environment variable as `${NAME}`, `${NAME:-default}` or 
 T3 Code fills in variables when an agent session starts, from the environment T3 Code runs in. On
 macOS and Linux it also reads them from your login shell, so an `export` in your shell profile works
 for the desktop app too. A server that names a variable that isn't set is left out of the session,
-and the server log says which variable. A value typed into the file stays there as written.
+and the server log says which variable.
+
+A key an agent saved shows in the file as an empty value with `"valueRedacted": true`. Leave that
+line as it is to keep the key. Keys are stored under the server's name, so after renaming a server,
+ask an agent to set its keys again. T3 Code reads a value you write as written: a key typed into the
+file reaches the server as written. Header values and OAuth client secrets show hidden in the app,
+and the next settings save moves them to the secret store.
 
 ### Servers that sign in with OAuth
 
@@ -69,7 +84,7 @@ different URL signs in separately.
 
 Without **Sign in with OAuth**, Claude and Codex sign in to the server themselves: the first agent
 session that uses one shows a notice with a **Sign in** button. Some servers, such as Google's, only
-accept a client you registered with them yourself. Give that client's ID and secret under `oauth`,
+accept a client you registered with them yourself. In Settings → Tools, fill in **OAuth client**, or give that client's ID and secret under `oauth`,
 the secret as a `${NAME}` variable or saved by an agent like any other key:
 
 ```json
@@ -86,7 +101,9 @@ the secret as a `${NAME}` variable or saved by an agent like any other key:
 }
 ```
 
-Only Claude and Codex use `oauth`; other agents connect to the server without it.
+With **Settings → Labs → MCP gateway** on, T3 Code signs in to such servers itself, and every agent
+that gets your servers reaches them through T3 Code, which keeps the sign-in out of the agent's
+config. With it off, only Claude and Codex use `oauth`; other agents connect without it.
 
 GitHub’s hosted MCP server uses a device code. Use the public client ID of your own device-enabled
 GitHub OAuth app in the server’s OAuth settings. Select **Sign in**, enter the code shown by T3
@@ -98,7 +115,7 @@ environment server replaces it for the project, which is how to point a project 
 account. Inherited servers can be switched off for the project without removing them elsewhere.
 
 Claude, Codex, Cursor, Grok Build, OpenCode and ACP agents get these servers. ACP agents that don't
-support URL servers only get command servers. Pi and Muse aren't supported yet. OpenCode 1
+support URL servers only get command servers, plus servers T3 Code signed in to through the MCP gateway. Pi and Muse aren't supported yet. OpenCode 1
 connections using an external server URL don't receive these servers: that server retains dynamic
 configuration after the T3 session ends. Configure MCP in that external server directly.
 

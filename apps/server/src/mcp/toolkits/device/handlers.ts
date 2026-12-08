@@ -32,7 +32,7 @@ const shellWord = (value: string) =>
   /^[a-zA-Z0-9_./:-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\"'\"'") + "'";
 
 /** `targetArgs` are the flags the command still needs; a bound launcher needs none. */
-export function agentDeviceQuickStart(
+function agentDeviceQuickStart(
   device: DeviceSummary,
   targetArgs = agentDeviceTargetArgs(device),
   command = "agent-device",
@@ -72,8 +72,9 @@ export function agentDeviceQuickStart(
     `  ${run("open <bundle-or-package-id> --relaunch")}  # restarts the app; Expo dev clients connect to their Metro, --metro-port <port> picks it`,
     `  ${run("open <bundle-or-package-id> <deep-link-url>")}`,
     `  ${run("snapshot -i")}  # accessibility tree with @eN refs`,
-    `  ${run("press @e3 --settle")}`,
-    `  ${run('fill @e5 "text" --settle')}`,
+    // Refs are quoted because PowerShell reads a bare @e3 as a splat and passes no argument.
+    `  ${run('press "@e3" --settle')}`,
+    `  ${run('fill "@e5" "text" --settle')}`,
     `  ${run("alert accept")}`,
     `  ${run("settings appearance dark")}  # also text-size, permission grant <name>`,
     `  ${run("screenshot /tmp/shot.png")}  # ${device.platform === "ios" ? "iOS saves 1x points; add --pixel-density <n> (3 on most iPhones) for device resolution, " : ""}or call device_screenshot to look`,
@@ -133,7 +134,9 @@ const hostName = (host: { readonly id: DeviceHostId; readonly label?: string | u
 const mapLocateErrors = <A, R>(
   effect: Effect.Effect<
     A,
-    DeviceService.DeviceHostAmbiguousError | DeviceService.DeviceOnOtherHostError,
+    | DeviceService.DeviceHostAmbiguousError
+    | DeviceService.DeviceOnOtherHostError
+    | DeviceService.DeviceListFailedError,
     R
   >,
 ) =>
@@ -143,6 +146,12 @@ const mapLocateErrors = <A, R>(
         Effect.fail(
           new DeviceToolUnavailableError({
             reason: `Device ${error.deviceId} is on more than one host: ${error.hosts.map(hostName).join(", ")}. Pass hostId.`,
+          }),
+        ),
+      DeviceListFailedError: (error) =>
+        Effect.fail(
+          new DeviceToolUnavailableError({
+            reason: `${error.message} Call device_list to retry.`,
           }),
         ),
       DeviceOnOtherHostError: (error) =>
@@ -270,6 +279,7 @@ const settleClaims = Effect.fn("handlers.settleClaims")(function* (opened: {
 const toolError = (error: DeviceError | DeviceToolUnavailableError) => error;
 
 // EAS ranks after local: it bills per minute, so it is never an automatic fallback.
+
 const agentHostRank = { simlock: 0, ssh: 1, local: 2, eas: 3 } as const;
 
 /**
@@ -347,15 +357,25 @@ const openDevice = Effect.fn("handlers.openDevice")(function* (
         "Agent device access requires enabled device support, agent access, and an available simulator platform on this host.",
     });
   }
-  const session = yield* devices.open(
-    {
-      threadId,
-      hostId: target.hostId,
-      deviceId: target.id,
-      platform: target.platform,
-    },
-    { workspaceRoot: yield* threadWorkspaceRoot(threadId) },
-  );
+  const session = yield* devices
+    .open(
+      {
+        threadId,
+        hostId: target.hostId,
+        deviceId: target.id,
+        platform: target.platform,
+      },
+      { workspaceRoot: yield* threadWorkspaceRoot(threadId) },
+    )
+    .pipe(
+      Effect.mapError((error) =>
+        error._tag === "DeviceOperationError" && error.operation === "list"
+          ? new DeviceToolUnavailableError({
+              reason: `${DeviceService.isDeviceListFailedError(error.cause) ? error.cause.message : error.message} Call device_list to retry.`,
+            })
+          : error,
+      ),
+    );
   const after = yield* devices.state;
   const device =
     after.devices.find(
@@ -363,11 +383,7 @@ const openDevice = Effect.fn("handlers.openDevice")(function* (
     ) ?? target;
   // Target the opened device: an Expo device and its agent-device daemon
   // exist only once its session runs, and Android ids change on boot.
-  const opened = {
-    threadId,
-    hostId: session.hostId,
-    deviceId: session.deviceId,
-  };
+  const opened = { threadId, hostId: session.hostId, deviceId: session.deviceId };
   const holders = yield* settleClaims(opened);
   const agent = yield* devices.agentTarget(opened);
   const hostKind = after.hosts.find((host) => host.id === device.hostId)?.kind;
@@ -591,7 +607,7 @@ const handlers = {
   ),
 } satisfies McpToolAccess.Handlers<typeof DeviceToolkit.tools>;
 
-export function pngDimensions(png: Uint8Array): { width: number; height: number } {
+function pngDimensions(png: Uint8Array): { width: number; height: number } {
   if (png.length < 24) return { width: 0, height: 0 };
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
   const isPng =

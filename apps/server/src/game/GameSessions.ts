@@ -257,6 +257,7 @@ const make = Effect.gen(function* () {
           title: "Unity gameplay observations",
           height: 700,
           html: document,
+          localImages: false,
         })
         .pipe(
           Effect.mapError(

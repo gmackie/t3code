@@ -86,10 +86,7 @@ export function SettingsExpoNotifications() {
                   )
                 : enabled
                   ? m(
-                      msg("Notifications registered with {value0} paired environment{value1}.", {
-                        value0: status.registered,
-                        value1: status.registered === 1 ? "" : "s",
-                      }),
+                      msg`Notifications registered with ${{ value0: status.registered }} paired environment${{ value1: status.registered === 1 ? "" : "s" }}.`,
                     )
                   : m(msg("Notifications are off."))}
         </AppText>

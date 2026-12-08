@@ -112,7 +112,7 @@ function SerialSessionView({
       </div>
       <pre
         ref={log}
-        aria-label={m(msg("Serial output of {value0}", { value0: label }))}
+        aria-label={m(msg`Serial output of ${{ value0: label }}`)}
         onScroll={(event) => {
           const element = event.currentTarget;
           stickToBottom.current =
@@ -276,7 +276,7 @@ export function SerialPanel({
           threadRef={threadRef}
           projectId={projectId}
           sessionId={session.id}
-          label={m(msg("{value0} · {value1} baud", { value0: session.port, value1: session.baud }))}
+          label={m(msg`${{ value0: session.port }} · ${{ value1: session.baud }} baud`)}
           onClosed={() => ports.refresh()}
         />
       ))}
