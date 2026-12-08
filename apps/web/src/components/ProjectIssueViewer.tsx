@@ -86,7 +86,7 @@ function IssueCard(props: {
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <select
-          aria-label={m(msg("Update status for {value0}", { value0: issue.key }))}
+          aria-label={m(msg`Update status for ${{ value0: issue.key }}`)}
           className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
           value={currentStatusId}
           disabled={updatingIssueId === issue.id}

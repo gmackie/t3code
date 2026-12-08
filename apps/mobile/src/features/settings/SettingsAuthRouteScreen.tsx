@@ -42,7 +42,7 @@ function NathanSettingsAuthRouteScreen() {
     void store.signIn().then((outcome) => {
       setPending(false);
       if (outcome.status === "failed") {
-        Dialog.alert(gt("Could not sign in"), outcome.message);
+        Dialog.alert(gt`Could not sign in`, outcome.message);
       }
     });
   };
@@ -53,12 +53,10 @@ function NathanSettingsAuthRouteScreen() {
     return (
       <View collapsable={false} className="flex-1 items-center justify-center gap-4 bg-sheet px-6">
         <AppText className="text-center text-base text-foreground-muted">
-          {gt(
-            "Sign in with your id.gmac.io account to reach your environments through gmackonnect.",
-          )}
+          {gt`Sign in with your id.gmac.io account to reach your environments through gmackonnect.`}
         </AppText>
         <Button
-          label={gt("Sign in with id.gmac.io")}
+          label={gt`Sign in with id.gmac.io`}
           tone="primary"
           loading={pending}
           onPress={signIn}
@@ -71,17 +69,17 @@ function NathanSettingsAuthRouteScreen() {
     <View collapsable={false} className="flex-1 bg-sheet">
       <View className="flex-row items-center justify-between gap-3 px-4 pt-4">
         <AppText className="flex-1 text-base text-foreground" numberOfLines={1}>
-          {email ?? gt("Signed in")}
+          {email ?? gt`Signed in`}
         </AppText>
         <Button
-          label={gt("Sign out")}
+          label={gt`Sign out`}
           tone="danger"
           size="compact"
           onPress={() =>
             Dialog.confirm({
-              title: gt("Sign out of gmackonnect?"),
-              message: gt("Environments reached through gmackonnect are removed from this device."),
-              confirmText: gt("Sign out"),
+              title: gt`Sign out of gmackonnect?`,
+              message: gt`Environments reached through gmackonnect are removed from this device.`,
+              confirmText: gt`Sign out`,
               onConfirm: () => void store.signOut(),
             })
           }

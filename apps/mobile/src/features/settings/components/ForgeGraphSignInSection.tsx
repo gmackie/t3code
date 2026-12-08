@@ -44,7 +44,7 @@ export function ForgeGraphSignInSection(props: {
     <SettingsSection
       title={
         props.showEnvironmentLabel
-          ? m(msg("ForgeGraph · {value0}", { value0: props.environment.label }))
+          ? m(msg`ForgeGraph · ${{ value0: props.environment.label }}`)
           : "ForgeGraph"
       }
     >
@@ -163,7 +163,7 @@ function ForgeGraphSignIn(props: {
           label={m(msg("Open ForgeGraph to approve"))}
           onPress={() => {
             void Linking.openURL(pending.verificationUrl).catch(() =>
-              setError(m(msg("Could not open {value0}.", { value0: pending.verificationUrl }))),
+              setError(m(msg`Could not open ${{ value0: pending.verificationUrl }}.`)),
             );
           }}
         />

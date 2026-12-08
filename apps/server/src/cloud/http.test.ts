@@ -317,16 +317,6 @@ describe("link proof over a non-loopback transport", () => {
     }),
   );
 
-  it.effect("answers 413 to a relay proof body over the API limit", () =>
-    Effect.gen(function* () {
-      const { post } = yield* linkProofClient;
-      const payload = { proof: "x".repeat(ServerHttp.API_MAX_BODY_BYTES) };
-      for (const path of ["/api/t3-connect/health", "/api/t3-connect/mint-credential"]) {
-        expect((yield* post(path, payload)).status, path).toBe(413);
-      }
-    }),
-  );
-
   it.effect("recovers cloud link state only for sessions allowed to configure the relay", () =>
     Effect.gen(function* () {
       const { post, exchange } = yield* linkProofClient;

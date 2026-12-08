@@ -187,9 +187,7 @@ function EnvironmentRouting({
             {environment.error ?? overview?.error}
             {overview?.fetchedAt
               ? m(
-                  msg(" Showing data from {value0}.", {
-                    value0: formatDateTimeShort(overview.fetchedAt, timeZone),
-                  }),
+                  msg` Showing data from ${{ value0: formatDateTimeShort(overview.fetchedAt, timeZone) }}.`,
                 )
               : ""}
           </AlertDescription>
@@ -224,10 +222,7 @@ function EnvironmentRouting({
             downgrades.failureRate === null ? "Not measured" : formatPercent(downgrades.failureRate)
           }
           detail={m(
-            msg("{value0} of {value1} settled", {
-              value0: formatCount(downgrades.failed),
-              value1: formatCount(downgrades.failed + downgrades.completed),
-            }),
+            msg`${{ value0: formatCount(downgrades.failed) }} of ${{ value1: formatCount(downgrades.failed + downgrades.completed) }} settled`,
           )}
         />
         <Metric
@@ -236,10 +231,7 @@ function EnvironmentRouting({
           detail={
             windows[0]
               ? m(
-                  msg("lowest {value0}% {value1}", {
-                    value0: windows[0].remainingPercent,
-                    value1: windows[0].window.label,
-                  }),
+                  msg`lowest ${{ value0: windows[0].remainingPercent }}% ${{ value1: windows[0].window.label }}`,
                 )
               : undefined
           }
@@ -276,7 +268,7 @@ function EnvironmentRouting({
                 </div>
                 <RatioBar
                   value={entry.rate ?? 0}
-                  label={m(msg("{value0} cache hit rate", { value0: entry.model }))}
+                  label={m(msg`${{ value0: entry.model }} cache hit rate`)}
                 />
               </div>
             ))
@@ -326,7 +318,7 @@ function EnvironmentRouting({
                 detail={
                   counter.threshold === null
                     ? undefined
-                    : m(msg("alerts at {value0}", { value0: formatCount(counter.threshold) }))
+                    : m(msg`alerts at ${{ value0: formatCount(counter.threshold) }}`)
                 }
               />
             ))}

@@ -1,3 +1,4 @@
+import { plural, part } from "gt-react";
 import { msg, useGT } from "gt-react";
 import { m } from "~/i18n/messages";
 import {
@@ -46,7 +47,8 @@ import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { McpOAuthSignIn } from "./McpOAuthSignIn";
-import { McpServerDialog } from "./McpServerDialog";
+import { ScopedMcpServerDialog } from "./ScopedMcpServerDialog";
+import { ToolsSettingsPanel } from "./ToolsSettingsPanel";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -141,7 +143,7 @@ function usePersistToolsPatch() {
             type: "warning",
             title: m(msg("Tools not saved")),
             description: m(
-              msg("Update {value0} to manage skills and MCP servers.", { value0: target.label }),
+              msg`Update ${{ value0: target.label }} to manage skills and MCP servers.`,
             ),
           });
           return false;
@@ -173,9 +175,7 @@ function usePersistToolsPatch() {
             type: "warning",
             title: m(msg("Tools not saved")),
             description: m(
-              msg("This connection lacks permission to change tools on {value0}.", {
-                value0: target.label,
-              }),
+              msg`This connection lacks permission to change tools on ${{ value0: target.label }}.`,
             ),
           });
           return false;
@@ -189,9 +189,7 @@ function usePersistToolsPatch() {
           toastManager.add({
             type: "warning",
             title: m(msg("Tools not saved")),
-            description: m(
-              msg("Could not save tools on {value0}. Try again.", { value0: target.label }),
-            ),
+            description: m(msg`Could not save tools on ${{ value0: target.label }}. Try again.`),
           });
           return false;
         }
@@ -248,7 +246,7 @@ export function ToolsSettings({
 }) {
   const selectTab = onTabChange;
   const persist = usePersistToolsPatch();
-  const { search } = useSettingsScope();
+  const { search, scope } = useSettingsScope();
   const unsupported = useToolsTargets().filter((target) => !target.supportsAgentTools);
   return (
     <SettingsPageContainer>
@@ -271,17 +269,22 @@ export function ToolsSettings({
           <SettingsRow
             title={m(msg("Tools settings need a newer server"))}
             description={m(
-              msg("Update {value0} to manage skills and MCP servers for this scope.", {
-                value0: [...new Set(unsupported.map((target) => target.label))].join(", "),
-              }),
+              msg`Update ${{ value0: [...new Set(unsupported.map((target) => target.label))].join(", ") }} to manage skills and MCP servers for this scope.`,
             )}
           />
         </SettingsSection>
       ) : tab === "mcp" ? (
-        <McpServersPanel
-          key={JSON.stringify([search.project, search.machine, search.checkout])}
-          persist={persist}
-        />
+        scope.kind === "environment" ? (
+          <>
+            <ToolsSettingsPanel />
+            <McpServersPanel persist={persist} pluginsOnly />
+          </>
+        ) : (
+          <McpServersPanel
+            key={JSON.stringify([search.project, search.machine, search.checkout])}
+            persist={persist}
+          />
+        )
       ) : (
         <SkillsPanel persist={persist} />
       )}
@@ -410,7 +413,7 @@ function SkillsPanel({ persist }: { readonly persist: ReturnType<typeof usePersi
         </SettingsSection>
       ) : groups.length === 0 ? (
         <SettingsSection title={m(msg("Skills"))}>
-          <SettingsRow title={m(msg("No skills match “{value0}”", { value0: query.trim() }))} />
+          <SettingsRow title={m(msg`No skills match “${{ value0: query.trim() }}”`)} />
         </SettingsSection>
       ) : (
         groups.map(({ group, rows: groupRows }) => (
@@ -525,8 +528,10 @@ type ServerEditor = { readonly targets: ReadonlyArray<ToolsTarget> } & (
 
 function McpServersPanel({
   persist,
+  pluginsOnly = false,
 }: {
   readonly persist: ReturnType<typeof usePersistToolsPatch>;
+  readonly pluginsOnly?: boolean;
 }) {
   const gt = useGT();
   const { scope, target, connectedEnvironments } = useSettingsScope();
@@ -716,7 +721,11 @@ function McpServersPanel({
         : projectOverridePatch(settings, targetProject, "mcpServers", entries);
     });
 
-  const ownRows = isProjectScope ? rows.filter((row) => row.origin === "project") : rows;
+  const ownRows = pluginsOnly
+    ? rows.filter((row) => row.config.plugin !== undefined)
+    : isProjectScope
+      ? rows.filter((row) => row.origin === "project")
+      : rows;
   const inheritedRows = isProjectScope ? rows.filter((row) => row.origin !== "project") : [];
   const canEditServers =
     canManageServers && targets.length > 0 && (!isProjectScope || canWriteSettings);
@@ -724,25 +733,29 @@ function McpServersPanel({
     .filter((row) => oauthStatus.data?.[row.name]?.status === "needs-auth")
     .map((row) => row.name);
 
+  if (pluginsOnly && ownRows.length === 0) return null;
   return (
     <>
       {signInAgain.length > 0 ? (
         <Alert variant="warning">
           <TriangleAlertIcon aria-hidden />
-          <AlertTitle>{gt("Sign in again")}</AlertTitle>
+          <AlertTitle>{gt`Sign in again`}</AlertTitle>
           <AlertDescription>
-            {gt(
-              "{count, plural, =1 {{servers} stopped renewing its sign-in. Agents can't use its tools until you reconnect below.} other {{servers} stopped renewing their sign-ins. Agents can't use their tools until you reconnect below.}}",
-              { count: signInAgain.length, servers: signInAgain.join(", ") },
-            )}
+            {gt`${plural({ count: signInAgain.length }, { "=1": part`${{ servers: signInAgain.join(", ") }} stopped renewing its sign-in. Agents can't use its tools until you reconnect below.`, other: part`${{ servers: signInAgain.join(", ") }} stopped renewing their sign-ins. Agents can't use their tools until you reconnect below.` })}`}
           </AlertDescription>
         </Alert>
       ) : null}
       <SettingsSection
         {...searchableSetting("tools-mcp-servers")}
-        title={isProjectScope ? m(msg("This project")) : m(msg("MCP servers"))}
+        title={
+          pluginsOnly
+            ? m(msg("Plugins"))
+            : isProjectScope
+              ? m(msg("This project"))
+              : m(msg("MCP servers"))
+        }
         headerAction={
-          canEditServers ? (
+          canEditServers && !pluginsOnly ? (
             <Button size="xs" variant="outline" onClick={() => setEditor({ mode: "add", targets })}>
               <PlusIcon className="size-3" aria-hidden />
               {m(msg("Add server"))}
@@ -818,7 +831,7 @@ function McpServersPanel({
         </p>
       )}
       {editor ? (
-        <McpServerDialog
+        <ScopedMcpServerDialog
           open
           onOpenChange={(open) => {
             if (!open) setEditor(null);

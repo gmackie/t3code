@@ -27,22 +27,13 @@ function hostRequirements(
 ): string {
   switch (platform) {
     case "darwin":
-      return gt(
-        "{hostLabel} needs Accessibility and Screen Recording. Finish setup at that Mac: in System Settings → Privacy & Security, grant access to the app or process running this environment. You can turn the setting on from here.",
-        { hostLabel },
-      );
+      return gt`${{ hostLabel: hostLabel }} needs Accessibility and Screen Recording. Finish setup at that Mac: in System Settings → Privacy & Security, grant access to the app or process running this environment. You can turn the setting on from here.`;
     case "linux":
-      return gt(
-        "{hostLabel} needs a signed-in graphical session. On Wayland, someone at {hostLabel} may need to approve a screen capture prompt.",
-        { hostLabel },
-      );
+      return gt`${{ hostLabel: hostLabel }} needs a signed-in graphical session. On Wayland, someone at ${{ hostLabel: hostLabel }} may need to approve a screen capture prompt.`;
     case "win32":
-      return gt(
-        "{hostLabel} needs a signed-in desktop session. If Windows shows a security prompt for Cua Driver, someone at that computer must respond.",
-        { hostLabel },
-      );
+      return gt`${{ hostLabel: hostLabel }} needs a signed-in desktop session. If Windows shows a security prompt for Cua Driver, someone at that computer must respond.`;
     default:
-      return gt("Computer use needs a desktop on {hostLabel}.", { hostLabel });
+      return gt`Computer use needs a desktop on ${{ hostLabel: hostLabel }}.`;
   }
 }
 
@@ -86,7 +77,7 @@ export function CuaSetupDialog({
     try {
       await onAllow(target);
     } catch {
-      setError(gt("Could not open System Settings. Try Allow again."));
+      setError(gt`Could not open System Settings. Try Allow again.`);
     }
     pending.current = false;
     setBusy(false);
@@ -100,9 +91,7 @@ export function CuaSetupDialog({
       await onEnable();
       onClose();
     } catch (error) {
-      setError(
-        error instanceof Error ? error.message : gt("Could not save the setting. Try again."),
-      );
+      setError(error instanceof Error ? error.message : gt`Could not save the setting. Try again.`);
     }
     pending.current = false;
     setBusy(false);
@@ -137,16 +126,16 @@ export function CuaSetupDialog({
                 {
                   id: "accessibility",
                   icon: <MacAccessibilityIcon className="size-8 shrink-0 drop-shadow-sm" />,
-                  title: gt("Accessibility"),
-                  description: gt("Click, type, and read controls in other apps."),
+                  title: gt`Accessibility`,
+                  description: gt`Click, type, and read controls in other apps.`,
                   granted: permission.status.accessibility,
                   onAllow: () => void allow("accessibility"),
                 },
                 {
                   id: "screen-recording",
                   icon: <MacScreenRecordingIcon className="size-8 shrink-0 drop-shadow-sm" />,
-                  title: gt("Screen Recording"),
-                  description: gt("See the screen to decide what to do next."),
+                  title: gt`Screen Recording`,
+                  description: gt`See the screen to decide what to do next.`,
                   granted: permission.status["screen-recording"],
                   onAllow: () => void allow("screen-recording"),
                 },

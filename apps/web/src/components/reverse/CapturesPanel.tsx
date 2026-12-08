@@ -318,18 +318,15 @@ export function CapturesPanel({
         <div className="space-y-2 text-xs">
           <p className="text-muted-foreground">
             {m(
-              msg("{format} · {channels} channels · ", {
-                format: selected.format,
-                channels: selected.channels.length,
-              }),
+              msg`${{ format: selected.format }} · ${{ channels: selected.channels.length }} channels · `,
             )}
             {formatNs(selected.durationNs)}
             {selected.sampleRateHz
-              ? m(msg(" · {value0} MS/s", { value0: selected.sampleRateHz / 1e6 }))
+              ? m(msg` · ${{ value0: selected.sampleRateHz / 1e6 }} MS/s`)
               : ""}
             {selected.truncated ? m(msg(" · only the start was kept")) : ""}
             {selected.skipped.length
-              ? m(msg(" · skipped {value0}", { value0: selected.skipped.join(", ") }))
+              ? m(msg` · skipped ${{ value0: selected.skipped.join(", ") }}`)
               : ""}
           </p>
           <div className="flex flex-wrap items-center gap-1">
@@ -350,19 +347,14 @@ export function CapturesPanel({
             </Button>
             <span className="text-muted-foreground">
               {formatNs(shown.startNs)} – {formatNs(shown.endNs)}
-              {cursorNs !== null
-                ? m(msg(" · cursor {value0}", { value0: formatNs(cursorNs) }))
-                : ""}
+              {cursorNs !== null ? m(msg` · cursor ${{ value0: formatNs(cursorNs) }}`) : ""}
             </span>
           </div>
           {selected.channels.length > MAX_VISIBLE_CHANNELS && (
             <Input
               aria-label={m(msg("Filter channels"))}
               placeholder={m(
-                msg("Filter {value0} channels (showing {value1})", {
-                  value0: selected.channels.length,
-                  value1: visibleChannels.length,
-                }),
+                msg`Filter ${{ value0: selected.channels.length }} channels (showing ${{ value1: visibleChannels.length }})`,
               )}
               value={channelFilter}
               onChange={(event) => setChannelFilter(event.target.value)}
@@ -370,7 +362,7 @@ export function CapturesPanel({
           )}
           <canvas
             ref={setCanvasElement}
-            aria-label={m(msg("Waveform of {value0}", { value0: selected.filename }))}
+            aria-label={m(msg`Waveform of ${{ value0: selected.filename }}`)}
             className="w-full cursor-crosshair border border-border"
             onClick={(event) => setCursorNs(timeAt(event.clientX))}
           />

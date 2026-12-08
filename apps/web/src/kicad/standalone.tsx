@@ -292,7 +292,7 @@ function App() {
                 <button
                   type="button"
                   className="kicad-icon-button"
-                  aria-label={m(msg("Close {value0}", { value0: label }))}
+                  aria-label={m(msg`Close ${{ value0: label }}`)}
                   onClick={() => {
                     setOpenTabs((old) => old.filter((tab) => tab !== id));
                     if (view === id) chooseView("pcb");
@@ -396,12 +396,12 @@ function App() {
               ) : (
                 <Notice
                   text={m(
-                    msg("No {value0} found in this workspace.", {
+                    msg`No ${{
                       value0:
                         libraryView === "footprint"
                           ? ".kicad_mod footprints"
                           : ".kicad_sym symbol libraries",
-                    }),
+                    }} found in this workspace.`,
                   )}
                 />
               ))}

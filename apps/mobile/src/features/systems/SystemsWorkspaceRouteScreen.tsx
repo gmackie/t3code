@@ -207,7 +207,7 @@ function ProjectSystems(props: {
                 <Button
                   label={m(msg("Run"))}
                   tone="primary"
-                  accessibilityLabel={m(msg("Run {value0}", { value0: experimentRef }))}
+                  accessibilityLabel={m(msg`Run ${{ value0: experimentRef }}`)}
                   disabled={busy}
                   onPress={() => void run(experimentRef)}
                 />
@@ -231,10 +231,7 @@ function ProjectSystems(props: {
                 key={item.runId}
                 accessibilityRole="button"
                 accessibilityLabel={m(
-                  msg("Open run {value0}, {value1}", {
-                    value0: item.experimentId,
-                    value1: item.status,
-                  }),
+                  msg`Open run ${{ value0: item.experimentId }}, ${{ value1: item.status }}`,
                 )}
                 onPress={() => openRun(item.runId)}
                 className="gap-1 active:opacity-60"
@@ -285,7 +282,7 @@ function Entrypoint(props: {
           size="small"
           label={m(msg("Edit parameters"))}
           selected={props.editing}
-          accessibilityLabel={m(msg("Edit parameters of {value0}", { value0: entry.entry }))}
+          accessibilityLabel={m(msg`Edit parameters of ${{ value0: entry.entry }}`)}
           onPress={props.onToggleEditing}
         />
       </View>

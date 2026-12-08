@@ -22,12 +22,7 @@ export function latestRoutingDecision(
 /** "Routed to Sol (tier 2) · extraction 0.92" */
 export function formatRoutingDecision(decision: RoutingDecision): string {
   return m(
-    msg("Routed to {value0} (tier {value1}) · {value2} {value3}", {
-      value0: decision.label,
-      value1: decision.tier,
-      value2: decision.kind,
-      value3: decision.confidence.toFixed(2),
-    }),
+    msg`Routed to ${{ value0: decision.label }} (tier ${{ value1: decision.tier }}) · ${{ value2: decision.kind }} ${{ value3: decision.confidence.toFixed(2) }}`,
   );
 }
 

@@ -31,7 +31,7 @@ export function WorkspaceModeSwitcher({ threadRef }: { threadRef: ScopedThreadRe
           <button
             key={label}
             type="button"
-            aria-label={m(msg("Switch to {value0} mode", { value0: label }))}
+            aria-label={m(msg`Switch to ${{ value0: label }} mode`)}
             aria-pressed={selected}
             className={cn(
               "rounded px-2 py-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",

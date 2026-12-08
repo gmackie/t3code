@@ -88,7 +88,7 @@ function LibraryContent({
         <button
           type="button"
           className="kicad-icon-button"
-          aria-label={m(msg("Fit {value0}", { value0: kind }))}
+          aria-label={m(msg`Fit ${{ value0: kind }}`)}
           onClick={() => setZoom(1)}
         >
           <Maximize size={14} />

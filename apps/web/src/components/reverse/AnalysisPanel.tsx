@@ -240,10 +240,7 @@ export function AnalysisPanel({
         <div className="space-y-2">
           <p className="text-xs">
             {m(
-              msg("{kind} · {version} · receipt ", {
-                kind: result.kind,
-                version: result.toolVersion ?? m(msg("version unreported")),
-              }),
+              msg`${{ kind: result.kind }} · ${{ version: result.toolVersion ?? m(msg("version unreported")) }} · receipt `,
             )}
             {result.receiptId ?? m(msg("not supplied"))}
             {result.truncated ? m(msg(" · partial result")) : ""}
@@ -258,11 +255,7 @@ export function AnalysisPanel({
             >
               <span className="min-w-0 flex-1 break-all">
                 {m(
-                  msg("{path} · {bytes} bytes · {hash}", {
-                    path: file.path,
-                    bytes: file.bytes,
-                    hash: file.sha256?.slice(0, 16) ?? "",
-                  }),
+                  msg`${{ path: file.path }} · ${{ bytes: file.bytes }} bytes · ${{ hash: file.sha256?.slice(0, 16) ?? "" }}`,
                 )}
               </span>
               {result.receiptId && (

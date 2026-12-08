@@ -80,7 +80,7 @@ function NativeFrame({
     <iframe
       sandbox="allow-scripts allow-same-origin allow-downloads allow-popups allow-forms"
       ref={ref}
-      title={m(msg("Prism {value0} viewer", { value0: view === "pcb" ? "PCB" : "schematic" }))}
+      title={m(msg`Prism ${{ value0: view === "pcb" ? "PCB" : "schematic" }} viewer`)}
       src="/kicad-viewer/runtime.html"
       className="h-full w-full border-0"
     />
@@ -164,7 +164,7 @@ export function NativeProjectViews({
   const sheetsKey = JSON.stringify(sheets);
   const runProbe = (value: string, kind: "net" | "component", target: NativeView) => {
     if (!value.trim()) return;
-    setStatus(m(msg("Finding {value0}…", { value0: value })));
+    setStatus(m(msg`Finding ${{ value0: value }}…`));
     setProbe({
       id: ++requestId.current,
       value: value.trim(),
@@ -250,13 +250,8 @@ export function NativeProjectViews({
                 onResult={(found, value) =>
                   setStatus(
                     found
-                      ? m(msg("Located {value0}", { value0: value }))
-                      : m(
-                          msg("No match for {value0} in this {value1}.", {
-                            value0: value,
-                            value1: context,
-                          }),
-                        ),
+                      ? m(msg`Located ${{ value0: value }}`)
+                      : m(msg`No match for ${{ value0: value }} in this ${{ value1: context }}.`),
                   )
                 }
               />
