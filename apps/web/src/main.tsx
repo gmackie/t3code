@@ -5,7 +5,11 @@ import "@fontsource-variable/inter";
 import "./index.css";
 
 import { trackKeyboardLayout } from "./keyboardLayout";
-import { hasCloudPublicConfig, isOidcCloudConfig } from "./cloud/publicConfig";
+import {
+  hasCloudPublicConfig,
+  isOidcCloudConfig,
+  resolveCloudPublicConfig,
+} from "./cloud/publicConfig";
 import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
 import { startSentry } from "./sentry";
@@ -19,15 +23,16 @@ import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 startSentry();
 const router = startAppServices();
 
-const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
+const cloudConfig = resolveCloudPublicConfig();
+const { clerkPublishableKey } = cloudConfig;
 const oidcCloud = isOidcCloudConfig();
 
 const app = <AppRoot router={router} />;
 
-// Nathan builds never load Clerk. Other builds still split so clerk-js stays out of local startup.
+// Nathan builds never load Clerk. Other builds keep Clerk out of local startup.
 const managedAuthShellModule = oidcCloud
   ? import("./cloud/NathanAuthShell")
-  : clerkPublishableKey && hasCloudPublicConfig()
+  : hasCloudPublicConfig(cloudConfig)
     ? isElectron
       ? import("./components/clerk/ElectronManagedAuthShell")
       : import("./components/clerk/BrowserManagedAuthShell")

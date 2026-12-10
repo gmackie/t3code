@@ -53,6 +53,7 @@ vi.mock("react-native-webview", () => ({
   },
 }));
 vi.mock("@react-navigation/native", () => ({
+  useRoute: () => ({ name: "PluginPanel" }),
   useNavigation: () => ({ isFocused: () => true, canGoBack: () => true, goBack: vi.fn() }),
 }));
 vi.mock("@react-navigation/elements", async () => {
@@ -118,7 +119,11 @@ vi.mock("../../state/query", () => ({
 }));
 vi.mock("../tools/mcpOAuthSignIn", () => ({ useMcpOAuthSignIn: () => mocks.signIn }));
 vi.mock("../../state/assets", () => ({
-  useAssetUrlState: () => ({ _tag: "Success", url: "https://t3.example/view" }),
+  useAssetUrlState: () => ({
+    _tag: "Success",
+    url: "https://t3.example/view",
+    mcpAppDocumentProof: "document-proof",
+  }),
 }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { subscribe: vi.fn() } }));
 vi.mock("../../state/entities", () => ({ useThreadShell: () => null }));
