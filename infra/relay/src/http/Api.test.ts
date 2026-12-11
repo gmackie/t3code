@@ -5,6 +5,7 @@ import {
   type RelayClientDeviceRecord,
 } from "@t3tools/contracts/relay";
 import * as EnvironmentLinker from "../environments/EnvironmentLinker.ts";
+import * as DpopProofs from "../auth/DpopProofs.ts";
 import * as RelayTokens from "../auth/RelayTokens.ts";
 import * as Devices from "../agentActivity/Devices.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no generateKeyPairSync.
@@ -92,8 +93,8 @@ const relaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
   managedEndpointNamespace: undefined,
 };
 
-describe("device listing compatibility", () => {
-  it.effect("keeps v1 iOS-only while v2 returns every platform for the same account", () => {
+describe("relay client listing routes", () => {
+  it.effect("lists pending machines and preserves v1 and v2 device listing", () => {
     const iphone: RelayClientDeviceRecord = {
       deviceId: "iphone",
       label: "iPhone",
@@ -144,7 +145,13 @@ describe("device listing compatibility", () => {
           }),
           Layer.mock(T3ChatAccounts.T3ChatAccounts, { available: false }),
           Layer.mock(ManagedTunnelLimits.ManagedTunnelLimits, {}),
-          Layer.mock(HostRequests.HostRequests, {}),
+          Layer.mock(HostRequests.HostRequests, {
+            list: (userId) =>
+              Effect.sync(() => {
+                expect(userId).toBe("user-1");
+                return [];
+              }),
+          }),
         ),
       ),
       Layer.provideMerge(
@@ -170,6 +177,15 @@ describe("device listing compatibility", () => {
         ),
         (app) => Effect.promise(() => app.dispose()),
       );
+      const pending = yield* Effect.promise(() =>
+        app.handler(
+          new Request("https://relay.example.test/v1/client/host-requests", {
+            headers: { authorization: "Bearer test-token" },
+          }),
+        ),
+      );
+      expect(pending.status).toBe(200);
+      expect(yield* Effect.promise(() => pending.json())).toEqual({ requests: [] });
       for (const [version, devices] of [
         ["v1", [iphone]],
         ["v2", [iphone, android]],
@@ -377,8 +393,97 @@ describe("relay client authentication", () => {
   );
 });
 
-async function signEdDsaToken(payload: Record<string, unknown>) {
-  const keyPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+describe("relay DPoP token exchange", () => {
+  it.effect("exchanges a Nathan ID token and rejects one with the wrong audience", () =>
+    Effect.gen(function* () {
+      const issuer = "https://issuer.exchange.test";
+      const audience = "t3-connect";
+      const signed = yield* Effect.promise(() =>
+        signEdDsaToken({
+          iss: issuer,
+          aud: audience,
+          sub: "nathan-user",
+        }),
+      );
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        if (String(input) === `${issuer}/.well-known/openid-configuration`) {
+          return Response.json({ jwks_uri: `${issuer}/jwks` });
+        }
+        if (String(input) === `${issuer}/jwks`) return Response.json({ keys: [signed.jwk] });
+        throw new Error("Unexpected fetch");
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          fetchSpy.mockRestore();
+        }),
+      );
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(
+            HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.token)).pipe(
+              Layer.provide(
+                RelayHttpApi.layerTokenApi.pipe(
+                  Layer.provide(
+                    Layer.mergeAll(
+                      NodeCryptoLayer.layer,
+                      Layer.succeed(RelayConfiguration.RelayConfiguration, {
+                        ...relaySettings,
+                        oidcIssuer: issuer,
+                        oidcAudience: audience,
+                      }),
+                      Layer.mock(DpopProofs.DpopProofReplay, {
+                        verifyAndConsume: () => Effect.succeed("proof-thumbprint"),
+                      }),
+                      Layer.mock(RelayTokens.RelayTokens, {
+                        resolveDpopAccessTokenScopes: () => ["environment:status"],
+                        issueDpopAccessToken: ({ userId, proofKeyThumbprint }) =>
+                          Effect.succeed(`${userId}:${proofKeyThumbprint}`),
+                      }),
+                    ),
+                  ),
+                ),
+              ),
+              Layer.provide(HttpServer.layerServices),
+            ),
+            { disableLogger: true },
+          ),
+        ),
+        (app) => Effect.promise(() => app.dispose()),
+      );
+      const exchange = (subjectToken: string) =>
+        app.handler(
+          new Request("https://relay.example.test/v1/client/dpop-token", {
+            method: "POST",
+            headers: { dpop: "test-proof" },
+            body: new URLSearchParams({
+              grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+              subject_token: subjectToken,
+              subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+              requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+              resource: "https://relay.example.test",
+              scope: "environment:status",
+              client_id: "t3-mobile",
+            }),
+          }),
+        );
+      const accepted = yield* Effect.promise(() => exchange(signed.token));
+      expect(accepted.status).toBe(200);
+      expect(yield* Effect.promise(() => accepted.json())).toMatchObject({
+        access_token: "nathan-user:proof-thumbprint",
+        token_type: "DPoP",
+      });
+      const rejected = yield* Effect.promise(() =>
+        signEdDsaToken({ iss: issuer, aud: "wrong-audience", sub: "nathan-user" }, signed.keyPair),
+      );
+      const denied = yield* Effect.promise(() => exchange(rejected.token));
+      expect(denied.status).toBe(401);
+    }),
+  );
+});
+
+async function signEdDsaToken(payload: Record<string, unknown>, keys?: CryptoKeyPair) {
+  const keyPair =
+    keys ?? (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]));
   // A fixed epoch stays inside the verifier's 60s skew without reading the wall clock.
   const now = 4_000_000_000;
   const header = base64Url(JSON.stringify({ alg: "EdDSA", typ: "JWT", kid: "key-1" }));
@@ -393,7 +498,11 @@ async function signEdDsaToken(payload: Record<string, unknown>) {
     ),
   );
   const jwk = (await crypto.subtle.exportKey("jwk", keyPair.publicKey)) as OidcJsonWebKey;
-  return { token: `${header}.${body}.${signature}`, jwk: { ...jwk, kid: "key-1", alg: "EdDSA" } };
+  return {
+    keyPair,
+    token: `${header}.${body}.${signature}`,
+    jwk: { ...jwk, kid: "key-1", alg: "EdDSA" },
+  };
 }
 
 function base64Url(value: string): string {

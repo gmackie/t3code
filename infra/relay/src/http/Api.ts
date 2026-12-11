@@ -1369,7 +1369,6 @@ export const layerTokenApi = HttpApiBuilder.group(
           scope: args.payload.scope,
         });
         yield* Effect.annotateCurrentSpan({
-          "relay.auth.mode": "clerk_bearer_token_exchange",
           "relay.oauth.client_id": args.payload.client_id,
           "relay.oauth.scopes": args.payload.scope,
         });
@@ -1377,12 +1376,10 @@ export const layerTokenApi = HttpApiBuilder.group(
           return yield* new HttpApiError.Unauthorized({});
         }
 
-        const verified = yield* verifyClerkBearerToken(config, args.payload.subject_token).pipe(
-          Effect.catch(() => relayAuthInvalidError("invalid_bearer")),
-        );
-        if (!verified.sub || !hasExpectedClerkAudience(verified.aud, config.clerkJwtAudience)) {
-          return yield* relayAuthInvalidError("invalid_bearer");
-        }
+        const verified = yield* verifyRelayClientBearerToken(config, args.payload.subject_token, {
+          clerkSessionOnly: true,
+        }).pipe(Effect.catch(() => relayAuthInvalidError("invalid_bearer")));
+        yield* Effect.annotateCurrentSpan({ "relay.auth.mode": verified.mode });
         const proofKeyThumbprint = yield* requireDpopProof().pipe(
           Effect.provideService(DpopProofs.DpopProofReplay, dpopProofs),
         );
@@ -2078,6 +2075,7 @@ export function verifyRelayClientBearerToken(
   config: RelayConfiguration.RelayConfiguration["Service"],
   token: string,
   options?: {
+    readonly clerkSessionOnly?: boolean;
     readonly jwks?: readonly OidcJsonWebKey[];
     readonly nowEpochMs?: number;
   },
@@ -2107,12 +2105,15 @@ export function verifyRelayClientBearerToken(
       catch: (cause) => new ClerkTokenVerificationFailed({ cause }),
     });
   }
-  return verifyClerkBearerToken(config, token).pipe(
+  const session = verifyClerkBearerToken(config, token).pipe(
     Effect.flatMap((verified) =>
       verified.sub && hasExpectedClerkAudience(verified.aud, config.clerkJwtAudience)
         ? Effect.succeed({ sub: verified.sub, mode: "clerk_session_bearer" as const })
         : Effect.fail(new ClerkTokenVerificationFailed({ cause: "missing_relay_audience" })),
     ),
+  );
+  if (options?.clerkSessionOnly) return session;
+  return session.pipe(
     Effect.catch(() =>
       verifyClerkOAuthBearerToken(config, token).pipe(
         Effect.map((verified) => ({ ...verified, mode: "clerk_oauth_bearer" as const })),
