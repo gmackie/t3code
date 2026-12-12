@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Plugin view ids use Node's synchronous digest.
+// oxlint-disable effecttsgo/node-builtin-import -- Plugin view ids use Node's synchronous digest.
 import * as NodeCrypto from "node:crypto";
 
 import type { ThreadId } from "@t3tools/contracts";

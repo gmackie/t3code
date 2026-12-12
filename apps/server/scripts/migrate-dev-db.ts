@@ -671,16 +671,18 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
     path.join(homeDirectory, ".t3-gmacko"),
     ...(env.T3CODE_HOME?.trim() ? [env.T3CODE_HOME.trim()] : []),
   ].map((home) => path.resolve(home));
-  const sourcePath = path.resolve(
-    input.source ??
-      (yield* Effect.gen(function* () {
-        const candidates = defaultSourceCandidates(homeDirectory, env, path.join);
-        for (const candidate of candidates) {
-          if (yield* fs.exists(candidate)) return candidate;
-        }
-        return candidates[candidates.length - 1]!;
-      })),
-  );
+  let source = input.source;
+  if (source === undefined) {
+    const candidates = defaultSourceCandidates(homeDirectory, env, path.join);
+    source = candidates[candidates.length - 1]!;
+    for (const candidate of candidates) {
+      if (yield* fs.exists(candidate)) {
+        source = candidate;
+        break;
+      }
+    }
+  }
+  const sourcePath = path.resolve(source);
 
   const baseDir =
     input.baseDir !== undefined

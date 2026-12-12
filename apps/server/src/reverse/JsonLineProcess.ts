@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - the line protocol is promise code outside the Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- the line protocol is promise code outside the Effect runtime.
 import * as NodeStringDecoder from "node:string_decoder";
 import { launchTool, type ToolInput } from "./ToolRunner.ts";
 type Pending = {

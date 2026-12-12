@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - This test validates repository workflow policy.
+// oxlint-disable effecttsgo/node-builtin-import -- This test validates repository workflow policy.
 import * as NodeFS from "node:fs";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
@@ -14,7 +14,7 @@ describe("ForgeGraph GMACKO release workflow", () => {
   it("carries Debian packages through collection and publication and rejects their absence", () => {
     const workflow = NodeFS.readFileSync(workflowPath, "utf8");
     const runStep = (name: string) => {
-      const step = workflow.slice(workflow.indexOf(`      - name: ${name}\n`));
+      const step = workflow.slice(workflow.indexOf(`name: ${name}\n`));
       const body = step.match(/        run: \|\n((?:          .*\n|\n)+)/)?.[1];
       if (!body) throw new Error(`Missing run step: ${name}`);
       return body
@@ -31,6 +31,7 @@ describe("ForgeGraph GMACKO release workflow", () => {
         "t3.dmg",
         "t3.zip",
         "t3.blockmap",
+        "t3-linux-x64.tar.gz",
         "gmacko-linux.yml",
       ]) {
         NodeFS.writeFileSync(NodePath.join(scratch, "release", name), name);
@@ -46,12 +47,33 @@ describe("ForgeGraph GMACKO release workflow", () => {
         NodePath.join(scratch, "release-assets"),
       );
       NodeFS.writeFileSync(NodePath.join(scratch, "release-assets/SHA256SUMS"), "checksums");
-      const publish = 'gh() { printf "%s\\n" "$@" > "$ARGUMENTS"; }\n' + runStep("Publish release");
+      const releaseDir = NodePath.join(scratch, "release-assets");
+      const assets = NodeFS.readdirSync(releaseDir).map((name) => ({
+        name,
+        state: "uploaded",
+        size: NodeFS.statSync(NodePath.join(releaseDir, name)).size,
+      }));
+      NodeFS.writeFileSync(
+        NodePath.join(scratch, "published.json"),
+        JSON.stringify({ draft: false, prerelease: true, target_commitish: "test", assets }),
+      );
+      const publish =
+        `gh() {
+        if [[ "$1" == api ]]; then
+          [[ -f "$ARGUMENTS" ]] || return 1
+          cat published.json
+        else
+          printf '%s\\n' "$@" > "$ARGUMENTS"
+        fi
+      }
+      ` + runStep("Publish and verify desktop and CLI assets");
       const options = {
         cwd: scratch,
         env: {
           ...process.env,
           ARGUMENTS: NodePath.join(scratch, "arguments"),
+          RUNNER_TEMP: scratch,
+          GITHUB_OUTPUT: NodePath.join(scratch, "outputs"),
           TAG: "test",
           TARGET: "test",
           GITHUB_FORK: "test/test",
@@ -63,6 +85,11 @@ describe("ForgeGraph GMACKO release workflow", () => {
       expect(
         NodeFS.readFileSync(NodePath.join(scratch, "arguments"), "utf8").split("\n"),
       ).toContain("release-assets/t3.deb");
+      expect(NodeFS.readFileSync(options.env.GITHUB_OUTPUT, "utf8")).toContain('"t3.deb"');
+      NodeFS.appendFileSync(NodePath.join(releaseDir, "t3.deb"), "changed");
+      const mismatch = NodeChildProcess.spawnSync("bash", ["-c", publish], options);
+      expect(mismatch.status).not.toBe(0);
+      expect(mismatch.stderr).toContain("Published asset is missing or has the wrong size: t3.deb");
       NodeFS.unlinkSync(NodePath.join(scratch, "release-assets/t3.deb"));
       const missing = NodeChildProcess.spawnSync("bash", ["-c", publish], options);
       expect(missing.status).not.toBe(0);
@@ -75,7 +102,7 @@ describe("ForgeGraph GMACKO release workflow", () => {
   it("pins the Node runtime used by every release job", () => {
     const workflow = NodeFS.readFileSync(workflowPath, "utf8");
 
-    expect(workflow.match(/node-version: 24\.14\.0/g) ?? []).toHaveLength(1);
+    expect(workflow.match(/node-version: 24\.14\.0/g) ?? []).toHaveLength(2);
     expect(workflow.match(/node-version-file: package\.json/g) ?? []).toHaveLength(7);
     expect(workflow).not.toContain("node-version: 24\n");
     const corepackSetups =
@@ -144,7 +171,7 @@ describe("ForgeGraph GMACKO release workflow", () => {
     expect(workflow).not.toMatch(/^concurrency:/m);
 
     const sync = jobs.find((job) => job.name === "sync")?.block ?? "";
-    expect(sync).toContain("needs: superseded\n    if: " + "$" + "{{ " + gate + " }}");
+    expect(sync).toContain("needs: superseded\n    if: ${{ " + gate + " }}");
     for (const { name, block } of jobs) {
       if (name === "superseded") continue;
       const condition = block.match(/^ {4}if: (.*)$/m)?.[1] ?? "";

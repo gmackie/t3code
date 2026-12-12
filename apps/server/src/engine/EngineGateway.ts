@@ -70,7 +70,11 @@ const make = Effect.gen(function* () {
       Layer.provide(EngineWriteBudget.layer),
     ),
     scope,
-  ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.cached);
+  ).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.tapError((cause) => Effect.logError("Failed to initialize engine storage.", { cause })),
+    Effect.cached,
+  );
 
   const allowed = Effect.gen(function* () {
     if (!singleOwner) {
@@ -84,11 +88,7 @@ const make = Effect.gen(function* () {
 
   const runs: EngineGatewayShape["runs"] = (use) =>
     allowed.pipe(
-      Effect.andThen(
-        engineContext.pipe(
-          Effect.mapError(() => new EngineUnavailable({ reason: "engine.storage" })),
-        ),
-      ),
+      Effect.andThen(engineContext),
       Effect.flatMap((context) => use(Context.get(context, EngineRuns.EngineRuns), LOCAL_OWNER)),
       Effect.mapError(toRpcError),
     );

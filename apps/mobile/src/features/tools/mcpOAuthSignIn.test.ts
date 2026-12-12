@@ -31,6 +31,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("../../components/ui/Dialog", () => ({ confirm: mocks.confirm }));
 vi.mock("expo-web-browser", () => ({
+  WebBrowserResultType: { OPENED: "opened" },
   openBrowserAsync: mocks.openBrowser,
   dismissBrowser: mocks.dismissBrowser,
 }));

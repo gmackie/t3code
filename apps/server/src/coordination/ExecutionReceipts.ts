@@ -3,7 +3,7 @@ import {
   BobExecutionAdmission,
   BobExecutionRequest,
 } from "@t3tools/contracts/bobContract";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- receipt ids are synchronous sha256 digests of request ids.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- receipt ids are synchronous sha256 digests of request ids.
 import * as NodeCrypto from "node:crypto";
 import { type OrchestrationV2RuntimeRequest, ProjectId, ThreadId } from "@t3tools/contracts";
 import {

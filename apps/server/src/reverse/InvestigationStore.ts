@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - device firmware is an explicitly host-owned artifact.
+// oxlint-disable effecttsgo/node-builtin-import -- device firmware is an explicitly host-owned artifact.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

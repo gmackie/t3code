@@ -1,4 +1,5 @@
-// @effect-diagnostics globalConsole:off globalTimers:off nodeBuiltinImport:off - Smoke-tests the real Ghidra install with Node process and timing APIs.
+/// <reference types="node" />
+// oxlint-disable effecttsgo/global-console, effecttsgo/global-timers, effecttsgo/node-builtin-import -- Smoke-tests the real Ghidra install with Node process and timing APIs.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

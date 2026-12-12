@@ -3,7 +3,7 @@ import {
   BobExecutionAdmission,
   BobFindExecution,
 } from "@t3tools/contracts/bobContract";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Bob ids are synchronous sha256 digests and UUIDs computed inside row mapping.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Bob ids are synchronous sha256 digests and UUIDs computed inside row mapping.
 import * as NodeCrypto from "node:crypto";
 import {
   CommandId,
@@ -147,13 +147,12 @@ const make = Effect.gen(function* () {
         })
         .pipe(
           Effect.mapError(
-            () =>
-              new BobCoordinationError({
-                code: "ExecutionUnknown",
-                status: 503,
-                message:
-                  "Admission is durable but thread launch is not yet confirmed. Find the same request before retrying.",
-              }),
+            BobCoordination.mapBobError({
+              code: "ExecutionUnknown",
+              status: 503,
+              message:
+                "Admission is durable but thread launch is not yet confirmed. Find the same request before retrying.",
+            }),
           ),
         );
       yield* sql`UPDATE bob_execution_admissions SET launched=1,run_id=${result.projection.runs.find((run) => run.ordinal === 1)?.id ?? null} WHERE request_id=${row.request_id}`.pipe(
@@ -171,12 +170,11 @@ const make = Effect.gen(function* () {
   ) {
     const request = yield* decodeBobExecutionRequest(raw).pipe(
       Effect.mapError(
-        () =>
-          new BobCoordinationError({
-            code: "InvalidRequest",
-            status: 400,
-            message: "Execution request does not match the ForgeC contract.",
-          }),
+        BobCoordination.mapBobError({
+          code: "InvalidRequest",
+          status: 400,
+          message: "Execution request does not match the ForgeC contract.",
+        }),
       ),
     );
     if (request.requestId !== key)
@@ -258,12 +256,11 @@ const make = Effect.gen(function* () {
   const find = Effect.fn("ExecutionAdmission.find")(function* (owner: string, raw: unknown) {
     const input = yield* decodeBobFindExecution(raw).pipe(
       Effect.mapError(
-        () =>
-          new BobCoordinationError({
-            code: "InvalidRequest",
-            status: 400,
-            message: "Invalid execution lookup.",
-          }),
+        BobCoordination.mapBobError({
+          code: "InvalidRequest",
+          status: 400,
+          message: "Invalid execution lookup.",
+        }),
       ),
     );
     if (input.environmentId !== (yield* environment.getEnvironmentId))

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Playwright promises and request fingerprints.
+// oxlint-disable effecttsgo/node-builtin-import -- Playwright promises and request fingerprints.
 import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";
 import { MetaMaskApproval, MetaMaskError, type MetaMaskFeeUpdate } from "@t3tools/contracts";

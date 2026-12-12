@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the test hashes a fixture the same way the relay does.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the test hashes a fixture the same way the relay does.
 import * as NodeCrypto from "node:crypto";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

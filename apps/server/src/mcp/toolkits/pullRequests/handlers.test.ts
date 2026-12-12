@@ -58,7 +58,7 @@ const testCrypto = SecureRandom.make((size) => new Uint8Array(size).fill(7));
 
 const invocation = (
   capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
-  client: McpInvocationContext.McpInvocationScope["client"] = undefined,
+  client?: McpInvocationContext.McpInvocationScope["client"],
 ): McpInvocationContext.McpInvocationScope => ({
   environmentId: EnvironmentId.make("environment-1"),
   requestNamespace: "provider-session-1",
@@ -368,7 +368,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
     name: Name,
     params: Parameters<typeof toolkit.handle<Name>>[1],
     capabilities: ReadonlyArray<McpInvocationContext.McpCapability> = ["pull-requests"],
-    client: McpInvocationContext.McpInvocationScope["client"] = undefined,
+    client?: McpInvocationContext.McpInvocationScope["client"],
   ) =>
     toolkit.handle(name, params).pipe(
       Stream.unwrap,

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off - a plain git/gh wrapper run in CI.
+// oxlint-disable effecttsgo/node-builtin-import -- a plain git/gh wrapper run in CI.
 
 /**
  * Writes GMACKO release notes (fork-only changes, the included upstream nightly, and the manifest

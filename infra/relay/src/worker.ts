@@ -136,6 +136,22 @@ const relayWorkerTelemetry = (
   });
 };
 
+const bindPlanetscaleMetrics = Effect.gen(function* () {
+  const tokenId = yield* Config.option(Config.String("PLANETSCALE_METRICS_TOKEN_ID"));
+  const token = yield* Config.option(Config.Redacted("PLANETSCALE_METRICS_TOKEN"));
+  if (Option.isNone(tokenId) || Option.isNone(token)) return undefined;
+
+  const { database, branch } = yield* RelayDb.PlanetscaleDatabase;
+  const branchName = branch ? branch.name : database.defaultBranch;
+  return Effect.all({
+    organization: yield* database.organization,
+    database: yield* database.name,
+    branch: yield* branchName,
+    tokenId: Effect.succeed(tokenId.value),
+    token: Effect.succeed(token.value),
+  });
+});
+
 export const layer = Api.make(
   RelayDeploymentConfig.pipe(
     Effect.map(({ relayPublicDomain }) => ({
@@ -243,23 +259,16 @@ export const layer = Api.make(
     });
 
     const managedEndpointTunnelBinding = yield* ManagedTunnelBinding.ManagedTunnel();
-    const analyticsAccountId = yield* observability.analyticsToken.accountId;
-    const analyticsTokenValue = yield* observability.analyticsToken.value;
-    const hyperdriveId = yield* relayHyperdrive.hyperdriveId;
-    const { database: planetscaleDatabase, branch: planetscaleBranch } =
-      yield* RelayDb.PlanetscaleDatabase;
-    const planetscaleOrganization = yield* planetscaleDatabase.organization;
-    const planetscaleDatabaseName = yield* planetscaleDatabase.name;
-    const planetscaleBranchName = planetscaleBranch
-      ? yield* planetscaleBranch.name
-      : yield* planetscaleDatabase.defaultBranch;
-    // A read-only service token; stages without one skip the CPU reading.
-    const planetscaleMetricsTokenId = yield* Config.option(
-      Config.String("PLANETSCALE_METRICS_TOKEN_ID"),
-    );
-    const planetscaleMetricsToken = yield* Config.option(
-      Config.Redacted("PLANETSCALE_METRICS_TOKEN"),
-    );
+    const hyperdriveAnalytics = observability.axiomEnabled
+      ? Effect.all({
+          accountId: yield* observability.analyticsToken.accountId,
+          apiToken: yield* observability.analyticsToken.value,
+          configId: yield* relayHyperdrive.hyperdriveId,
+        })
+      : undefined;
+    const planetscaleMetrics = observability.axiomEnabled
+      ? yield* bindPlanetscaleMetrics
+      : undefined;
     // Keep Worker custom-domain reconciliation ordered after API zone provisioning.
     yield* yield* relayApiZone.zoneId;
     const managedEndpointDnsBinding = yield* Cloudflare.DNS.ReadWriteDns(managedEndpointZone);
@@ -720,23 +729,10 @@ export const layer = Api.make(
             ),
           ),
           Effect.gen(function* () {
-            const planetscale =
-              Option.isSome(planetscaleMetricsTokenId) && Option.isSome(planetscaleMetricsToken)
-                ? {
-                    organization: yield* planetscaleOrganization,
-                    database: yield* planetscaleDatabaseName,
-                    branch: yield* planetscaleBranchName,
-                    tokenId: planetscaleMetricsTokenId.value,
-                    token: planetscaleMetricsToken.value,
-                  }
-                : undefined;
+            if (!hyperdriveAnalytics) return;
             yield* DatabaseHealth.sample({
-              planetscale,
-              hyperdrive: Effect.all({
-                accountId: analyticsAccountId,
-                apiToken: analyticsTokenValue,
-                configId: hyperdriveId,
-              }),
+              planetscale: planetscaleMetrics ? yield* planetscaleMetrics : undefined,
+              hyperdrive: hyperdriveAnalytics,
             });
           }).pipe(Effect.provideService(Alchemy.RuntimeContext, alchemyRuntimeContext)),
           AgentActivityPublisher.AgentActivityPublisher.pipe(

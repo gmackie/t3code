@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalConsole:off globalFetch:off - Dependency-free CI runner uses Node directly.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers, effecttsgo/global-console, effecttsgo/global-fetch -- Dependency-free CI runner uses Node directly.
 // Runs the pull request CI lanes in scripts/pr-lanes.ts from one checkout and
 // one install (.forgejo/workflows/pr-lanes.yml, T3CODE-100).
 //

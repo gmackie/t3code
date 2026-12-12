@@ -3,13 +3,13 @@ import * as SchemaForRoute from "effect/Schema";
 class KiCadRouteError extends SchemaForRoute.TaggedError<KiCadRouteError>()("KiCadRouteError", {
   cause: SchemaForRoute.Defect(),
 }) {}
-// @effect-diagnostics nodeBuiltinImport:off
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   VeritasCadAction,
 } from "@t3tools/contracts";
 import * as Config from "effect/Config";
+import * as Redacted from "effect/Redacted";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -30,11 +30,13 @@ export const kicadVeritasRouteLayer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig;
     const url = yield* Config.String("VERITAS_URL").pipe(Config.withDefault(""));
-    const token = yield* Config.String("VERITAS_API_TOKEN").pipe(Config.withDefault(""));
+    const token = yield* Config.Redacted("VERITAS_API_TOKEN").pipe(
+      Config.withDefault(Redacted.make("")),
+    );
     const publicUrl = yield* Config.String("VERITAS_CAD_PUBLIC_URL").pipe(Config.withDefault(""));
     const bridge = new VeritasBridge(
       config.stateDir,
-      url && token ? { url, token, publicUrl } : null,
+      url && Redacted.value(token) ? { url, token: Redacted.value(token), publicUrl } : null,
     );
     const access = Effect.fn("VeritasRoutes.access")(function* (operate: boolean) {
       const request = yield* HttpServerRequest.HttpServerRequest;

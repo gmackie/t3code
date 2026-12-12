@@ -3581,21 +3581,20 @@ it.effect("a git action that fails partway still refreshes the repository status
   ),
 );
 
-(Layer.mock(ServerConfigDiscovery.ServerConfigDiscovery)({}),
-  // Pruned history cannot be replayed: a cursor below the boundary must resync from a snapshot,
-  // or, for a shell client that loads it over HTTP, be told to without the server building one.
-  it.effect.each([
-    { scope: "thread", httpSnapshotFallback: false },
-    { scope: "shell", httpSnapshotFallback: false },
-    { scope: "shell", httpSnapshotFallback: true },
-  ] as const)(
-    "$scope resume from a cursor below the pruned boundary (HTTP fallback: $httpSnapshotFallback)",
-    ({ scope, httpSnapshotFallback }) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const now = "2026-10-13T00:00:00.000Z";
-        const threadId = ThreadId.make("thread:pruned");
-        const insert = (version: number) => sql<{ sequence: number }>`
+// Pruned history cannot be replayed: a cursor below the boundary must resync from a snapshot,
+// or, for a shell client that loads it over HTTP, be told to without the server building one.
+it.effect.each([
+  { scope: "thread", httpSnapshotFallback: false },
+  { scope: "shell", httpSnapshotFallback: false },
+  { scope: "shell", httpSnapshotFallback: true },
+] as const)(
+  "$scope resume from a cursor below the pruned boundary (HTTP fallback: $httpSnapshotFallback)",
+  ({ scope, httpSnapshotFallback }) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const now = "2026-10-13T00:00:00.000Z";
+      const threadId = ThreadId.make("thread:pruned");
+      const insert = (version: number) => sql<{ sequence: number }>`
         INSERT INTO orchestration_events (
           event_id, aggregate_kind, stream_id, stream_version, event_type,
           occurred_at, actor_kind, payload_json, metadata_json, application_event_version
@@ -3605,57 +3604,57 @@ it.effect("a git action that fails partway still refreshes the repository status
           '{}', 2
         ) RETURNING sequence
       `;
-        const [first] = yield* insert(0);
-        const [second] = yield* insert(1);
-        yield* insert(2);
-        yield* sql`
+      const [first] = yield* insert(0);
+      const [second] = yield* insert(1);
+      yield* insert(2);
+      yield* sql`
         INSERT INTO orchestration_v2_projection_metadata (
           projection_name, schema_version, last_sequence, updated_at
         ) VALUES (${OrchestrationEventStore.EVENT_LOG_PRUNED_THROUGH}, 2, ${second!.sequence}, ${now})
       `;
-        const subscription = Effect.gen(function* () {
-          const items: ReadonlyArray<unknown> =
-            scope === "thread"
-              ? yield* Stream.runCollect(
-                  yield* subscribeOrchestrationV2Thread({
-                    threadId,
-                    afterSequence: first!.sequence,
-                  }),
-                )
-              : yield* Stream.runCollect(
-                  yield* subscribeOrchestrationV2Shell({
-                    afterSequence: first!.sequence,
-                    ...(httpSnapshotFallback ? { httpSnapshotFallback: true as const } : {}),
-                  }),
-                );
-          return items;
-        });
-        const exit = yield* subscription.pipe(
-          Effect.provideService(ThreadManagement.ThreadManagementService, {
-            ensureLegacyTranscript: () => Effect.void,
-            getThreadSnapshot: () => Effect.die("snapshot"),
-            listActiveShellIndex: () => Effect.die("snapshot"),
-            readShellSnapshot: () => Effect.die("snapshot"),
-            listActiveSubagentThreadIds: () => Effect.die("replay"),
-          } as unknown as ThreadManagement.ThreadManagementService["Service"]),
-          Effect.provideService(ProjectStore.ProjectStoreV2, {
-            listShells: () => Effect.succeed([]),
-          } as unknown as ProjectStore.ProjectStoreV2["Service"]),
-          Effect.provideService(
-            ProjectService.ProjectService,
-            {} as ProjectService.ProjectService["Service"],
-          ),
-          Effect.provideService(ProjectEnrichment.ProjectEnrichmentService, {
-            subscribeChanges: PubSub.subscribe(yield* PubSub.unbounded()),
-          } as ProjectEnrichment.ProjectEnrichmentService["Service"]),
-          Effect.exit,
-        );
-        assert.deepEqual(
-          Exit.isFailure(exit) ? Cause.squash(exit.cause) : Array.from(exit.value),
-          httpSnapshotFallback ? [{ kind: "snapshot-required" }] : "snapshot",
-        );
-      }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
-  ));
+      const subscription = Effect.gen(function* () {
+        const items: ReadonlyArray<unknown> =
+          scope === "thread"
+            ? yield* Stream.runCollect(
+                yield* subscribeOrchestrationV2Thread({
+                  threadId,
+                  afterSequence: first!.sequence,
+                }),
+              )
+            : yield* Stream.runCollect(
+                yield* subscribeOrchestrationV2Shell({
+                  afterSequence: first!.sequence,
+                  ...(httpSnapshotFallback ? { httpSnapshotFallback: true as const } : {}),
+                }),
+              );
+        return items;
+      });
+      const exit = yield* subscription.pipe(
+        Effect.provideService(ThreadManagement.ThreadManagementService, {
+          ensureLegacyTranscript: () => Effect.void,
+          getThreadSnapshot: () => Effect.die("snapshot"),
+          listActiveShellIndex: () => Effect.die("snapshot"),
+          readShellSnapshot: () => Effect.die("snapshot"),
+          listActiveSubagentThreadIds: () => Effect.die("replay"),
+        } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+        Effect.provideService(ProjectStore.ProjectStoreV2, {
+          listShells: () => Effect.succeed([]),
+        } as unknown as ProjectStore.ProjectStoreV2["Service"]),
+        Effect.provideService(
+          ProjectService.ProjectService,
+          {} as ProjectService.ProjectService["Service"],
+        ),
+        Effect.provideService(ProjectEnrichment.ProjectEnrichmentService, {
+          subscribeChanges: PubSub.subscribe(yield* PubSub.unbounded()),
+        } as ProjectEnrichment.ProjectEnrichmentService["Service"]),
+        Effect.exit,
+      );
+      assert.deepEqual(
+        Exit.isFailure(exit) ? Cause.squash(exit.cause) : Array.from(exit.value),
+        httpSnapshotFallback ? [{ kind: "snapshot-required" }] : "snapshot",
+      );
+    }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+);
 
 it.effect("thread resume replays a deleted thread's deletion and nothing recorded before it", () =>
   Effect.gen(function* () {

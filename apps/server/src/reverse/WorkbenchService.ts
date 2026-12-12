@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The workbench manages native host tools and local files.
 import * as NodeFSP from "node:fs/promises";
 import {
   type ReverseFirmwareArtifact,

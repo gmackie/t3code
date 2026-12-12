@@ -200,12 +200,15 @@ const make = Effect.gen(function* () {
   const signOut = Effect.gen(function* () {
     yield* FiberHandle.clear(poller);
     yield* settings.updateSettings({ sourceControlHosts: { [KIND]: { token: "" } } }).pipe(
-      Effect.mapError(
-        () =>
+      Effect.mapError((cause) =>
+        Object.defineProperty(
           new ForgeGraphSignInError({
             operation: "sign-out",
             detail: "The saved ForgeGraph token could not be removed.",
           }),
+          "cause",
+          { value: cause },
+        ),
       ),
     );
     const next: ForgeGraphSignInState = {

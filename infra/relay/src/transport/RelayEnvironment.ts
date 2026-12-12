@@ -1,10 +1,8 @@
-// @effect-diagnostics returnEffectInGen:off -- Alchemy Durable Objects use a documented two-phase nested Effect initializer.
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
@@ -374,13 +372,7 @@ export default class RelayEnvironment extends Cloudflare.DurableObject<RelayEnvi
             pendingHttp.set(streamId, pending);
             yield* requestConnector
               .send(requestStartFrame)
-              .pipe(
-                Effect.onExit((exit) =>
-                  Exit.isFailure(exit)
-                    ? Effect.sync(() => pendingHttp.delete(streamId))
-                    : Effect.void,
-                ),
-              );
+              .pipe(Effect.onError(() => Effect.sync(() => pendingHttp.delete(streamId))));
             let requestBodyBytes = 0;
             let oversized = false;
             if (request.method !== "GET" && request.method !== "HEAD") {
@@ -542,10 +534,8 @@ export default class RelayEnvironment extends Cloudflare.DurableObject<RelayEnvi
             yield* upgradeConnector
               .send(openFrame)
               .pipe(
-                Effect.onExit((exit) =>
-                  Exit.isFailure(exit)
-                    ? closeClient(streamId, 1013, "Environment connector is offline")
-                    : Effect.void,
+                Effect.onError(() =>
+                  closeClient(streamId, 1013, "Environment connector is offline"),
                 ),
               );
           }

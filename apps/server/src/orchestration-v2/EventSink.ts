@@ -390,6 +390,7 @@ const layerBase: Layer.Layer<
               "Orchestration event persistence is waiting for SQLite storage capacity. Free disk space to resume pending writes.",
             );
           }),
+          // oxlint-disable-next-line t3code/no-unbounded-retry -- Dropping a pending write would lose thread events. The wait is interruptible and holds no transaction.
           Effect.retry({ while: isSqliteFull, schedule: Schedule.spaced("1 second") }),
         );
       });

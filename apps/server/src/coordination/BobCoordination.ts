@@ -20,6 +20,12 @@ const decodeProblem = Schema.decodeUnknownEffect(
   Schema.Struct({ code: Schema.String, title: Schema.String }),
 );
 const isBobCoordinationError = Schema.is(BobCoordinationError);
+
+// Keep the underlying failure for server diagnostics without serializing request or config data.
+export const mapBobError =
+  (fields: Pick<BobCoordinationError, "code" | "status" | "message">) => (cause: unknown) =>
+    Object.defineProperty(new BobCoordinationError(fields), "cause", { value: cause });
+
 // Operation schemas come from the ForgeC document, so compile each codec once.
 const operationCodecs = new Map(
   Array.from(bobOperationSchemas, ([operation, spec]) => [
@@ -69,24 +75,22 @@ export const configurationLayer = Layer.effect(
       read: Effect.gen(function* () {
         const exists = yield* fs.exists(path).pipe(
           Effect.mapError(
-            () =>
-              new BobCoordinationError({
-                code: "ConfigurationUnavailable",
-                status: 503,
-                message: "Bob configuration could not be read.",
-              }),
+            mapBobError({
+              code: "ConfigurationUnavailable",
+              status: 503,
+              message: "Bob configuration could not be read.",
+            }),
           ),
         );
         if (!exists) return { projects: {}, executionProfiles: {} };
         return yield* fs.readFileString(path).pipe(
           Effect.flatMap(decodeLocalConfigurationJson),
           Effect.mapError(
-            () =>
-              new BobCoordinationError({
-                code: "InvalidConfiguration",
-                status: 503,
-                message: "Bob configuration is invalid.",
-              }),
+            mapBobError({
+              code: "InvalidConfiguration",
+              status: 503,
+              message: "Bob configuration is invalid.",
+            }),
           ),
         );
       }),
@@ -114,12 +118,11 @@ const make = Effect.gen(function* () {
       });
     const input = yield* spec.decodeInput(request.input).pipe(
       Effect.mapError(
-        () =>
-          new BobCoordinationError({
-            code: "InvalidRequest",
-            status: 400,
-            message: "Request does not match the ForgeC contract.",
-          }),
+        mapBobError({
+          code: "InvalidRequest",
+          status: 400,
+          message: "Request does not match the ForgeC contract.",
+        }),
       ),
     );
     const config = yield* configuration.read;

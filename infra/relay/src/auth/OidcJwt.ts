@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off extendsNativeError:off - Workers JWT checks stay a Promise so callers can pass keys without an Effect runtime. Expiry reads the caller clock, and a bad token throws its reason.
+// oxlint-disable effecttsgo/global-date, effecttsgo/extends-native-error -- Workers verify JWTs outside Effect and reject invalid tokens with a reason.
 export class OidcTokenRejected extends Error {
   readonly reason: string;
 

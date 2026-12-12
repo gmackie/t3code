@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - Tests exercise the real loopback listener without id.gmac.io.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Tests exercise the real loopback listener without id.gmac.io.
 import * as NodeHttp from "node:http";
 import { describe, expect, it } from "vite-plus/test";
 import { encodeOidcClientState } from "@t3tools/shared/oidcAuth";

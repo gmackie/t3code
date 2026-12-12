@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Router decision IDs use a synchronous SHA-256 digest.
 /**
  * Typed reads against a Pistache router's HTTP API: `/api/v1/metrics` for hourly rollups and
  * `/api/v1/snapshot` for live state, including every decision (the source of per-thread history).
@@ -152,6 +152,10 @@ function toRoutingDecision(
   };
 }
 
+// Router failures can carry HTTP headers or bodies. Keep the cause out of the wire error.
+const routingFailure = (detail: string) => (cause: unknown) =>
+  Object.defineProperty(new RoutingSourceError({ detail }), "cause", { value: cause });
+
 export const makePistacheApi = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
 
@@ -166,7 +170,7 @@ export const makePistacheApi = Effect.gen(function* () {
         for (const [key, value] of Object.entries(query)) target.searchParams.set(key, value);
         return target.toString();
       },
-      catch: () => new RoutingSourceError({ detail: "The router URL is not valid." }),
+      catch: routingFailure("The router URL is not valid."),
     });
     return yield* client
       .execute(
@@ -178,7 +182,7 @@ export const makePistacheApi = Effect.gen(function* () {
         Effect.flatMap(HttpClientResponse.filterStatusOk),
         Effect.flatMap((response) => response.json),
         Effect.timeout("15 seconds"),
-        Effect.mapError(() => new RoutingSourceError({ detail: "The router request failed." })),
+        Effect.mapError(routingFailure("The router request failed.")),
       );
   });
 
@@ -191,9 +195,7 @@ export const makePistacheApi = Effect.gen(function* () {
       since: String(Math.floor(sinceEpochSeconds)),
     });
     const response = yield* decodeMetrics(raw).pipe(
-      Effect.mapError(
-        () => new RoutingSourceError({ detail: "The router returned unreadable metrics." }),
-      ),
+      Effect.mapError(routingFailure("The router returned unreadable metrics.")),
     );
     return response.rows.filter((row) => ROUTING_METRIC_SERIES.has(row.series));
   });
@@ -203,9 +205,7 @@ export const makePistacheApi = Effect.gen(function* () {
   ): Effect.fn.Return<PistacheSnapshot, RoutingSourceError> {
     const raw = yield* get(config, "/api/v1/snapshot", { mode: "live" });
     const response = yield* decodeSnapshot(raw).pipe(
-      Effect.mapError(
-        () => new RoutingSourceError({ detail: "The router returned an unreadable snapshot." }),
-      ),
+      Effect.mapError(routingFailure("The router returned an unreadable snapshot.")),
     );
     return {
       decisions: (response.decisions ?? []).map(toRoutingDecision),

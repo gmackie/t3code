@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Runs the Windows icon script against an isolated package fixture.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the Windows icon script against an isolated package fixture.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

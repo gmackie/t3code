@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off cryptoRandomUUID:off globalDateInEffect:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/crypto-random-uuid, effecttsgo/global-date-in-effect -- The test uses real host files and native fixtures.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { discoverKiCadProject, resolveKiCadProjectFile } from "./KiCadProject.ts";

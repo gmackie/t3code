@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Secret names derive from a synchronous digest.
+// oxlint-disable effecttsgo/node-builtin-import -- Secret names derive from a synchronous digest.
 import * as NodeCrypto from "node:crypto";
 
 import {

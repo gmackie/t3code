@@ -7,11 +7,10 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
-// A failed step carries a fixed reason only. Git and forge output can contain
-// remote URLs with credentials, so it never reaches the receipt.
+// Only the fixed reason goes on the receipt. Git and forge failures can contain credentials.
 export class ExecutionPublishError extends Schema.TaggedError<ExecutionPublishError>()(
   "ExecutionPublishError",
-  { reason: Schema.String },
+  { reason: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
 ) {}
 
 export interface PublishedPullRequest {
@@ -186,9 +185,9 @@ const publishExecution = Effect.fn("ExecutionPublish.publish")(function* (input:
     );
 
   // Receipt consumers need a reviewable PR before trusting publishedHead.
-  const pullRequest = yield* Effect.gen(function* () {
-    const existing = yield* port.findOpenPullRequest({ cwd: input.cwd, branch: input.branch });
-    if (existing) return existing;
+  const source = { cwd: input.cwd, branch: input.branch };
+  let pullRequest = yield* port.findOpenPullRequest(source);
+  if (!pullRequest) {
     const baseBranch = yield* port.defaultBranch(input.cwd);
     if (!baseBranch) return yield* new ExecutionPublishError({ reason: "default branch unknown" });
     const body = [
@@ -207,10 +206,10 @@ const publishExecution = Effect.fn("ExecutionPublish.publish")(function* (input:
       title: input.title,
       body,
     });
-    const created = yield* port.findOpenPullRequest({ cwd: input.cwd, branch: input.branch });
-    if (!created) return yield* new ExecutionPublishError({ reason: "pull request lookup failed" });
-    return created;
-  });
+    pullRequest = yield* port.findOpenPullRequest(source);
+    if (!pullRequest)
+      return yield* new ExecutionPublishError({ reason: "pull request lookup failed" });
+  }
   return {
     publishedHead: {
       branch: input.branch,
@@ -261,7 +260,7 @@ export const runGit =
         },
       })
       .pipe(
-        Effect.mapError(() => new ExecutionPublishError({ reason })),
+        Effect.mapError((cause) => new ExecutionPublishError({ reason, cause })),
         Effect.flatMap((result) =>
           result.code === 0 && !result.stdoutTruncated
             ? Effect.succeed(result.stdout.trim())
@@ -286,7 +285,9 @@ const make = Effect.gen(function* () {
     const handle = yield* registry
       .resolveHandle({ cwd, context: { provider: info, remoteName: "origin", remoteUrl } })
       .pipe(
-        Effect.mapError(() => new ExecutionPublishError({ reason: "pull request host unknown" })),
+        Effect.mapError(
+          (cause) => new ExecutionPublishError({ reason: "pull request host unknown", cause }),
+        ),
       );
     return handle.provider;
   });
@@ -302,14 +303,18 @@ const make = Effect.gen(function* () {
       const match = requests.find((request) => request.headRefName === input.branch);
       return match ? { number: match.number, url: match.url } : null;
     },
-    Effect.mapError(() => new ExecutionPublishError({ reason: "pull request lookup failed" })),
+    Effect.mapError(
+      (cause) => new ExecutionPublishError({ reason: "pull request lookup failed", cause }),
+    ),
   );
   const defaultBranch = Effect.fn("ExecutionPublishPort.defaultBranch")(
     function* (cwd: string) {
       const forge = yield* provider(cwd);
       return yield* forge.getDefaultBranch({ cwd });
     },
-    Effect.mapError(() => new ExecutionPublishError({ reason: "default branch unknown" })),
+    Effect.mapError(
+      (cause) => new ExecutionPublishError({ reason: "default branch unknown", cause }),
+    ),
   );
   const createPullRequest = Effect.fn("ExecutionPublishPort.createPullRequest")(
     function* (input: {
@@ -332,7 +337,9 @@ const make = Effect.gen(function* () {
       });
     },
     Effect.scoped,
-    Effect.mapError(() => new ExecutionPublishError({ reason: "pull request creation failed" })),
+    Effect.mapError(
+      (cause) => new ExecutionPublishError({ reason: "pull request creation failed", cause }),
+    ),
   );
   return ExecutionPublishPort.of({ git, findOpenPullRequest, defaultBranch, createPullRequest });
 });

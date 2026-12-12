@@ -1,4 +1,4 @@
-// @effect-diagnostics globalRandom:off globalTimers:off -- WebSocket callbacks own reconnect scheduling at this imperative adapter boundary.
+// oxlint-disable effecttsgo/global-random, effecttsgo/global-timers -- WebSocket callbacks own reconnect scheduling at this imperative adapter boundary.
 import * as Result from "effect/Result";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";

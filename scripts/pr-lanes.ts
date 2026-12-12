@@ -7,7 +7,7 @@ export interface LaneCommand {
   readonly run: string;
   /** Relative to the repository root. Commands with the same cwd and text run once. */
   readonly cwd?: string;
-  /** Runs with nothing else beside it, for timing gates. */
+  /** Runs with nothing else beside it, for memory-intensive checks and timing gates. */
   readonly exclusive?: boolean;
 }
 
@@ -233,14 +233,15 @@ const typecheck = (cwd: string): LaneCommand => ({
 });
 
 export const lanes: ReadonlyArray<Lane> = [
-  // The nightly preflight runs `vp check` after merge, so a pull request that
+  // The nightly preflight runs `pnpm run check` after merge, so a pull request that
   // breaks lint or formatting stops every release until someone repairs the
   // lane. This runs the same check before merge, on every pull request.
   {
     id: "lane-check",
     commands: [
       { run: "node --test scripts/nightly-conflict-session.test.mjs" },
-      { run: "pnpm run check" },
+      // The type-aware workspace check needs the runner’s memory budget to itself.
+      { run: "pnpm run check", exclusive: true },
     ],
   },
   // The lane runner itself. Changing it runs every lane as well.
@@ -717,7 +718,7 @@ exit 1`,
         cwd: "packages/provider-opencode",
         run: "pnpm exec vp test run --config ../../vite.config.ts --dir . src/server/adapter.test.ts",
       },
-      { cwd: "packages/provider-opencode", run: "pnpm typecheck" },
+      typecheck("packages/provider-opencode"),
       { run: "pnpm exec effect-tsgo vp lint packages/provider-opencode/src/server" },
       { run: "pnpm exec vp fmt --check packages/provider-opencode/src/server" },
     ],

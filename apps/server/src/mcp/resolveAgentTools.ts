@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - The synchronous settings resolver uses Node's synchronous digest.
+// oxlint-disable effecttsgo/node-builtin-import -- The synchronous settings resolver uses Node's synchronous digest.
 import * as NodeCrypto from "node:crypto";
 import {
   type AgentToolsList,

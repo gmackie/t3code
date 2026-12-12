@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Release bootstrap verifies Expo's embedded public configuration before upload.
+// oxlint-disable effecttsgo/node-builtin-import -- Release bootstrap verifies Expo's embedded public configuration before upload.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

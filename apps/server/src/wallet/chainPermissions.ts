@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Trusted extension permission comparison and fingerprint.
+// oxlint-disable effecttsgo/node-builtin-import -- Trusted extension permission comparison and fingerprint.
 import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
 import * as Schema from "effect/Schema";

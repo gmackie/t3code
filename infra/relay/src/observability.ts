@@ -31,8 +31,12 @@ const relayRecentSpansQuery = (dataset: string) =>
 
 export const RelayObservability = Effect.gen(function* () {
   const { stage } = yield* Alchemy.Stack;
-  const axiomToken = yield* Config.option(Config.NonEmptyString("AXIOM_TOKEN"));
-  const axiomKey = yield* Config.option(Config.NonEmptyString("AXIOM_API_KEY"));
+  const axiomToken = yield* Config.option(
+    Config.schema(Schema.Redacted(Schema.NonEmptyString), "AXIOM_TOKEN"),
+  );
+  const axiomKey = yield* Config.option(
+    Config.schema(Schema.Redacted(Schema.NonEmptyString), "AXIOM_API_KEY"),
+  );
   if (Option.isNone(axiomToken) && Option.isNone(axiomKey)) {
     const mobileSourceMaps = yield* Cloudflare.R2.Bucket("MobileSourceMapsBucket", {
       name: mobileSourceMapsBucketName(stage),

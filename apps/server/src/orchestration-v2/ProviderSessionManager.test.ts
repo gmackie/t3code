@@ -738,15 +738,14 @@ function layerTest(input: {
   );
   const layerTestProjectService =
     input.projectServiceLayer ??
-    RuntimeLayer.layerProjectService
-      .pipe(
-        Layer.provide(layerProjectMetadata),
-        Layer.provide(layerRealGit),
-        Layer.provide(ServerSettings.layerTest()),
-        Layer.provideMerge(ProjectStore.layer),
-        Layer.provide(layerTestDatabase),
-      )
-      .pipe(Layer.merge(ProjectStore.layer.pipe(Layer.provide(layerTestDatabase))));
+    RuntimeLayer.layerProjectService.pipe(
+      Layer.provide(layerProjectMetadata),
+      Layer.provide(layerRealGit),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provideMerge(ProjectStore.layer),
+      Layer.provide(layerTestDatabase),
+      Layer.merge(ProjectStore.layer.pipe(Layer.provide(layerTestDatabase))),
+    );
 
   const layerProviderEventIngestorTest = ProviderEventIngestor.layer.pipe(
     Layer.provide(

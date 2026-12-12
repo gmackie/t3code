@@ -54,6 +54,7 @@ import type {
   ReverseWorkbenchRequest,
 } from "@t3tools/contracts/reverseWorkbench";
 import * as Config from "effect/Config";
+import * as Redacted from "effect/Redacted";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -213,11 +214,15 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const veritasUrl = yield* Config.String("VERITAS_URL").pipe(Config.withDefault(""));
-  const veritasToken = yield* Config.String("VERITAS_API_TOKEN").pipe(Config.withDefault(""));
+  const veritasToken = yield* Config.Redacted("VERITAS_API_TOKEN").pipe(
+    Config.withDefault(Redacted.make("")),
+  );
   const store = getReverseInvestigationStore(config.stateDir);
   const analysis = new ReverseAnalysisService(config.stateDir, store);
   const veritas = new VeritasEvidenceClient(
-    veritasUrl && veritasToken ? { url: veritasUrl, token: veritasToken } : null,
+    veritasUrl && Redacted.value(veritasToken)
+      ? { url: veritasUrl, token: Redacted.value(veritasToken) }
+      : null,
   );
   const workbench = new WorkbenchService(store, veritas);
   const serial = new SerialConsole(config.stateDir, yield* HostProcess.Platform);

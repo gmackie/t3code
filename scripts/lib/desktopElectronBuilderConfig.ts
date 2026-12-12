@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Build-time config runs under Node outside the Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Build-time config runs under Node outside the Effect runtime.
 import * as NodePath from "node:path";
 
 import gnomeCaptureBundle from "../../apps/desktop/gnome-extension/bundle.json" with { type: "json" };

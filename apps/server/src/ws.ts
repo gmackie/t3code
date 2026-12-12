@@ -38,7 +38,6 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
-// @effect-diagnostics nodeBuiltinImport:off - plugin state paths are resolved at the server boundary.
 import * as ReverseWorkbench from "./reverse/ReverseWorkbench.ts";
 import * as SystemsService from "./systems/SystemsService.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";

@@ -123,6 +123,9 @@ const handlers = {
       }
       return yield* coordinator.call(request);
     }).pipe(
+      Effect.tapError((error) =>
+        Effect.logDebug("Bob coordination tool failed.", { cause: error._tag }),
+      ),
       Effect.mapError(
         () =>
           new OrchestratorMcpFailure({

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Exercises the release checker against emitted assets.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercises the release checker against emitted assets.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

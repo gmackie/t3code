@@ -29,14 +29,14 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.14.0
+          node-version-file: package.json
       - name: Prepare the release package manager
         run: |
-          corepack enable
-          corepack prepare pnpm@12.14.0 --activate
+          npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
       - name: Verify storage rejection and preservation
         env:
           PYTHONDONTWRITEBYTECODE: "1"
+          COREPACK_ENABLE_NETWORK: "0"
         run: python3 scripts/mini-ci-storage.test.py
 
   deadline:
@@ -46,12 +46,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.14.0
+          node-version-file: package.json
       - name: Install pinned dependencies
         run: |
-          corepack enable
-          corepack prepare pnpm@12.14.0 --activate
-          pnpm install --frozen-lockfile
+          npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile --filter=@t3tools/monorepo --filter=@t3tools/scripts...
       - name: Verify ci-deadline stops whole process groups
         run: pnpm exec vp test run scripts/ci-deadline.test.ts
 

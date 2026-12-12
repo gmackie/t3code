@@ -77,7 +77,7 @@ const writeOutput = Effect.fn("writeOutput")(function* (
     yield* fs.writeFileString(githubOutputPath, serialized, { flag: "a" });
   } else {
     for (const [key, value] of entries) {
-      // @effect-diagnostics-next-line globalConsoleInEffect:off
+      // oxlint-disable-next-line effecttsgo/global-console-in-effect -- The release CLI prints key-value pairs to standard output.
       console.log(`${key}=${value}`);
     }
   }

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Operator-installed, integrity-pinned wallet adapter.
+// oxlint-disable effecttsgo/node-builtin-import -- Operator-installed, integrity-pinned wallet adapter.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
