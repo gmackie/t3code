@@ -63,20 +63,27 @@ const event = (type: string, data: Record<string, unknown>): ProviderReplayEntry
 });
 const labelled = (entry: ProviderReplayEntry, label: string): ProviderReplayEntry =>
   entry.type === "runtime_exit" ? entry : { ...entry, label };
-/**
- * MCP rules are last-match-wins; allow this thread after denying all T3 servers.
- * No thread's own MCP servers are allowed, since these threads have none.
- */
-const mcpRules = (name: string) => [
+const portalName = (name: string) =>
+  `t3code-gmacko-${NodeCrypto.createHash("sha256").update(`thread:${name}`).digest("hex").slice(0, 16)}`;
+// MCP rules are last-match-wins. Only this thread may use its portal.
+const mcpRules = (name: string, supervised = false) => [
   { action: "t3-code-*", resource: "*", effect: "deny" },
+  { action: "t3code-gmacko-*", resource: "*", effect: "deny" },
   {
-    action: `t3-code-${NodeCrypto.createHash("sha256").update(`thread:${name}`).digest("hex").slice(0, 16)}_*`,
+    action: `${portalName(name)}_*`,
     resource: "*",
     effect: "allow",
   },
   { action: "cua-driver-*", resource: "*", effect: "deny" },
   { action: "chrome-devtools-*", resource: "*", effect: "deny" },
   { action: "t3u-*", resource: "*", effect: "deny" },
+  ...(supervised
+    ? ["tool_search", "tool_call", "code_mode"].map((tool) => ({
+        action: `${portalName(name)}_${tool}`,
+        resource: "*",
+        effect: "ask",
+      }))
+    : []),
 ];
 const FULL_ACCESS = [{ action: "*", resource: "*", effect: "allow" }];
 
@@ -127,14 +134,14 @@ const autoEditRules = (name: string) => [
   { action: "edit", resource: "*", effect: "allow" },
   { action: "external_directory", resource: "*", effect: "ask" },
   ...BUILD_PATHS,
-  ...mcpRules(name),
+  ...mcpRules(name, true),
 ];
 
 const planRules = (name: string) => [
   { action: "*", resource: "*", effect: "allow" },
   { action: "edit", resource: "*", effect: "deny" },
   ...PLAN_PATHS,
-  ...mcpRules(name),
+  ...mcpRules(name, true),
 ];
 
 const sessionInfo = (directory: string, permissions: ReadonlyArray<unknown>, title: string) => ({

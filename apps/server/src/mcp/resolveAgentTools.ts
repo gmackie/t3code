@@ -19,7 +19,10 @@ import {
 } from "@t3tools/shared/agentTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
-import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
+import {
+  T3_MCP_PORTAL_NAME,
+  type McpProviderSessionTools,
+} from "@t3tools/provider-core/server/mcpSession";
 
 /**
  * A thread's tools from secret-materialized settings: project overrides, then
@@ -37,12 +40,12 @@ export function resolveAgentTools(
     threadOverrides,
   );
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
-    .filter(([, server]) => server.enabled)
+    .filter(([name, server]) => server.enabled && name !== T3_MCP_PORTAL_NAME)
     .map(([name, server]) => ({ name, transport: server.transport }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
   // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
   const agentServersOff = settings.disabledAgentMcpServers.filter(
-    (name) => !isT3McpServer(settings, name),
+    (name) => name !== T3_MCP_PORTAL_NAME && !isT3McpServer(settings, name),
   );
   return agentTools(servers, effective.disabledSkills, agentServersOff);
 }
@@ -65,38 +68,6 @@ export function agentTools(
     disabledSkills,
     ...(disabledAgentMcpServers.length === 0 ? {} : { disabledAgentMcpServers }),
     fingerprint,
-  };
-}
-
-/**
- * Points OAuth servers at T3's proxy (`/mcp/servers/<name>`) under the
- * session's own `/mcp` credential, so a provider never holds an upstream
- * token and refresh happens in one place. The fingerprint stays the
- * settings one: a reissued session token is not a tools change.
- */
-export function proxyOAuthServers(
-  tools: McpProviderSessionTools,
-  session: { readonly endpoint: string; readonly authorizationHeader: string },
-): McpProviderSessionTools {
-  if (!tools.servers.some((server) => server.transport.type === "http" && server.transport.auth))
-    return tools;
-  return {
-    ...tools,
-    servers: tools.servers.map((server) =>
-      server.transport.type === "http" && server.transport.auth !== undefined
-        ? {
-            name: server.name,
-            transport: {
-              type: "http",
-              url: new URL(`/mcp/servers/${encodeURIComponent(server.name)}`, session.endpoint)
-                .href,
-              headers: [
-                { name: "Authorization", value: session.authorizationHeader, sensitive: true },
-              ],
-            },
-          }
-        : server,
-    ),
   };
 }
 

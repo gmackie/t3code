@@ -39,6 +39,7 @@ import {
 } from "./claudePreparedCompaction.ts";
 
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
+import { t3McpPortalTarget } from "@t3tools/shared/t3McpToolPresentation";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { pastedUrl } from "@t3tools/shared/oauthCallback";
 import {
@@ -118,7 +119,6 @@ import {
   TrimmedNonEmptyString,
   defaultInstanceIdForDriver,
   isCompactionCommandMessage,
-  mcpServerVariableRecord,
   parseGoalCommand,
   type MessageId,
   type ModelSelection,
@@ -153,7 +153,6 @@ import {
   type ProviderRequestKind,
   type ProviderUserInputAnswers,
   type ProviderThreadId,
-  type ResolvedMcpServer,
   type RunId,
   type ThreadId,
   resolveIdleCompaction,
@@ -250,6 +249,7 @@ import {
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
+  T3_CODE_CLAUDE_PORTAL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -3065,6 +3065,7 @@ export function makeClaudeQueryOptions(input: {
                         subagentInstructions(
                           [
                             ...(browserInstructions ? [CLAUDE_BROWSER_INSTRUCTIONS] : []),
+                            ...(!deviceInstructions ? [T3_CODE_CLAUDE_PORTAL_INSTRUCTIONS] : []),
                             ...(deviceInstructions
                               ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH]
                               : []),
@@ -3181,34 +3182,23 @@ export const readClaudeLaunchArgSettings = Effect.fn("ClaudeAdapterV2.readLaunch
   },
 );
 
-export const CLAUDE_T3_MCP_TOOL_WILDCARD = "mcp__t3-code__*";
+const CLAUDE_T3_MCP_SERVER = McpProviderSession.T3_MCP_PORTAL_NAME;
+const CLAUDE_T3_TOOL_PREFIX = `mcp__${CLAUDE_T3_MCP_SERVER}__`;
 
-// Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
-export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
-  "mcp__t3-code__orchestrator_capabilities",
-  "mcp__t3-code__list_scheduled_tasks",
-  "mcp__t3-code__t3_background_wait",
-  "mcp__t3-code__t3_thread_list",
-  "mcp__t3-code__t3_thread_wait",
-  "mcp__t3-code__t3_worktree_status",
-  "mcp__t3-code__t3_worktree_list",
-  "mcp__t3-code__t3_project_list",
-  "mcp__t3-code__t3_project_read",
-  "mcp__t3-code__t3_project_knowledge",
-  "mcp__t3-code__t3_thread_search",
-  "mcp__t3-code__t3_preview_list",
-  "mcp__t3-code__t3_environment_read",
-  "mcp__t3-code__t3_environment_links",
-  "mcp__t3-code__t3_mcp_servers_read",
-  "mcp__t3-code__t3_theme_read",
-  "mcp__t3-code__html_preview",
-  "mcp__t3-code__html_render",
-  "mcp__t3-code__send_to_user",
-  "mcp__t3-code__t3_submit_output",
-];
+// Generic portal calls can reach user servers. Only pre-approve known built-in operations.
+const readOnlyPortalTools = new Set([
+  "orchestrator_capabilities",
+  "t3_background_wait",
+  "t3_thread_wait",
+]);
+const claudeToolName = (name: string) => `${CLAUDE_T3_TOOL_PREFIX}${name}`;
 
-// The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
-const CLAUDE_T3_MCP_SERVER = "t3-code";
+export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS =
+  McpProviderSession.T3_MCP_PORTAL_BUILTINS.filter((name) => readOnlyPortalTools.has(name)).map(
+    claudeToolName,
+  );
+export const CLAUDE_T3_MCP_ALLOWED_TOOLS =
+  McpProviderSession.T3_MCP_PORTAL_BUILTINS.map(claudeToolName);
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
@@ -3233,13 +3223,12 @@ export function claudeMcpQueryOverrides(input: {
   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
-    : [CLAUDE_T3_MCP_TOOL_WILDCARD];
+    : CLAUDE_T3_MCP_ALLOWED_TOOLS;
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
-      ...claudeUserMcpServers(tools.servers),
       [CLAUDE_T3_MCP_SERVER]: {
         type: "http",
         url: session.endpoint,
@@ -3279,50 +3268,6 @@ function claudeToolSwitchSettings(tools: McpProviderSession.McpProviderSessionTo
           }),
     } satisfies ClaudeSdkSettings,
   };
-}
-
-function claudeUserMcpServers(
-  servers: ReadonlyArray<ResolvedMcpServer>,
-): NonNullable<ClaudeQueryOptions["mcpServers"]> {
-  return Object.fromEntries(
-    servers.map((server) => [
-      server.name,
-      server.transport.type === "stdio"
-        ? {
-            type: "stdio" as const,
-            command: server.transport.command,
-            args: [...server.transport.args],
-            env: mcpServerVariableRecord(server.transport.env),
-          }
-        : claudeHttpMcpServer(server.transport),
-    ]),
-  );
-}
-
-type ClaudeHttpMcpServer = Extract<
-  NonNullable<ClaudeQueryOptions["mcpServers"]>[string],
-  { type: "http" }
->;
-
-/**
- * The CLI reads a pre-registered OAuth client from `oauth` (`claude mcp add --client-id` writes
- * the same shape), though the SDK's config type does not list it yet.
- */
-function claudeHttpMcpServer(transport: Extract<ResolvedMcpServer["transport"], { type: "http" }>) {
-  const { oauth } = transport;
-  return {
-    type: "http" as const,
-    url: transport.url,
-    headers: mcpServerVariableRecord(transport.headers),
-    ...(oauth === undefined
-      ? {}
-      : {
-          oauth: {
-            clientId: oauth.clientId,
-            ...(oauth.clientSecret?.value ? { clientSecret: oauth.clientSecret.value } : {}),
-          },
-        }),
-  } as ClaudeHttpMcpServer;
 }
 
 function providerSession(input: {
@@ -8844,6 +8789,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ? firstStringInputField(input.toolInput, ["file_path", "path"])?.trim()
             : undefined;
           const nativeToolInput = claudeNativeToolInputValue(input.toolInput);
+          const nested = t3McpPortalTarget(input.toolName, nativeToolInput);
           const searchTitle = ["grep", "glob", "ls"].includes(input.classification.normalizedName)
             ? formatSearchToolLabel({
                 input:
@@ -8962,9 +8908,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       ...(presentation?.toolSource === undefined
                         ? {}
                         : { toolSource: presentation.toolSource }),
-                      toolName: input.toolName,
+                      toolName: nested?.toolName ?? input.toolName,
                       ...(viewedImagePath === undefined ? {} : { viewedImagePath }),
-                      input: claudeNativeToolInputValue(input.toolInput),
+                      input: nested?.input ?? nativeToolInput,
                       ...(outputValue === undefined ? {} : { output: outputValue }),
                     };
           return { node, turnItem };
@@ -10609,6 +10555,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const { liveQuery, toolCall } = input;
             if (
               !toolCall.toolName.startsWith("mcp__") ||
+              toolCall.toolName.startsWith(CLAUDE_T3_TOOL_PREFIX) ||
               toolCall.toolName.startsWith("mcp__t3-code__") ||
               !claudeSupportsMcpApps(liveQuery.capabilities)
             ) {

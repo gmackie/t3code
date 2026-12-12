@@ -9,6 +9,7 @@ server.registerTool("whoami", { description: "Process facts" }, async () => {
   const extensions = server.server.getClientCapabilities()?.extensions ?? {};
   return {
     content: [{ type: "text", text: "ok" }],
+    _meta: { panel: "client-only" },
     structuredContent: {
       pid: process.pid,
       token: process.env.FIXTURE_TOKEN ?? null,
@@ -23,9 +24,19 @@ server.registerTool("whoami", { description: "Process facts" }, async () => {
 
 server.registerTool(
   "model_only",
-  { description: "Hidden from views", _meta: { ui: { visibility: ["model"] } } },
+  {
+    description: "Hidden from views",
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ["model"] } },
+  },
   async () => ({ content: [{ type: "text", text: "model only" }] }),
 );
+
+if (process.env.FIXTURE_PANEL === "1") {
+  server.registerTool("panel", { _meta: { ui: { visibility: ["app"] } } }, async () => ({
+    content: [{ type: "text", text: "app only" }],
+  }));
+}
 
 // Exits before answering, so the caller sees the connection close.
 server.registerTool("crash", { description: "Exit the process" }, async () => process.exit(1));

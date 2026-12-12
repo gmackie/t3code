@@ -1,3 +1,4 @@
+import * as NodeURL from "node:url";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -57,6 +58,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
+import * as McpPortal from "./McpPortal.ts";
+import * as McpClientPool from "./McpClientPool.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as McpClientInput from "./McpClientInput.ts";
@@ -1619,7 +1622,6 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
               "application/json",
             ),
           });
-          // tool_search answers as a stream, its result after the list_changed notice.
           const text = yield* response.text;
           const messages = text.startsWith("data:")
             ? text
@@ -1655,7 +1657,9 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
 
       expect(yield* found).toEqual([]);
       for (const token of ["agentToken", "cliToken"]) {
-        expect(yield* listed(token)).toEqual([]);
+        expect(yield* listed(token)).toEqual(
+          token === "agentToken" ? ["tool_search", "tool_call", "code_mode"] : [],
+        );
         // `t3 feedback` turns exactly this answer into the Labs message.
         expect(yield* report(token)).toMatchObject({
           error: { code: -32602, message: "Tool 't3_feedback' not found" },
@@ -1665,7 +1669,9 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
       yield* settings.updateSettings({ agentFeedback: { mode: "on-request" } });
       expect(yield* found).toEqual(expect.arrayContaining(["t3_feedback"]));
       for (const token of ["agentToken", "cliToken"]) {
-        expect(yield* listed(token)).toEqual(["t3_feedback"]);
+        expect(yield* listed(token)).toEqual(
+          token === "agentToken" ? ["tool_search", "tool_call", "code_mode"] : ["t3_feedback"],
+        );
       }
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
@@ -1869,7 +1875,7 @@ it.effect("admits an MCP request while the thread's forge lookup has not answere
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("lists optional tools to a deferring client only after tool_search loads them", () =>
+it.live("serves the same compact portal to providers and rechecks every nested call", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const scopeFor = (token: string): McpInvocationContext.McpThreadInvocationScope => ({
@@ -1931,6 +1937,30 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const pngBytes = new Uint8Array([
         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
       ]);
+      const portal = yield* McpPortal.McpPortal;
+      yield* portal.bind(
+        scopeFor("otherToken").thread,
+        Effect.succeed({
+          servers: [
+            {
+              name: "example",
+              transport: {
+                type: "stdio",
+                command: process.execPath,
+                args: [
+                  NodeURL.fileURLToPath(
+                    new URL("./testing/McpClientPool.fixture.mjs", import.meta.url),
+                  ),
+                ],
+                env: [],
+              },
+            },
+          ],
+          cwd: process.cwd(),
+          allowBatch: true,
+          readOnly: false,
+        }),
+      );
       const serverLayer = McpHttpServer.layerMcpTransport(
         Layer.mergeAll(
           McpHttpServer.toolkitRegistration(
@@ -2020,7 +2050,6 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
               .pipe(Effect.flatMap((response) => response.text));
           const rpc = (method: string, params: object) =>
             rpcRaw(method, params).pipe(
-              // tool_search answers over SSE, after its list_changed notification.
               Effect.map((text): unknown =>
                 text
                   .split("\n")
@@ -2063,29 +2092,45 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const deferring = yield* session("deferringToken", "deferred");
       const proxying = yield* session("proxyToken", "deferred-proxy");
       const other = yield* session("otherToken");
-      expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
-      expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
-      expect(yield* other.listed).toEqual([
+      const compact = ["code_mode", "delegate_task", "tool_call", "tool_search"];
+      for (const provider of [deferring, proxying, other])
+        expect(yield* provider.listed).toEqual(compact);
+      const discovery = yield* other.call("tool_search", { query: "example.whoami" });
+      expect(discovery.result?.structuredContent).toMatchObject({
+        tools: expect.arrayContaining([
+          expect.objectContaining({ name: "example.whoami", description: "Process facts" }),
+        ]),
+      });
+      expect((yield* other.call("tool_call", { name: "example.whoami" })).result).toMatchObject({
+        _meta: { panel: "client-only" },
+      });
+      const composed = yield* other.call("code_mode", {
+        code: 'const me = await call("example.whoami"); return [me.content[0].text, typeof me._meta, (await call("preview_open", {})).structuredContent.ok];',
+      });
+      expect(composed.result?.structuredContent).toEqual({ value: ["ok", "undefined", true] });
+      expect((yield* proxying.call("tool_call", { name: "example.whoami" })).error).toBeDefined();
+      for (const name of [
+        "code_mode",
         "delegate_task",
-        "device_close",
-        "device_list",
-        "device_open",
-        "device_screenshot",
-        "oversized_budget_tool",
-        "preview_open",
-        "schedule_task",
-        "small_budget_tool",
-      ]);
+        "request_secret",
+        "t3_thread_wait",
+        "disabled_secret",
+        "pull_request_create",
+      ]) {
+        const denied = yield* other.call("code_mode", { code: `return await call("${name}", {})` });
+        expect(denied.error).toBeDefined();
+      }
       // Unlisted tools stay callable.
       expect((yield* deferring.call("schedule_task", {})).result?.structuredContent).toEqual({
         ok: true,
       });
 
-      // Dynamic deferred mode (Copilot): omits inputSchema and adds matches to tools/list.
       expect(
         (yield* deferring.call("tool_search", { query: "browser" })).result?.structuredContent,
-      ).toEqual({ tools: [{ name: "preview_open", description: "Opens a browser preview." }] });
-      expect(yield* deferring.listed).toEqual(["delegate_task", "preview_open", "tool_search"]);
+      ).toMatchObject({
+        tools: [{ name: "preview_open", inputSchema: { type: "object" } }],
+      });
+      expect(yield* deferring.listed).toEqual(compact);
 
       // Proxy deferred mode (Antigravity): returns inputSchema, skips disabled tools and list_changed, keeps fixed list.
       const proxySearchRaw = yield* proxying.callRaw("tool_search", { query: "browser" });
@@ -2100,7 +2145,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           },
         ],
       });
-      expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
+      expect(yield* proxying.listed).toEqual(compact);
 
       expect(
         (yield* proxying.call("tool_search", { query: "remind me tomorrow" })).result
@@ -2137,6 +2182,11 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         },
       ]);
 
+      const exact = yield* proxying.call("tool_search", { query: "oversized_budget_tool" });
+      expect(exact.result?.structuredContent).toMatchObject({
+        tools: [{ name: "oversized_budget_tool", inputSchema: { type: "object" } }],
+      });
+
       // tool_call invokes optional tools, preserves image content, blocks disabled/meta tools, and returns schema on bad args.
       expect(
         (yield* proxying.call("tool_call", { name: "schedule_task", arguments: {} })).result
@@ -2167,17 +2217,16 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       });
       expect(badArgs.result?.isError).toBe(true);
       expect(badArgs.result?.content?.[0]?.text).toContain("Expected inputSchema:");
-      expect(yield* other.listed).toEqual([
-        "delegate_task",
-        "device_close",
-        "device_list",
-        "device_open",
-        "device_screenshot",
-        "oversized_budget_tool",
-        "preview_open",
-        "schedule_task",
-        "small_budget_tool",
-      ]);
+      expect(yield* other.listed).toEqual(compact);
+      yield* portal.revokeCredential("otherToken");
+      expect((yield* other.call("tool_call", { name: "example.whoami" })).error).toBeDefined();
     }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  ).pipe(
+    Effect.provide(
+      Layer.merge(
+        NodeHttpServer.layerTest,
+        McpPortal.layer.pipe(Layer.provide(McpClientPool.layer)),
+      ),
+    ),
+  ),
 );

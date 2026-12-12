@@ -136,7 +136,7 @@ const resumedMcpQueryInput = {
     tools: [],
     permissionMode: "default",
     mcpServers: {
-      "t3-code": {
+      "t3code-gmacko": {
         type: "http",
         url: "http://localhost:3773/mcp",
         headers: { Authorization: "Bearer test-mcp-credential" },
@@ -187,7 +187,7 @@ it.effect("reopens a stalled MCP registration before delivering the resumed prom
       return new Promise<ClaudeSdk.McpSetServersResult>(() => {});
     });
     const secondRegistration = vi.fn(async () => ({
-      added: ["t3-code"],
+      added: ["t3code-gmacko"],
       removed: [],
       errors: {},
     }));
@@ -285,7 +285,7 @@ it.effect.each([["times out a CLI that never boots", "5 minutes", false]] as con
           setMcpServers: async () => {
             waiting.resolve();
             await booted.promise;
-            return { added: ["t3-code"], removed: [], errors: {} };
+            return { added: ["t3code-gmacko"], removed: [], errors: {} };
           },
           close: vi.fn(),
           [Symbol.asyncDispose]: async () => {},

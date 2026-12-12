@@ -55,6 +55,7 @@ function activatesOnRegistration(tool: RegisteredTool) {
 export async function loadMcpBridge(
   options: {
     readonly modern?: boolean;
+    readonly includeProxyTools?: boolean;
     readonly browserToolsAvailable?: boolean;
     readonly result?: unknown;
     readonly toolSearchAvailable?: boolean;
@@ -90,6 +91,12 @@ export async function loadMcpBridge(
       annotations: { readOnlyHint: false },
     },
     { name: "preview_snapshot", description: "Inspect the collaborative browser." },
+    ...(options.includeProxyTools
+      ? [
+          { name: "tool_call", description: "Invoke a tool." },
+          { name: "code_mode", description: "Run a script." },
+        ]
+      : []),
   ].map((tool) => ({
     ...tool,
     inputSchema: options.inputSchema ?? { type: "object", properties: {} },

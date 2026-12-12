@@ -365,6 +365,24 @@ const setup = Effect.gen(function* () {
   return { upstream, services, gateway, route, logs, servers };
 });
 
+it.live("leaves Settings OAuth to the portal pool even if the gateway holds a grant", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { route, logs, servers, gateway } = yield* setup;
+      if (logs.transport.type !== "http") return assert.fail("Expected an HTTP fixture");
+      const server = {
+        ...logs,
+        transport: { ...logs.transport, auth: { type: "oauth" as const, scopes: [] } },
+      };
+      servers.splice(0, servers.length, server);
+      const tools = yield* route();
+      assert.equal(tools.servers[0]?.transport.type, "http");
+      assert.isFalse(yield* gateway.routes(threadA, logs.name));
+      assert.isUndefined(yield* gateway.signInTarget(threadA, claude, logs.name));
+    }),
+  ),
+);
+
 const call = (
   handler: (request: Request) => Promise<Response>,
   path: string,

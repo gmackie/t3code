@@ -86,17 +86,10 @@ import * as ServerConfig from "../../config.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
+  T3_CODE_CLAUDE_PORTAL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
-import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
-import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
-import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
-import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
-import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
-import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
-import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
 import { ClaudeExecutableFileCheck } from "../../provider/Drivers/ClaudeExecutable.ts";
 import {
@@ -482,7 +475,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
 
 describe("ClaudeAdapterV2 MCP query overrides", () => {
   const T3_MCP_SERVERS = {
-    "t3-code": {
+    "t3code-gmacko": {
       type: "http",
       url: "http://127.0.0.1:43123/mcp",
       headers: {
@@ -505,7 +498,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     browserToolsAvailable: true,
   });
 
-  it("attaches the managed Cua Driver as a stdio server beside t3-code", () => {
+  it("attaches the managed Cua Driver as a stdio server beside t3code-gmacko", () => {
     const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
       mcpSession: {
         ...mcpSessionFor(ThreadId.make("thread-claude-mcp-cua")),
@@ -521,7 +514,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     });
   });
 
-  it("pre-approves only read-only t3-code tools in a read-only sandbox", () => {
+  it("pre-approves only read-only t3code-gmacko tools in a read-only sandbox", () => {
     const threadId = ThreadId.make("thread-claude-mcp-read-only");
     const mcpSession = mcpSessionFor(threadId);
     const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
@@ -537,10 +530,11 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       ],
       mcpServers: T3_MCP_SERVERS,
     });
-    assert.isFalse(overrides.allowedTools?.includes(ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD));
+    assert.notInclude(overrides.allowedTools ?? [], "mcp__t3code-gmacko__*");
+    assert.notInclude(overrides.allowedTools ?? [], "mcp__t3code-gmacko__delegate_task");
   });
 
-  it("invalidates live-query reuse when MCP credentials rotate or tracked folders change", () => {
+  it("reopens for portal credential and workspace changes while leaving upstream rotation to T3", () => {
     const threadId = ThreadId.make("thread-claude-mcp-credential-rotation");
     const mcpSession = mcpSessionFor(threadId);
     const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
@@ -595,13 +589,13 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         }),
       );
     const userKey = keyFor(tools("stdio-token", "http-token", "https://example.com/mcp"));
-    assert.notEqual(userKey, initialKey);
+    assert.equal(userKey, initialKey);
     for (const changed of [
       tools("rotated-stdio", "http-token", "https://example.com/mcp"),
       tools("stdio-token", "rotated-http", "https://example.com/mcp"),
       tools("stdio-token", "http-token", "https://example.com/other"),
     ]) {
-      assert.notEqual(keyFor(changed), userKey);
+      assert.equal(keyFor(changed), userKey);
     }
     // A query fixes its directories at start, so a changed folder list needs a new one too.
     const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
@@ -624,7 +618,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     assert.equal(keyForWorkspace("/repos/api"), keyForWorkspace("/repos/api"));
   });
 
-  it("adds the user's servers and skill switches next to t3-code, and reopens when they change", () => {
+  it("keeps Settings servers behind the portal and reopens for skill and harness switches", () => {
     const threadId = ThreadId.make("thread-claude-user-tools");
     const mcpSession: McpProviderSession.McpProviderSessionConfig = {
       ...mcpSessionFor(threadId),
@@ -668,27 +662,13 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       mcpSession,
       readOnlySandbox: false,
     });
-    // A client the user registered with Google, which offers no self-registration. The SDK's
-    // config type has no `oauth` yet, so the expected server is not checked against it.
-    const gmail = {
-      type: "http" as const,
-      url: "https://gmailmcp.googleapis.com/mcp/v1",
-      headers: {},
-      oauth: { clientId: "client-id", clientSecret: "client-secret" },
-    };
-    assert.deepEqual(overrides, {
-      // Its tools go through the session's approval like any other tool.
-      allowedTools: [ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD],
-      mcpServers: {
-        supabase: {
-          type: "stdio",
-          command: "npx",
-          args: ["-y", "@supabase/mcp-server-supabase"],
-          env: { SUPABASE_ACCESS_TOKEN: "token" },
-        },
-        gmail,
-        ...T3_MCP_SERVERS,
-      },
+    const { allowedTools, ...config } = overrides;
+    assert.include(allowedTools ?? [], "mcp__t3code-gmacko__delegate_task");
+    for (const tool of ["*", "tool_search", "tool_call", "code_mode", "pull_request_create"]) {
+      assert.notInclude(allowedTools ?? [], `mcp__t3code-gmacko__${tool}`);
+    }
+    assert.deepEqual(config, {
+      mcpServers: T3_MCP_SERVERS,
       sdkSettings: {
         skillOverrides: { "grill-me": "off" },
         // The agent's own server stays out whichever file names it.
@@ -708,23 +688,15 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
   });
 
   it("matches the read-only allowlist to the orchestrator toolkit annotations", () => {
-    const readOnlyToolNames = [
-      ...Object.values(OrchestratorToolkit.tools),
-      ...Object.values(ThreadToolkit.tools),
-      ...Object.values(WorktreeToolkit.tools),
-      ...Object.values(ProjectToolkit.tools),
-      ...Object.values(EnvironmentToolkit.tools),
-      ...Object.values(ThemeToolkit.tools),
-      ...Object.values(PreviewControlsToolkit.tools),
-      ...Object.values(HtmlToolkit.tools),
-      ...Object.values(MessageToolkit.tools),
-    ]
-      .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
-      .map((tool) => `mcp__t3-code__${tool.name}`)
+    const direct: ReadonlySet<string> = new Set(McpProviderSession.T3_MCP_PORTAL_DIRECT_TOOLS);
+    const readOnlyToolNames = Object.values(OrchestratorToolkit.tools)
+      .filter((tool) => direct.has(tool.name) && Context.get(tool.annotations, Tool.Readonly))
+      .map((tool) => `mcp__t3code-gmacko__${tool.name}`)
       .sort();
 
     // regression: #32022 Claude Plan mode asks before every non-read-only MCP call
-    assert.include(readOnlyToolNames, "mcp__t3-code__t3_background_wait");
+    assert.include(readOnlyToolNames, "mcp__t3code-gmacko__t3_background_wait");
+    assert.include(readOnlyToolNames, "mcp__t3code-gmacko__t3_thread_wait");
     assert.deepEqual(
       [...ClaudeAdapterV2.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS].sort(),
       readOnlyToolNames,
@@ -751,9 +723,9 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
       allowedTools: ["Read"],
     });
     assert.deepEqual(overrides, {
-      allowedTools: ["Read", "mcp__t3-code__*"],
+      allowedTools: ["Read", ...ClaudeAdapterV2.CLAUDE_T3_MCP_ALLOWED_TOOLS],
       mcpServers: {
-        "t3-code": {
+        "t3code-gmacko": {
           type: "http",
           url: "http://127.0.0.1:43123/mcp",
           headers: {
@@ -824,7 +796,9 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
       resume: false,
       cwd: "/workspace",
       ...(input.mcp
-        ? { mcpServers: { "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" } } }
+        ? {
+            mcpServers: { "t3code-gmacko": { type: "http" as const, url: "http://127.0.0.1/mcp" } },
+          }
         : {}),
       deviceToolsAvailable: input.deviceToolsAvailable,
       browserToolsAvailable: input.browserToolsAvailable ?? false,
@@ -898,6 +872,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
             hookEventName: "SubagentStart",
             additionalContext: [
               `${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()} ${NOT_INSTALLED_BROWSER_RULE}`,
+              ...(!deviceToolsAvailable ? [T3_CODE_CLAUDE_PORTAL_INSTRUCTIONS] : []),
               ...(deviceToolsAvailable ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH] : []),
             ].join("\n\n"),
           },
@@ -1493,7 +1468,7 @@ describe("ClaudeAdapterV2 provider installation gate", () => {
 });
 
 describe("ClaudeAdapterV2 user tools", () => {
-  it.effect("opens the turn's query with the user's servers and skill switches", () =>
+  it.effect("opens the turn's query with the portal and skill switches", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -1586,9 +1561,7 @@ describe("ClaudeAdapterV2 user tools", () => {
           }),
         );
 
-        assert.deepInclude(openedOptions?.mcpServers ?? {}, {
-          docs: { type: "stdio", command: "npx", args: ["docs-mcp"], env: {} },
-        });
+        assert.deepEqual(Object.keys(openedOptions?.mcpServers ?? {}), ["t3code-gmacko"]);
         const settings = openedOptions?.settings;
         assert.deepEqual(typeof settings === "object" ? settings.skillOverrides : undefined, {
           "grill-me": "off",
@@ -3674,56 +3647,54 @@ describe("ClaudeAdapterV2 MCP credential channel", () => {
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     );
 
-  it.effect("sends MCP servers over stdin, not argv or the environment", () =>
-    Effect.gen(function* () {
-      const cli = makeFakeClaudeCli();
-      const protocolEvents: unknown[] = [];
-      const session = yield* openWith(cli, {
-        filePath: "/tmp/claude-mcp-channel-events.log",
-        write: (event) =>
-          Effect.sync(() => {
-            protocolEvents.push(event);
-          }),
-        close: () => Effect.void,
-      });
-      yield* session.close;
+  it.effect(
+    "sends only the portal credential over stdin and keeps it off argv and the environment",
+    () =>
+      Effect.gen(function* () {
+        const cli = makeFakeClaudeCli();
+        const protocolEvents: unknown[] = [];
+        const session = yield* openWith(cli, {
+          filePath: "/tmp/claude-mcp-channel-events.log",
+          write: (event) =>
+            Effect.sync(() => {
+              protocolEvents.push(event);
+            }),
+          close: () => Effect.void,
+        });
+        yield* session.close;
 
-      assert.deepInclude(cli.controlRequests, {
-        subtype: "mcp_set_servers",
-        servers: {
-          "t3-code": { ...t3McpServer, timeout: ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_TIMEOUT_MS },
-          command: {
-            type: "stdio",
-            command: "node",
-            args: ["mcp.js"],
-            env: { API_TOKEN: "stdin-stdio-secret" },
+        assert.deepInclude(cli.controlRequests, {
+          subtype: "mcp_set_servers",
+          servers: {
+            "t3code-gmacko": {
+              ...t3McpServer,
+              timeout: ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+            },
           },
-          docs: {
-            type: "http",
-            url: "https://example.com/mcp",
-            headers: { Authorization: "stdin-http-secret" },
-          },
-        },
-      });
-      assert.deepInclude(
-        cli.controlRequests.find((request) => Reflect.get(request, "subtype") === "initialize"),
-        { title: "Existing T3 title" },
-      );
-      const spawned = JSON.stringify(cli.spawns);
-      assert.notInclude(spawned, "--title");
-      assert.notInclude(spawned, "--mcp-config");
-      assert.isNotEmpty(protocolEvents);
-      const logged = JSON.stringify(protocolEvents);
-      for (const secret of [
-        "dummy-mcp-credential",
-        "stdin-stdio-secret",
-        "stdin-http-secret",
-        "superseded-token",
-      ]) {
-        assert.notInclude(spawned, secret);
-        assert.notInclude(logged, secret);
-      }
-    }),
+        });
+        assert.deepInclude(
+          cli.controlRequests.find((request) => Reflect.get(request, "subtype") === "initialize"),
+          { title: "Existing T3 title" },
+        );
+        const registered = JSON.stringify(cli.controlRequests);
+        for (const secret of ["stdin-stdio-secret", "stdin-http-secret", "superseded-token"]) {
+          assert.notInclude(registered, secret);
+        }
+        const spawned = JSON.stringify(cli.spawns);
+        assert.notInclude(spawned, "--title");
+        assert.notInclude(spawned, "--mcp-config");
+        assert.isNotEmpty(protocolEvents);
+        const logged = JSON.stringify(protocolEvents);
+        for (const secret of [
+          "dummy-mcp-credential",
+          "stdin-stdio-secret",
+          "stdin-http-secret",
+          "superseded-token",
+        ]) {
+          assert.notInclude(spawned, secret);
+          assert.notInclude(logged, secret);
+        }
+      }),
   );
 });
 
@@ -6042,6 +6013,68 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("projects portal MCP built-ins with the original arguments for the timeline", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("mcp-portal"),
+          text: "List queued messages",
+          attachments: [],
+        }),
+      );
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "assistant",
+          uuid: "queue-assistant",
+          session_id: WAKE_NATIVE_SESSION,
+          parent_tool_use_id: null,
+          message: {
+            id: "queue-message",
+            type: "message",
+            role: "assistant",
+            model: "claude-sonnet-4-6",
+            content: [
+              {
+                type: "tool_use",
+                id: "queue-call",
+                name: "mcp__t3code-gmacko__tool_call",
+                input: { name: "t3_queue", arguments: { action: "list" } },
+              },
+            ],
+          },
+        }),
+      );
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "user",
+          uuid: "queue-result",
+          session_id: WAKE_NATIVE_SESSION,
+          parent_tool_use_id: null,
+          message: {
+            role: "user",
+            content: [{ type: "tool_result", tool_use_id: "queue-call", content: "[]" }],
+          },
+        }),
+      );
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({ uuid: "queue-terminal", result: "No queued messages." }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      const [item] = harness.events.flatMap((event) =>
+        event.type === "turn_item.updated" && event.turnItem.type === "dynamic_tool"
+          ? [event.turnItem]
+          : [],
+      );
+      assert.equal(item?.toolName, "mcp__t3code-gmacko__t3_queue");
+      assert.deepEqual(item?.input, { action: "list" });
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #15475 MCP title arriving after the tool starts must survive to completion
   it.effect.each([{ isError: false, title: "Check weather" }])(
     "keeps late MCP display metadata with %j",
@@ -7063,7 +7096,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               : [],
           );
         const own: ElicitationRequest = {
-          serverName: "t3-code",
+          serverName: "t3code-gmacko",
           message,
           mode: "form",
           requestedSchema: { type: "object", properties: {} },
@@ -7083,7 +7116,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         // Under T3 Code's name, but nothing T3 Code asked this thread.
         yield* elicit({ ...own, message: "Push tools?" });
         yield* awaitCard(3);
-        assert.deepInclude(cards().at(-1), { prompt: "Push tools?", appName: "t3-code" });
+        assert.deepInclude(cards().at(-1), { prompt: "Push tools?", appName: "t3code-gmacko" });
         assert.notProperty(cards().at(-1), "pushHooks");
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
     );
@@ -7095,7 +7128,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         const message = "Push tools and run this repository's hook file .husky/pre-push?";
         const pushHooks = { branch: "tools", files: [".husky/pre-push"], commands: [] };
         const own: ElicitationRequest = {
-          serverName: "t3-code",
+          serverName: "t3code-gmacko",
           message,
           mode: "form",
           requestedSchema: { type: "object", properties: {} },
@@ -19294,35 +19327,20 @@ describe("ClaudeAdapterV2 user tools", () => {
         );
 
         const servers = openedOptions?.mcpServers;
-        assert.isDefined(servers?.["t3-code"]);
-        const commandServer = servers?.context7;
-        const httpServer = servers?.docs;
-        assert.isDefined(commandServer);
-        assert.isDefined(httpServer);
-        if (
-          !commandServer ||
-          !("command" in commandServer) ||
-          !httpServer ||
-          !("headers" in httpServer)
-        ) {
-          throw new Error("Expected both user MCP transports in query options");
+        assert.deepEqual(Object.keys(servers ?? {}), ["t3code-gmacko"]);
+        const serialized = JSON.stringify(openedOptions);
+        for (const secret of ["stdio-token", "superseded-token", "winning-token"]) {
+          assert.notInclude(serialized, secret);
         }
-        assert.equal(commandServer.command, "npx");
-        assert.deepEqual(commandServer.args, ["context7"]);
-        const environment = JSON.stringify(openedOptions?.env);
-        assert.notInclude(environment, "stdio-token");
-        assert.notInclude(environment, "winning-token");
-        assert.equal(commandServer.env?.API_TOKEN, "stdio-token");
-        assert.equal(httpServer.headers?.Authorization, "winning-token");
         assert.equal(openedOptions?.permissionMode, "default");
         assert.isFunction(openedOptions?.canUseTool);
-        assert.include(
-          openedOptions?.allowedTools ?? [],
-          ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD,
-        );
+        assert.include(openedOptions?.allowedTools ?? [], "mcp__t3code-gmacko__delegate_task");
         assert.isFalse(
           (openedOptions?.allowedTools ?? []).some(
-            (tool) => tool.startsWith("mcp__context7__") || tool.startsWith("mcp__docs__"),
+            (tool) =>
+              tool.startsWith("mcp__context7__") ||
+              tool.startsWith("mcp__docs__") ||
+              /^mcp__t3code-gmacko__(?:\*|tool_search|tool_call|code_mode)$/.test(tool),
           ),
         );
         const settings = openedOptions?.settings;

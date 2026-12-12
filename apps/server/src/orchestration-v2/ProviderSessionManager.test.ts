@@ -1,6 +1,10 @@
 import * as ProjectService from "../project/ProjectService.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { agentTools } from "../mcp/resolveAgentTools.ts";
+import * as McpClientPool from "../mcp/McpClientPool.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
+import * as McpPortal from "../mcp/McpPortal.ts";
+import * as NodeURL from "node:url";
 import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -8,7 +12,9 @@ import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
+  MessageId,
   type ModelSelection,
+  NodeId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderSession,
@@ -17,6 +23,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderSessionId,
+  RunId,
   ServerSettingsError,
   ThreadId,
   type ThreadToolOverrides,
@@ -1751,6 +1758,121 @@ it.effect(
     }),
 );
 
+it.live(
+  "ProviderSessionManagerV2 limits MCP portal calls to a live session and enabled servers",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const fixture = {
+        enabled: true,
+        transport: {
+          type: "stdio",
+          command: process.execPath,
+          args: [
+            NodeURL.fileURLToPath(
+              new URL("../mcp/testing/McpClientPool.fixture.mjs", import.meta.url),
+            ),
+          ],
+          env: [{ name: "FIXTURE_TOKEN", value: "portal-secret", sensitive: true }],
+        },
+      } satisfies ServerSettingsType["mcpServers"][string];
+      const serverSettingsLayer = ServerSettings.layerTest({ mcpServers: { fixture } });
+      const portalLayer = McpPortal.layer.pipe(Layer.provide(McpClientPool.layer));
+
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const registry = yield* McpSessionRegistry.McpSessionRegistry;
+        const portal = yield* McpPortal.McpPortal;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-portal");
+        const projectId = ProjectId.make("project-portal");
+        const providerInstanceId = modelSelection.instanceId;
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId,
+          threadId,
+        });
+        yield* seedBrowserAccessProject(projectId);
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now, projectId })],
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+        const captured = (yield* Ref.get(mcpConfigs))[0];
+        assert.isDefined(captured);
+        assert.deepEqual(captured!.tools?.servers, []);
+        assert.notInclude(JSON.stringify(captured), "portal-secret");
+        const token = captured!.authorizationHeader.replace(/^Bearer\s+/, "");
+        const scope = yield* registry.resolve(token);
+        assert.isDefined(scope);
+        const discover = portal.discover(scope!);
+        const call = portal.call(scope!, "fixture.whoami", {}, false);
+        assert.deepEqual((yield* discover).tools, []);
+
+        const runId = RunId.make("run:portal");
+        const rootNodeId = NodeId.make("node:portal");
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "run.created",
+              threadId,
+              runId,
+              nodeId: rootNodeId,
+              driver: CODEX_DRIVER,
+              providerInstanceId,
+              occurredAt: now,
+              payload: {
+                id: runId,
+                threadId,
+                ordinal: 1,
+                providerInstanceId,
+                modelSelection,
+                providerThreadId: null,
+                userMessageId: MessageId.make("message:portal"),
+                rootNodeId,
+                activeAttemptId: null,
+                status: "running",
+                requestedAt: now,
+                startedAt: now,
+                completedAt: null,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            },
+          ],
+        });
+        assert.include(
+          (yield* discover).tools.map((tool) => tool.name),
+          "fixture.whoami",
+        );
+        assert.deepInclude((yield* call).structuredContent, { token: "portal-secret" });
+
+        yield* settings.updateSettings({ mcpServers: { fixture: { ...fixture, enabled: false } } });
+        assert.deepEqual((yield* discover).tools, []);
+        assert.isTrue(yield* Effect.isFailure(call));
+        yield* settings.updateSettings({ mcpServers: { fixture } });
+        assert.isTrue(yield* Effect.isSuccess(call));
+
+        yield* manager.close(providerSessionId);
+        assert.isUndefined(yield* registry.resolve(token));
+        assert.deepEqual((yield* discover).tools, []);
+        assert.isTrue(yield* Effect.isFailure(call));
+      }).pipe(
+        Effect.provide(
+          layerTest({ state, idleTimeoutMs: 60_000, mcpConfigs, serverSettingsLayer }).pipe(
+            Layer.provideMerge(Layer.merge(serverSettingsLayer, portalLayer)),
+          ),
+        ),
+      );
+    }),
+);
+
 it.effect(
   "ProviderSessionManagerV2 withholds the preview capability when agent browser access is off",
   () =>
@@ -1784,16 +1906,23 @@ it.effect(
         const captured = (yield* Ref.get(mcpConfigs))[0];
         assert.isDefined(captured);
         assert.equal(captured?.browserToolsAvailable, false);
-        assert.deepEqual(captured?.tools?.servers, [
-          {
-            name: "docs",
-            transport: {
-              type: "http",
-              url: "https://example.com/mcp",
-              headers: [{ name: "Authorization", value: "provider-secret", sensitive: true }],
-            },
-          },
-        ]);
+        assert.deepEqual(captured?.tools?.servers, []);
+        assert.equal(
+          captured?.tools?.fingerprint,
+          agentTools(
+            [
+              {
+                name: "docs",
+                transport: {
+                  type: "http",
+                  url: "https://example.com/mcp",
+                  headers: [{ name: "Authorization", value: "provider-secret", sensitive: true }],
+                },
+              },
+            ],
+            ["review"],
+          ).fingerprint,
+        );
         assert.deepEqual(captured?.tools?.disabledSkills, ["review"]);
         assert.match(captured!.tools!.fingerprint, /^[a-f0-9]{64}$/);
         assert.notInclude(captured!.tools!.fingerprint, "provider-secret");
@@ -1884,9 +2013,18 @@ it.effect("ProviderSessionManagerV2 fails browser access closed for a missing pr
       projectToolsOverride: false,
       projectExists: false,
     });
-    assert.deepEqual(
-      inherited?.tools?.servers.map((server) => server.name),
-      ["docs"],
+    assert.deepEqual(inherited?.tools?.servers, []);
+    assert.equal(
+      inherited?.tools?.fingerprint,
+      agentTools(
+        [
+          {
+            name: "docs",
+            transport: { type: "http", url: "https://example.com/mcp", headers: [] },
+          },
+        ],
+        ["environment-off"],
+      ).fingerprint,
     );
   }),
 );
@@ -1903,9 +2041,18 @@ it.effect("ProviderSessionManagerV2 fails browser access closed for a missing th
       toolsOverride: true,
       projectToolsOverride: false,
     });
-    assert.deepEqual(
-      healthy?.tools?.servers.map((server) => server.name),
-      ["docs"],
+    assert.deepEqual(healthy?.tools?.servers, []);
+    assert.equal(
+      healthy?.tools?.fingerprint,
+      agentTools(
+        [
+          {
+            name: "docs",
+            transport: { type: "http", url: "https://example.com/mcp", headers: [] },
+          },
+        ],
+        ["environment-off"],
+      ).fingerprint,
     );
     assert.deepEqual(healthy?.tools?.disabledSkills, ["environment-off"]);
     const { config: captured } = yield* runBrowserAccessScenario({
@@ -2002,16 +2149,23 @@ it.effect(
         // No login shell to read on Windows, so only the environment counts.
         Effect.provideService(HostProcess.Platform, "win32"),
       );
-      assert.deepEqual(captured?.tools?.servers, [
-        {
-          name: "linear",
-          transport: {
-            type: "http",
-            url: "https://mcp.linear.app/mcp",
-            headers: [{ name: "Authorization", value: "Bearer lin-123", sensitive: false }],
-          },
-        },
-      ]);
+      assert.deepEqual(captured?.tools?.servers, []);
+      assert.equal(
+        captured?.tools?.fingerprint,
+        agentTools(
+          [
+            {
+              name: "linear",
+              transport: {
+                type: "http",
+                url: "https://mcp.linear.app/mcp",
+                headers: [{ name: "Authorization", value: "Bearer lin-123", sensitive: false }],
+              },
+            },
+          ],
+          [],
+        ).fingerprint,
+      );
     }),
 );
 

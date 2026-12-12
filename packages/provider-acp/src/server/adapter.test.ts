@@ -5,7 +5,7 @@ import { EnvironmentId, McpServerName, ProviderInstanceId, ThreadId } from "@t3t
 import { acpMcpContext, acpUnnamedTextEndsInsideCode } from "./adapter.ts";
 
 describe("acpMcpContext", () => {
-  it("reaches gateway-routed servers over the stdio bridge when the agent takes no HTTP", () => {
+  it("keeps configured upstreams behind one portal on every transport", () => {
     const endpoint = "http://127.0.0.1:3773/mcp";
     const context = acpMcpContext(
       {
@@ -16,8 +16,13 @@ describe("acpMcpContext", () => {
         endpoint,
         authorizationHeader: "Bearer session",
         browserToolsAvailable: false,
+        browserTabs: { command: "chrome", args: [], env: {}, browserName: "Chrome" },
         tools: {
           servers: [
+            {
+              name: McpServerName.make("local"),
+              transport: { type: "stdio", command: "never-start", args: [], env: [] },
+            },
             {
               name: McpServerName.make("notes"),
               transport: {
@@ -36,18 +41,21 @@ describe("acpMcpContext", () => {
       undefined,
       undefined,
     );
-    const bridged = context.servers.find((server) => server.name === "notes");
-    expect(bridged).toMatchObject({
+    for (const servers of [context.servers, context.acpServers, context.httpServers]) {
+      expect(servers.map((server) => server.name)).toEqual(["t3code-gmacko", "chrome-devtools"]);
+    }
+    expect(context.servers[0]).toMatchObject({
       command: "/usr/bin/t3",
       env: expect.arrayContaining([
-        { name: "T3_ACP_MCP_ENDPOINT", value: `${endpoint}/up/notes` },
+        { name: "T3_ACP_MCP_ENDPOINT", value: endpoint },
         { name: "T3_ACP_MCP_AUTHORIZATION", value: "Bearer session" },
       ]),
     });
-    // An agent that takes HTTP gets the gateway address directly.
-    expect(context.httpServers.find((server) => server.name === "notes")).toMatchObject({
+    expect(context.acpServers[0]).toMatchObject({ type: "acp", serverId: "t3code-gmacko" });
+    expect(context.httpServers[0]).toMatchObject({
       type: "http",
-      url: `${endpoint}/up/notes`,
+      url: endpoint,
+      headers: [{ name: "Authorization", value: "Bearer session" }],
     });
   });
 });

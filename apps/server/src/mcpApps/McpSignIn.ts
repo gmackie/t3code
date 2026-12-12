@@ -31,6 +31,7 @@ import * as Schema from "effect/Schema";
 
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
+import * as McpPortal from "../mcp/McpPortal.ts";
 import * as McpServerIcons from "../mcp/McpServerIcons.ts";
 import {
   environmentReferenceNames,
@@ -47,9 +48,8 @@ import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionMana
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 
 /**
- * Signs an agent's MCP server in through the session that reported it needs
- * one. Agents keep the credential themselves, so this never starts a session.
- * With the Labs MCP gateway, T3 signs a server it can relay in itself and keeps the token.
+ * Sign-ins for servers the portal manages stay in T3. Servers from the agent's own
+ * configuration sign in through the session that reported them.
  */
 export class McpSignIn extends Context.Service<
   McpSignIn,
@@ -103,6 +103,7 @@ const make = Effect.gen(function* () {
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
 
   const gateway = yield* Effect.serviceOption(McpGateway.McpGateway);
+  const portal = yield* Effect.serviceOption(McpPortal.McpPortal);
   const oauth = yield* Effect.serviceOption(McpClientOAuth.McpClientOAuth);
   const icons = yield* Effect.serviceOption(McpServerIcons.McpServerIcons);
 
@@ -152,12 +153,11 @@ const make = Effect.gen(function* () {
           ),
           Effect.ignoreCause({ log: true }),
         );
-  const gatewayEnabled = Option.isNone(settings)
-    ? Effect.succeed(false)
-    : settings.value.getSettings.pipe(
-        Effect.map((current) => current.mcpGatewayEnabled),
-        Effect.orElseSucceed(() => false),
-      );
+  const signInInSettings = (server: string) =>
+    fail(
+      server,
+      `Select your project in Settings → Tools → MCP servers and sign in to ${server} there.`,
+    );
   /**
    * Who runs each sign-in, fixed when it starts, so completion can't switch owners. Each start
    * stores a new entry, so a completion clears only its own, never a newer attempt's.
@@ -173,9 +173,7 @@ const make = Effect.gen(function* () {
   const gatewayTarget = Effect.fn("McpSignIn.gatewayTarget")(function* (
     input: ProviderMcpSignInStartInput,
   ) {
-    if (Option.isNone(gateway) || Option.isNone(oauth) || !(yield* gatewayEnabled)) {
-      return undefined;
-    }
+    if (Option.isNone(settings) || Option.isNone(gateway) || Option.isNone(oauth)) return undefined;
     const projection = yield* threadManagement.getThreadRecords(input.threadId, [
       "providerThreads",
     ]);
@@ -188,13 +186,24 @@ const make = Effect.gen(function* () {
       providerThread.providerInstanceId,
       input.server,
     );
-    if (Option.isNone(settings)) return undefined;
-    const read = yield* Effect.all([
+    const [current, thread] = yield* Effect.all([
       settings.value.getSettings,
       projections.getThreadShell(input.threadId),
-    ]).pipe(Effect.option);
-    if (Option.isNone(read)) return undefined;
-    const [current, thread] = read.value;
+    ]);
+    if (!current.mcpGatewayEnabled) {
+      if (Option.isSome(portal) && thread) {
+        const managed = resolveAgentTools(
+          current,
+          thread.projectId,
+          thread.toolOverrides,
+        ).servers.find((server) => server.name === input.server);
+        if (managed?.transport.type === "http") {
+          if (managed.transport.auth !== undefined) return yield* signInInSettings(input.server);
+          return yield* fail(input.server, "Turn on Labs → MCP gateway to sign servers in here.");
+        }
+      }
+      return undefined;
+    }
     // A route was recorded when the session was prepared; the server must still be configured the
     // same way now. One added since isn't routed yet: signed in, its session reopens with it.
     // Configured differently since, the route gives way to the server as it is now.
@@ -205,11 +214,17 @@ const make = Effect.gen(function* () {
     if (candidate === undefined || !gatewayStillAllows(current, thread, candidate)) {
       return undefined;
     }
+    if (candidate.transport.auth !== undefined) return yield* signInInSettings(input.server);
     const [server] = routed === candidate ? [candidate] : yield* expanded([candidate]);
-    return server?.transport.type === "http" &&
+    if (
+      server?.transport.type === "http" &&
       parseCredentialDestination(server.transport.url) !== undefined
-      ? { server, oauth: oauth.value }
-      : undefined;
+    ) {
+      return { server, oauth: oauth.value };
+    }
+    if (Option.isSome(portal))
+      return yield* fail(input.server, `T3 Code can't sign ${input.server} in at this address.`);
+    return undefined;
   });
 
   /**
@@ -322,8 +337,8 @@ const make = Effect.gen(function* () {
           owners.set(key, { owner: "t3" });
           return { authorizationUrl: started.success.authorizationUrl, signedInAt: null };
         }
-        // T3 refused where the server sends its sign-in: nothing else may sign it in either.
-        if (started.failure.untrusted === true) {
+        // A portal upstream has no matching sign-in target in the provider.
+        if (Option.isSome(portal) || started.failure.untrusted === true) {
           return yield* fail(input.server, started.failure.detail);
         }
         // T3 can't sign this one in; the agent's own sign-in still can, and then the server
@@ -349,11 +364,6 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  /**
-   * After T3 signs a server in: a server already routed takes the new grant on its next request,
-   * but a provider that failed it at startup has to connect it again, in the same session. One the
-   * agent still holds natively needs its session reopened through the gateway.
-   */
   /** Whether the thread's recorded route to the server still matches its current config. */
   const routeCurrent = Effect.fn("McpSignIn.routeCurrent")(
     function* (input: ProviderMcpSignInStartInput) {
@@ -383,11 +393,15 @@ const make = Effect.gen(function* () {
   const connectSignedIn = Effect.fn("McpSignIn.connectSignedIn")(function* (
     input: ProviderMcpSignInStartInput,
   ) {
-    const routed = Option.isSome(gateway)
-      ? yield* gateway.value.routes(input.threadId, input.server)
-      : false;
-    // A route recorded for the server as it was configured then would reach the old address.
-    if (!routed || !(yield* routeCurrent(input))) return yield* reopenThroughGateway(input);
+    // A route recorded before an address change must not be refreshed.
+    if (!(yield* routeCurrent(input))) return yield* reopenThroughGateway(input);
+    if (Option.isSome(portal)) {
+      if (yield* portal.value.refresh(input.threadId)) return;
+      return yield* reopenThroughGateway(input);
+    }
+    if (Option.isNone(gateway) || !(yield* gateway.value.routes(input.threadId, input.server))) {
+      return yield* reopenThroughGateway(input);
+    }
     const live = yield* resolve(input).pipe(Effect.option);
     if (Option.isNone(live)) return;
     const reconnect = live.value.mcpSignIn.reconnect;
@@ -399,6 +413,9 @@ const make = Effect.gen(function* () {
     function* (input: ProviderMcpSignInCompleteInput) {
       const key = ownerKey(input);
       const attempt = owners.get(key);
+      if (attempt === undefined && Option.isSome(portal) && (yield* gatewayTarget(input))) {
+        return yield* fail(input.server, `Start the sign-in to ${input.server} again.`);
+      }
       const forget = () => {
         if (owners.get(key) === attempt) owners.delete(key);
       };
@@ -577,6 +594,9 @@ const make = Effect.gen(function* () {
     const server = servers.find((candidate) => candidate.name === name);
     if (server === undefined)
       return yield* fail(name, `${name} isn't one of this environment's servers.`);
+    if (server.transport.type === "http" && server.transport.auth !== undefined) {
+      return yield* signInInSettings(name);
+    }
     const unavailable = unavailableReason(enabled, switchedOn, server);
     if (unavailable === "labs-off") {
       return yield* fail(name, "Turn on Labs → MCP gateway to sign servers in here.");
@@ -779,7 +799,12 @@ const make = Effect.gen(function* () {
     if (Option.isNone(read)) return;
     const [current, thread] = read.value;
     const candidate = gatewayCandidate(current, thread, input.name);
-    if (candidate?.transport.type !== "http" || candidate.transport.url !== after.url) return;
+    if (
+      candidate?.transport.type !== "http" ||
+      candidate.transport.auth !== undefined ||
+      candidate.transport.url !== after.url
+    )
+      return;
     const [server] = yield* expanded([candidate]);
     if (
       server?.transport.type !== "http" ||

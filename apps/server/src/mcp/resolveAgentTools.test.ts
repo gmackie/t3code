@@ -8,7 +8,7 @@ import {
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { describe, expect, it } from "vite-plus/test";
 
-import { listAgentTools, proxyOAuthServers, resolveAgentTools } from "./resolveAgentTools.ts";
+import { listAgentTools, resolveAgentTools } from "./resolveAgentTools.ts";
 
 const projectId = ProjectId.make("project-a");
 const claude = ProviderInstanceId.make("claudeAgent");
@@ -93,46 +93,6 @@ describe("listAgentTools", () => {
   });
 });
 
-describe("proxyOAuthServers", () => {
-  it("routes only OAuth servers through T3 with the session credential", () => {
-    const tools = {
-      servers: [
-        {
-          name: "linear",
-          transport: {
-            type: "http" as const,
-            url: "https://mcp.example/mcp",
-            headers: [],
-            auth: { type: "oauth" as const, scopes: [] },
-          },
-        },
-        {
-          name: "local",
-          transport: { type: "stdio" as const, command: "local-mcp", args: [], env: [] },
-        },
-      ],
-      disabledSkills: [],
-      fingerprint: "settings-fingerprint",
-    };
-    const proxied = proxyOAuthServers(tools, {
-      endpoint: "http://127.0.0.1:3773/mcp",
-      authorizationHeader: "Bearer session-token",
-    });
-    expect(proxied.fingerprint).toBe("settings-fingerprint");
-    expect(proxied.servers).toEqual([
-      {
-        name: "linear",
-        transport: {
-          type: "http",
-          url: "http://127.0.0.1:3773/mcp/servers/linear",
-          headers: [{ name: "Authorization", value: "Bearer session-token", sensitive: true }],
-        },
-      },
-      tools.servers[1],
-    ]);
-  });
-});
-
 describe("resolveAgentTools", () => {
   it("turns off only the agents' own servers, never one T3 gives them", () => {
     const off = { ...settings, disabledAgentMcpServers: ["figma", "docs", "tracker", "figma"] };
@@ -145,4 +105,17 @@ describe("resolveAgentTools", () => {
       "figma",
     ]);
   });
+});
+
+it("prevents an upstream or disabled-server entry from shadowing the built-in portal", () => {
+  const tools = resolveAgentTools(
+    {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: { "t3code-gmacko": settings.mcpServers.docs },
+      disabledAgentMcpServers: ["t3code-gmacko", "personal"],
+    },
+    null,
+  );
+  expect(tools.servers).toEqual([]);
+  expect(tools.disabledAgentMcpServers).toEqual(["personal"]);
 });

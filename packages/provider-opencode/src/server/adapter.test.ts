@@ -1107,7 +1107,7 @@ describe("OpenCodeAdapterV2", () => {
     }).pipe(Effect.provide(layerSession)),
   );
 
-  it.effect("adds the user's MCP servers only to an OpenCode server T3 started", () =>
+  it.effect("adds only the portal to an OpenCode server T3 started", () =>
     Effect.gen(function* () {
       const register = Effect.fn("register")(function* (suffix: string, owned: boolean) {
         const added: string[] = [];
@@ -1139,7 +1139,7 @@ describe("OpenCodeAdapterV2", () => {
         );
         return added;
       });
-      assert.deepEqual(yield* register("user-mcp-owned", true), ["t3-code", "reports"]);
+      assert.deepEqual(yield* register("user-mcp-owned", true), ["t3code-gmacko"]);
       // Another thread in the same directory would reach a server added to a shared one.
       assert.deepEqual(yield* register("user-mcp-external", false), []);
     }).pipe(Effect.provide(layerSession)),

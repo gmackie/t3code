@@ -146,12 +146,17 @@ const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
   Layer.provide(IdAllocator.layer),
 );
 
+const layerMcpSignInNotices = McpSignInNotices.layer.pipe(
+  Layer.provide(Layer.merge(layerEventSink, IdAllocator.layer)),
+);
+
 const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerEventSink,
       IdAllocator.layer,
       layerProviderEventIngestorProvided,
+      layerMcpSignInNotices,
       ProviderInstallationGate.layer,
       ThreadCommandExecutor.layer,
     ),
@@ -387,7 +392,7 @@ const layerMcpSignInProvided = McpSignIn.layer.pipe(
     Layer.mergeAll(
       layerThreadManagementProvided,
       layerProviderSessionManagerProvided,
-      McpSignInNotices.layer.pipe(Layer.provide(Layer.merge(layerEventSink, IdAllocator.layer))),
+      layerMcpSignInNotices,
     ),
   ),
 );

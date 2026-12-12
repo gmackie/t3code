@@ -2,8 +2,9 @@
 
 **Settings → Tools** controls what agents can use on an environment: the skills they load and the
 MCP servers T3 Code gives them. Pick a project in the settings crumb to change them for that
-project only. Changes apply when an agent session next starts; use **Restart agent session** in the
-command palette to pick them up in an open thread.
+project only. Turning off a server blocks new calls from open threads immediately. To pick up a new
+server or a changed configuration in an open thread, choose **Restart agent session** in the command
+palette.
 
 ## Skills
 
@@ -30,9 +31,17 @@ until the file is fixed. The server log says what it couldn't read.
 
 ## MCP servers
 
-The **MCP servers** tab lists servers T3 Code adds to supported agent sessions, next to its own
-`t3-code` server and the servers each agent already loads from its own config, which keep working
-unchanged. T3 Code never edits those config files.
+The **MCP servers** tab controls which servers your agents can reach through T3 Code. Supported
+agents connect to one MCP server, `t3code-gmacko`. T3 Code starts local commands, connects to remote
+servers and keeps their credentials on the environment. Servers an agent loads from its own config
+still work independently. T3 Code leaves those files alone.
+
+Ask your agent to find a tool by server name or describe what you want it to do. The agent uses
+`tool_search` to discover tools and `tool_call` to call one by its full name, such as `docs.search`.
+In Code Mode (`code_mode`), it can combine calls and filter results in isolated JavaScript. For
+example, it can search two issue trackers and return a single list of open bugs. The script has no
+direct access to files or the network. In Plan mode or when the agent needs approval, it uses
+`tool_call` for connected servers so you can review each operation.
 
 **Add server** takes a command (such as `npx -y @playwright/mcp`) or a URL. Pasting the JSON
 snippet from a server's documentation fills in the form. Environment variables and headers are
@@ -70,22 +79,15 @@ and the next settings save moves them to the secret store.
 
 ### Servers that sign in with OAuth
 
-Hosted servers such as Linear, Sentry or ForgeGraph sign you in with your account instead of a key.
-Turn on **Sign in with OAuth** for a URL server (pasting a snippet that gives only a URL turns it on
-for you), save, then use **Sign in** on its row. Your browser opens the server's sign-in page and
-returns to T3 Code when you approve. The environment keeps the sign-in and refreshes it, so every
-agent session on that environment uses the account you signed in with; agents never see the token.
-If a refresh stops working the row shows **Reconnect**, and **Sign out** removes access.
+For a URL server added to an environment, turn on **Settings → Labs → MCP gateway**. Under
+**Settings → Tools → MCP servers**, choose **Sign in** on its row. You can also sign in from a
+notice in the thread when your agent looks up that server or tries to use it. Approve access in
+your browser, then paste the final page's address into the sign-in dialog, even if the page
+doesn't load. Ask your agent to retry the tool. T3 Code keeps and refreshes the sign-in.
 
-The sign-in page returns to the address your client uses to reach the environment. Some servers only
-accept `https` or `localhost` return addresses, so on a plain-http remote connection sign in from
-the desktop app on that machine, or over an `https` address. A project that points the server at a
-different URL signs in separately.
-
-Without **Sign in with OAuth**, Claude and Codex sign in to the server themselves: the first agent
-session that uses one shows a notice with a **Sign in** button. Some servers, such as Google's, only
-accept a client you registered with them yourself. In Settings → Tools, fill in **OAuth client**, or give that client's ID and secret under `oauth`,
-the secret as a `${NAME}` variable or saved by an agent like any other key:
+Leave **Client registration** on **Automatic** when the server can register clients. For servers
+that require your own client, choose **Manual** and enter the client ID and any required secret.
+You can also configure the client under `oauth` in the settings file.
 
 ```json
 {
@@ -101,9 +103,15 @@ the secret as a `${NAME}` variable or saved by an agent like any other key:
 }
 ```
 
-With **Settings → Labs → MCP gateway** on, T3 Code signs in to such servers itself, and every agent
-that gets your servers reaches them through T3 Code, which keeps the sign-in out of the agent's
-config. With it off, only Claude and Codex use `oauth`; other agents connect without it.
+When the server form shows **Sign in with OAuth**, turn that on, save, then choose **Sign in**
+on its row. This flow works independently of the Labs gateway. For a server inherited from the
+environment, select the project in **Settings → Tools** to find its sign-in controls. Use
+**Reconnect** if the grant expires or **Sign out** to remove access.
+
+In this flow the browser returns to the address your client uses to reach the environment. Some
+servers only accept `https` or `localhost` return addresses. On a plain HTTP remote connection, sign
+in from the desktop app on that machine or over an `https` address. A project that points the
+server at a different URL signs in separately.
 
 GitHub’s hosted MCP server uses a device code. Use the public client ID of your own device-enabled
 GitHub OAuth app in the server’s OAuth settings. Select **Sign in**, enter the code shown by T3
@@ -114,10 +122,8 @@ With a project selected, servers you add belong to that project. Giving one the 
 environment server replaces it for the project, which is how to point a project at a different
 account. Inherited servers can be switched off for the project without removing them elsewhere.
 
-Claude, Codex, Cursor, Grok Build, OpenCode and ACP agents get these servers. ACP agents that don't
-support URL servers only get command servers, plus servers T3 Code signed in to through the MCP gateway. Pi and Muse aren't supported yet. OpenCode 1
-connections using an external server URL don't receive these servers: that server retains dynamic
-configuration after the T3 session ends. Configure MCP in that external server directly.
+OpenCode connections that use an external server URL don't receive the portal because that server
+retains dynamic configuration after the T3 session ends. Configure MCP on that server directly.
 
 ## Plugins
 

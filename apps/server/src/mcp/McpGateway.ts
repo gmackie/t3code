@@ -101,7 +101,9 @@ export class McpGateway extends Context.Service<
 >()("t3/mcp/McpGateway") {}
 
 const asUpstream = (server: ResolvedMcpServer): McpGatewayUpstream | undefined =>
-  server.transport.type === "http" && parseCredentialDestination(server.transport.url) !== undefined
+  server.transport.type === "http" &&
+  server.transport.auth === undefined &&
+  parseCredentialDestination(server.transport.url) !== undefined
     ? { name: server.name, transport: server.transport }
     : undefined;
 

@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
+  T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3AcpPromptWithInstructions,
   t3OrchestrationPrompt,
@@ -10,6 +11,13 @@ import {
 } from "./orchestrationInstructions.ts";
 
 describe("T3 device instructions", () => {
+  it("loads the portal entry points instead of individual device tools in Claude", () => {
+    assert.include(
+      T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+      "select:mcp__t3code-gmacko__tool_search,mcp__t3code-gmacko__tool_call",
+    );
+    assert.notInclude(T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, "__device_list");
+  });
   it.each([
     ["device", "## T3 Code devices"],
     ["browser", "## T3 Code browser"],
@@ -121,8 +129,17 @@ describe("T3 device instructions", () => {
       prompt: "Render a chart.",
       state: { ...state, toolExposure: "deferred-proxy" },
     });
-    assert.include(withProxy, "including `delegate_task`");
-    assert.include(withProxy, "tool_call({ name, arguments })");
-    assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
+    for (const text of [withProxy, t3AcpPromptWithInstructions({ prompt: "Hi.", state })]) {
+      assert.include(text, "t3code-gmacko");
+      assert.include(text, "tool_search({ query })");
+      assert.include(text, "tool_call({ name, arguments })");
+      assert.include(text, "server.tool");
+      assert.include(text, "code_mode({ code })");
+      assert.include(text, "await call(name, args)");
+    }
+    assert.notInclude(
+      t3AcpPromptWithInstructions({ prompt: "Hi.", state: { ...state, hasT3Mcp: false } }),
+      "tool_call(",
+    );
   });
 });

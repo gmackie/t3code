@@ -4359,41 +4359,11 @@ describe("AcpAdapterV2", () => {
   );
 
   it.effect.each([
-    {
-      name: "warns once per native session for unbridged HTTP servers while keeping gateway-bridged ones",
-      environment: {},
-      acceptsUnadvertisedHttpMcp: undefined,
-      includeUnbridgedHttp: true,
-      sent: ["t3-code", "local", "notes"],
-      noticed: 2,
-    },
-    {
-      name: "stays quiet when every HTTP server is bridged through the Labs MCP gateway",
-      environment: {},
-      acceptsUnadvertisedHttpMcp: undefined,
-      includeUnbridgedHttp: false,
-      sent: ["t3-code", "local", "notes"],
-      noticed: 0,
-    },
-    {
-      name: "stays quiet when the agent advertises http",
-      environment: { T3_ACP_MCP_HTTP: "1" },
-      acceptsUnadvertisedHttpMcp: undefined,
-      includeUnbridgedHttp: true,
-      sent: ["t3-code", "linear", "local", "sentry", "notes"],
-      noticed: 0,
-    },
-    {
-      name: "stays quiet when the flavor accepts unadvertised HTTP MCP servers",
-      environment: {},
-      acceptsUnadvertisedHttpMcp: true,
-      includeUnbridgedHttp: true,
-      sent: ["t3-code", "linear", "local", "sentry", "notes"],
-      noticed: 0,
-    },
+    { name: "stdio", environment: {} },
+    { name: "HTTP-capable", environment: { T3_ACP_MCP_HTTP: "1" } },
   ] as const)(
-    "skipped HTTP MCP notice $name",
-    ({ environment, acceptsUnadvertisedHttpMcp, includeUnbridgedHttp, sent, noticed }) =>
+    "exposes only the portal and keeps $name agents free of skipped upstream notices",
+    ({ environment }) =>
       Effect.gen(function* () {
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const selfInvocation = yield* resolveSelfInvocation();
@@ -4410,7 +4380,6 @@ describe("AcpAdapterV2", () => {
               mockAgentPath,
               protocolEvents,
               environment,
-              ...(acceptsUnadvertisedHttpMcp === undefined ? {} : { acceptsUnadvertisedHttpMcp }),
               // The mock agent names every session the same; real agents do not.
               wrapRuntime: (runtime, ordinal) => ({
                 ...runtime,
@@ -4442,13 +4411,12 @@ describe("AcpAdapterV2", () => {
           browserToolsAvailable: true,
           tools: {
             servers: [
-              ...(includeUnbridgedHttp ? [http("linear")] : []),
+              http("linear"),
               {
                 name: "local",
                 transport: { type: "stdio" as const, command: "/bin/true", args: [], env: [] },
               },
               http("notes", `${endpoint}/up/notes`),
-              ...(includeUnbridgedHttp ? [http("sentry")] : []),
             ],
             disabledSkills: [],
             fingerprint: "skipped-mcp",
@@ -4474,7 +4442,7 @@ describe("AcpAdapterV2", () => {
         const notices: Array<{ readonly message: string; readonly level: string | undefined }> = [];
         for (const ordinal of [1, 2, 3]) {
           const now = yield* DateTime.now;
-          // The third turn runs in a new native session, which was set up without them too.
+          // The third turn runs in a new native session.
           const turnThread =
             ordinal < 3
               ? providerThread
@@ -4513,19 +4481,9 @@ describe("AcpAdapterV2", () => {
           created === undefined ? undefined : rawProtocolRequestParam(created, "mcpServers");
         assert.deepEqual(
           Array.isArray(mcpServers) ? mcpServers.map((server) => Reflect.get(server, "name")) : [],
-          [...sent],
+          ["t3code-gmacko"],
         );
-        assert.deepEqual(
-          notices,
-          Array.from({ length: noticed }, () => ({
-            message:
-              "MCP servers skipped: linear, sentry\n\n" +
-              "This agent does not accept MCP servers that connect over HTTP, so T3 Code left them out of this session. " +
-              "Local command servers and signed-in servers routed through the Labs MCP gateway still work.",
-            level: "warning",
-          })),
-          "one notice per native session, not one per turn",
-        );
+        assert.deepEqual(notices, []);
       }).pipe(Effect.provide(layerTest)),
   );
 
@@ -6005,7 +5963,7 @@ describe("AcpAdapterV2", () => {
         mcpServers: [
           {
             type: "stdio",
-            name: "t3-code",
+            name: "t3code-gmacko",
             command: process.execPath,
             args: [
               process.argv[1] === undefined ? "t3" : NodePath.resolve(process.argv[1]),
@@ -6408,7 +6366,7 @@ describe("AcpAdapterV2", () => {
         return yield* Effect.die("ACP runtime must register MCP-over-ACP handlers");
       }
       const { connectionId } = yield* mcpConnect(
-        { serverId: "t3-code" },
+        { serverId: "t3code-gmacko" },
         { requestId: "stop-mcp-connect", method: "mcp/connect" },
       );
       const call = yield* mcpMessage(

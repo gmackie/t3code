@@ -47,7 +47,6 @@ import {
   defaultInstanceIdForDriver,
   isOrchestrationV2WorkActive,
   type OrchestrationV2GoalCommand,
-  mcpServerVariableRecord,
   OrchestrationV2ProviderGoal,
   parseGoalCommand,
   ProviderDriverKind,
@@ -60,6 +59,7 @@ import {
   type TurnItemId,
 } from "@t3tools/contracts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
+import { t3McpPortalTarget } from "@t3tools/shared/t3McpToolPresentation";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -100,7 +100,6 @@ import type {
   ProviderThreadId,
   ProviderTurnId,
   ProviderInstanceId,
-  ResolvedMcpServer,
   RuntimeMode,
 } from "@t3tools/contracts";
 import * as CodexClient from "effect-codex-app-server/client";
@@ -718,10 +717,13 @@ const projectCodexDynamicToolItem = Effect.fn("CodexAdapterV2.projectDynamicTool
 ): Effect.fn.Return<CodexDynamicToolProjection, never, Digest.Digest> {
   const output =
     item.type === "mcpToolCall" ? codexMcpToolOutput(item) : codexDynamicToolOutput(item);
-  const toolName =
+  const nativeToolName =
     item.type === "mcpToolCall"
       ? `${item.server}.${item.tool}`
       : [trimText(item.namespace), item.tool].filter(Boolean).join(".");
+  const nested = t3McpPortalTarget(nativeToolName, item.arguments);
+  const toolName = nested?.toolName ?? nativeToolName;
+  const args = nested?.input ?? item.arguments;
   const status = codexItemStatus(item.status).turnItem;
   const presentation: McpToolPresentation =
     item.type !== "mcpToolCall"
@@ -740,9 +742,8 @@ const projectCodexDynamicToolItem = Effect.fn("CodexAdapterV2.projectDynamicTool
             }),
           })
         : yield* mcpToolPresentation(item);
-  const title =
-    dynamicToolTitle(toolName, item.arguments, presentation.title) ?? presentation.title;
-  const toolSurface = presentation.toolSurface ?? dynamicToolSurface(toolName, item.arguments);
+  const title = dynamicToolTitle(toolName, args, presentation.title) ?? presentation.title;
+  const toolSurface = presentation.toolSurface ?? dynamicToolSurface(toolName, args);
   const toolSource =
     toolSurface === "computer" && presentation.toolSource?.kind !== "computer"
       ? COMPUTER_USE_TOOL_SOURCE
@@ -753,7 +754,7 @@ const projectCodexDynamicToolItem = Effect.fn("CodexAdapterV2.projectDynamicTool
     ...(toolSource ? { toolSource } : {}),
     toolName,
     ...(title ? { title } : {}),
-    input: item.arguments,
+    input: args,
     status,
   };
   return output === undefined ? projection : { ...projection, output };
@@ -1882,17 +1883,6 @@ const CODEX_BACKGROUND_COMPACTION_CONFIG = {
 
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
 const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
-const CODEX_T3_MCP_SERVER = "t3-code";
-// Holds T3 tools Codex must call directly, never from Code Mode. Calls arrive as
-// `t3-code-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
-const CODEX_T3_DIRECT_MCP_SERVER = "t3-code-direct";
-// The names this adapter registers T3's MCP server under, and so the ones Codex gives for it.
-const CODEX_T3_MCP_SERVERS: ReadonlySet<string> = new Set([
-  CODEX_T3_MCP_SERVER,
-  CODEX_T3_DIRECT_MCP_SERVER,
-]);
-const CODEX_DIRECT_ONLY_T3_TOOLS = [...McpProviderSession.CODEX_DIRECT_ONLY_T3_TOOLS];
-
 interface CodexMcpServerNames {
   /** The stdio servers, the ones Codex starts per thread. */
   readonly stdio: ReadonlyArray<string>;
@@ -1934,37 +1924,19 @@ export function codexThreadRuntimeParams(input: {
 } {
   const { mcpSession } = input;
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
-  const t3Server =
-    mcpSession === undefined
-      ? undefined
-      : {
-          url: mcpSession.endpoint,
-          tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
-          http_headers: { Authorization: mcpSession.authorizationHeader },
-        };
   const mcpServerConfig: Record<string, Schema.Json> =
-    t3Server === undefined
+    mcpSession === undefined
       ? {}
       : {
-          // Override only T3's servers so launch-argument MCP servers survive;
-          // the user's servers go in the same way, one key each.
-          ...codexUserMcpServers(tools.servers, input.threadId),
-          [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
-            ...t3Server,
-            disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
-          },
-          // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
-          // keeps polling it. A second, direct-only registration makes it a plain tool call.
-          [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
-            ...t3Server,
-            http_headers: {
-              ...t3Server.http_headers,
-              [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
-            },
-            enabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
+          // A dotted override leaves the user's launch-argument servers intact. Keep the portal
+          // direct so blocking waits and delegates never run as nested Codex Code Mode calls.
+          [`mcp_servers.${McpProviderSession.T3_MCP_PORTAL_NAME}`]: {
+            url: mcpSession.endpoint,
+            tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
+            http_headers: { Authorization: mcpSession.authorizationHeader },
             omit_tools_from: ["code_mode", "deferred"],
           },
-          ...(mcpSession?.cuaDriver === undefined || input.userCuaDriver === true
+          ...(mcpSession.cuaDriver === undefined || input.userCuaDriver === true
             ? {}
             : {
                 [`mcp_servers.${McpProviderSession.CUA_MCP_SERVER_NAME}`]: {
@@ -1975,7 +1947,7 @@ export function codexThreadRuntimeParams(input: {
                   ),
                 },
               }),
-          ...(mcpSession?.browserTabs === undefined
+          ...(mcpSession.browserTabs === undefined
             ? {}
             : {
                 [`mcp_servers.${McpProviderSession.BROWSER_TABS_MCP_SERVER_NAME}`]: {
@@ -2036,43 +2008,6 @@ export function codexThreadRuntimeParams(input: {
           }),
     },
   };
-}
-
-/** The user's MCP servers as `mcp_servers.<name>` keys, which leave other servers alone. */
-function codexUserMcpServers(
-  servers: ReadonlyArray<ResolvedMcpServer>,
-  threadId: ThreadId | null,
-): Record<string, Schema.Json> {
-  return Object.fromEntries(
-    servers.map((server) => [
-      `mcp_servers.${server.name}`,
-      server.transport.type === "stdio"
-        ? {
-            command: server.transport.command,
-            args: [...server.transport.args],
-            env: {
-              ...mcpServerVariableRecord(server.transport.env),
-              ...(threadId === null ? {} : { [PortScanner.AGENT_THREAD_ENV]: threadId }),
-            },
-          }
-        : {
-            url: server.transport.url,
-            http_headers: mcpServerVariableRecord(server.transport.headers),
-            ...(server.transport.oauth === undefined
-              ? {}
-              : {
-                  oauth: {
-                    client_id: server.transport.oauth.clientId,
-                    ...(server.transport.oauth.clientSecret?.value
-                      ? {
-                          client_secret: server.transport.oauth.clientSecret.value,
-                        }
-                      : {}),
-                  },
-                }),
-          },
-    ]),
-  );
 }
 
 const decodeCodexResumeMetadata = Schema.decodeUnknownEffect(
@@ -7389,9 +7324,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
 
             // T3's own tools leave what they ask with the thread's MCP session while they wait.
             // A request is T3's when it is one of those, whatever a server calls itself.
-            const ownRequest = CODEX_T3_MCP_SERVERS.has(payload.serverName)
-              ? yield* mcpSessions.findApprovalRequest(context.input.threadId, payload.message)
-              : undefined;
+            const ownRequest =
+              payload.serverName === McpProviderSession.T3_MCP_PORTAL_NAME
+                ? yield* mcpSessions.findApprovalRequest(context.input.threadId, payload.message)
+                : undefined;
             // T3 Code asks only when a person has to answer, so its own request is never
             // answered here: a turn's runtime mode alone does not say the thread is in Full access.
             if (
