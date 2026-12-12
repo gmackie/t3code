@@ -270,7 +270,7 @@ describe("detectComposerTrigger", () => {
     "$3/1M",
     "$8/user/month",
   ])("does not detect a skill trigger for the amount in %j", (text) => {
-      expect(detectComposerTrigger(text, text.length)).toBeNull();
+    expect(detectComposerTrigger(text, text.length)).toBeNull();
   });
 
   it("detects a skill right after full-width punctuation", () => {

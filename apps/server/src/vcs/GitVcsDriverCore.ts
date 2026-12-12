@@ -1701,12 +1701,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                   stoppedAtLimit
                     ? Effect.succeed(ChildProcessSpawner.ExitCode(0))
                     : Effect.fail(
-                  new GitCommandError({
-                    ...gitCommandContext(commandInput),
-                    detail: "Failed to read Git process exit code.",
-                    cause,
-                  }),
-              ),
+                        new GitCommandError({
+                          ...gitCommandContext(commandInput),
+                          detail: "Failed to read Git process exit code.",
+                          cause,
+                        }),
+                      ),
               }),
             ),
             input.stdin === undefined
@@ -1778,18 +1778,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const makeRepositoryLock = () => {
     const locks = new Map<string, Semaphore.Semaphore>();
     return <A, E>(cwd: string, effect: Effect.Effect<A, E>) =>
-    resolveRepositoryPaths(cwd).pipe(
-      Effect.orElseSucceed(() => null),
-      Effect.flatMap((repositoryPaths) => {
-        if (repositoryPaths === null) return effect;
+      resolveRepositoryPaths(cwd).pipe(
+        Effect.orElseSucceed(() => null),
+        Effect.flatMap((repositoryPaths) => {
+          if (repositoryPaths === null) return effect;
           let lock = locks.get(repositoryPaths.gitCommonDir);
-        if (lock === undefined) {
-          lock = Semaphore.makeUnsafe(1);
+          if (lock === undefined) {
+            lock = Semaphore.makeUnsafe(1);
             locks.set(repositoryPaths.gitCommonDir, lock);
-        }
-        return lock.withPermit(effect);
-      }),
-    );
+          }
+          return lock.withPermit(effect);
+        }),
+      );
   };
   const withSharedConfigLock = makeRepositoryLock();
   // Concurrent creations for one branch would both pass Git's check that no worktree has it,
@@ -9058,126 +9058,126 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             worktreePath = `${basePath}-${suffix}`;
           }
         }
-    const stockCheckout = executeGitWithStableDiagnostics(
-      "GitVcsDriver.createWorktree",
-      input.cwd,
-      [
-        "-c",
-        `checkout.workers=${checkoutWorkers}`,
-        "worktree",
-        "add",
-        ...(sparsePatterns === null ? [] : ["--no-checkout"]),
-        ...(lockReason ? ["--lock", "--reason", lockReason] : []),
-        "--",
-        worktreePath,
-        checkoutRef,
-      ],
-      {
-        fallbackErrorDetail: "git worktree add failed",
-        // Large checkouts and post-checkout hooks can legitimately run for many
-        // minutes; a fixed deadline kills them and leaves an orphaned worktree.
-        timeoutMs: null,
-        // Hooks and filter drivers may print without bound; only progress lines are read.
-        appendTruncationMarker: true,
-        keepLineCallbacksAfterTruncation: true,
-        ...(sparsePatterns === null ? checkoutProgressOptions : {}),
-      },
-    );
-    const sparseCheckout =
-      sparsePatterns === null
-        ? Effect.void
-        : Effect.gen(function* () {
-            // The first sparse-checkout in a repository enables extensions.worktreeConfig.
-            yield* runGit(
-              "GitVcsDriver.createWorktree.sparseCheckout",
-              worktreePath,
-              ["sparse-checkout", "set", "--no-cone", "--stdin"],
-              { stdin: sparsePatterns, writesSharedConfig: true },
-            );
-            yield* executeGitWithStableDiagnostics(
-              "GitVcsDriver.createWorktree.checkout",
-              worktreePath,
-              ["-c", `checkout.workers=${checkoutWorkers}`, "checkout"],
-              {
-                fallbackErrorDetail: "git checkout failed",
-                timeoutMs: null,
-                appendTruncationMarker: true,
-                keepLineCallbacksAfterTruncation: true,
-                ...checkoutProgressOptions,
-              },
-            );
-          }).pipe(
-            // A worktree without its files is no use. removeWorktree refuses a locked worktree,
-            // so one that carries the lock reason is unlocked first.
-            Effect.onError(() =>
-              (lockReason
-                ? releaseWorktreeRegistration(input.cwd, resolveCommonDir, lockReason, true)
-                : removeWorktree({ cwd: input.cwd, path: worktreePath, force: true })
-              ).pipe(Effect.ignore),
-            ),
-          );
-    yield* (
-      fastCheckout
-        ? checkoutCache
-            .create({
-              cwd: input.cwd,
-              worktreePath,
-              refName: checkoutRef,
-              checkoutWorkers,
-              lockReason,
-            })
-            .pipe(Effect.flatMap((cloned) => (cloned ? Effect.void : stockCheckout)))
-        : stockCheckout
-    ).pipe(
-      Effect.andThen(sparseCheckout),
-      Effect.andThen(
-        fastCheckout ? checkoutCache.schedule(worktreePath, cacheGeneration) : Effect.void,
-      ),
-      Effect.andThen(
-        onWorktreeClaimed
-          ? Effect.uninterruptible(
-              onWorktreeClaimed(worktreePath).pipe(
-                Effect.andThen(
-                  Effect.sync(() => {
-                    claimed = true;
-                  }),
+        const stockCheckout = executeGitWithStableDiagnostics(
+          "GitVcsDriver.createWorktree",
+          input.cwd,
+          [
+            "-c",
+            `checkout.workers=${checkoutWorkers}`,
+            "worktree",
+            "add",
+            ...(sparsePatterns === null ? [] : ["--no-checkout"]),
+            ...(lockReason ? ["--lock", "--reason", lockReason] : []),
+            "--",
+            worktreePath,
+            checkoutRef,
+          ],
+          {
+            fallbackErrorDetail: "git worktree add failed",
+            // Large checkouts and post-checkout hooks can legitimately run for many
+            // minutes; a fixed deadline kills them and leaves an orphaned worktree.
+            timeoutMs: null,
+            // Hooks and filter drivers may print without bound; only progress lines are read.
+            appendTruncationMarker: true,
+            keepLineCallbacksAfterTruncation: true,
+            ...(sparsePatterns === null ? checkoutProgressOptions : {}),
+          },
+        );
+        const sparseCheckout =
+          sparsePatterns === null
+            ? Effect.void
+            : Effect.gen(function* () {
+                // The first sparse-checkout in a repository enables extensions.worktreeConfig.
+                yield* runGit(
+                  "GitVcsDriver.createWorktree.sparseCheckout",
+                  worktreePath,
+                  ["sparse-checkout", "set", "--no-cone", "--stdin"],
+                  { stdin: sparsePatterns, writesSharedConfig: true },
+                );
+                yield* executeGitWithStableDiagnostics(
+                  "GitVcsDriver.createWorktree.checkout",
+                  worktreePath,
+                  ["-c", `checkout.workers=${checkoutWorkers}`, "checkout"],
+                  {
+                    fallbackErrorDetail: "git checkout failed",
+                    timeoutMs: null,
+                    appendTruncationMarker: true,
+                    keepLineCallbacksAfterTruncation: true,
+                    ...checkoutProgressOptions,
+                  },
+                );
+              }).pipe(
+                // A worktree without its files is no use. removeWorktree refuses a locked worktree,
+                // so one that carries the lock reason is unlocked first.
+                Effect.onError(() =>
+                  (lockReason
+                    ? releaseWorktreeRegistration(input.cwd, resolveCommonDir, lockReason, true)
+                    : removeWorktree({ cwd: input.cwd, path: worktreePath, force: true })
+                  ).pipe(Effect.ignore),
                 ),
-              ),
-            )
-          : Effect.void,
-      ),
+              );
+        yield* (
+          fastCheckout
+            ? checkoutCache
+                .create({
+                  cwd: input.cwd,
+                  worktreePath,
+                  refName: checkoutRef,
+                  checkoutWorkers,
+                  lockReason,
+                })
+                .pipe(Effect.flatMap((cloned) => (cloned ? Effect.void : stockCheckout)))
+            : stockCheckout
+        ).pipe(
+          Effect.andThen(sparseCheckout),
+          Effect.andThen(
+            fastCheckout ? checkoutCache.schedule(worktreePath, cacheGeneration) : Effect.void,
+          ),
+          Effect.andThen(
+            onWorktreeClaimed
+              ? Effect.uninterruptible(
+                  onWorktreeClaimed(worktreePath).pipe(
+                    Effect.andThen(
+                      Effect.sync(() => {
+                        claimed = true;
+                      }),
+                    ),
+                  ),
+                )
+              : Effect.void,
+          ),
         );
         return worktreePath;
       }).pipe(
-      Effect.onError((cause) =>
+        Effect.onError((cause) =>
           newRefName && createdBranch && !claimed
-          ? // A failed hook keeps its worktree, as Git does; only a cancel abandons it.
-            (Cause.hasInterrupts(cause)
-              ? lockReason
-                ? releaseWorktreeRegistration(input.cwd, resolveCommonDir, lockReason, true)
+            ? // A failed hook keeps its worktree, as Git does; only a cancel abandons it.
+              (Cause.hasInterrupts(cause)
+                ? lockReason
+                  ? releaseWorktreeRegistration(input.cwd, resolveCommonDir, lockReason, true)
+                  : Effect.void
                 : Effect.void
-              : Effect.void
-            ).pipe(
-              Effect.andThen(
-                deleteLocalBranch({ cwd: input.cwd, refName: newRefName, force: true }),
-              ),
-              Effect.catch((cause) =>
+              ).pipe(
+                Effect.andThen(
+                  deleteLocalBranch({ cwd: input.cwd, refName: newRefName, force: true }),
+                ),
+                Effect.catch((cause) =>
                   Effect.logWarning("could not clean up a failed worktree or its branch", {
                     cause,
                   }),
-              ),
-            )
-          : Effect.void,
-      ),
-      Effect.onExit(() =>
-        lockReason
-          ? releaseWorktreeRegistration(input.cwd, resolveCommonDir, lockReason, false).pipe(
-              Effect.catch((cause) =>
-                Effect.logWarning("could not unlock a created worktree", { cause }),
-              ),
-            )
-          : Effect.void,
-      ),
+                ),
+              )
+            : Effect.void,
+        ),
+        Effect.onExit(() =>
+          lockReason
+            ? releaseWorktreeRegistration(input.cwd, resolveCommonDir, lockReason, false).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("could not unlock a created worktree", { cause }),
+                ),
+              )
+            : Effect.void,
+        ),
       ),
     );
 

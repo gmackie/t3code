@@ -844,10 +844,7 @@ describe("OpenCodeAdapterV2", () => {
         { sessionID: "root", permission: openCodePermissionRules(supervised, ["review"]) },
         { sessionID: "root", permission: openCodePermissionRules(fullAccess, ["review"]) },
       ]);
-    }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
-      Effect.scoped,
-    ),
+    }).pipe(Effect.provide(layerSession), Effect.scoped),
   );
 
   it.effect("prompts a session bound to the thread's cwd after a worktree handoff", () =>
@@ -1630,10 +1627,7 @@ describe("OpenCodeAdapterV2", () => {
         assert.deepEqual(Array.from(registry), [["native", nativeConfig]]);
       }
       assert.deepEqual(added, []);
-    }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
-      Effect.scoped,
-    ),
+    }).pipe(Effect.provide(layerSession), Effect.scoped),
   );
 
   it.effect(
@@ -3699,10 +3693,7 @@ describe("OpenCodeAdapterV2", () => {
         ],
       );
       assert.equal(retries[0]?.failure.message, "Provider request failed with HTTP 502");
-    }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
-      Effect.scoped,
-    ),
+    }).pipe(Effect.provide(layerSession), Effect.scoped),
   );
 
   it.effect.each(["compacted", "not-compacted"] as const)(
@@ -3791,10 +3782,7 @@ describe("OpenCodeAdapterV2", () => {
           assert.equal(terminals[0]?.threadDisposition, "reusable");
           assert.equal(compactions.length, 0);
         }
-      }).pipe(
-        Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
-        Effect.scoped,
-      ),
+      }).pipe(Effect.provide(layerSession), Effect.scoped),
   );
 
   it.effect("forwards thread lineage to the spawned server environment", () =>
@@ -3851,7 +3839,9 @@ describe("OpenCodeAdapterV2", () => {
       ]);
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer).pipe(
+          Layer.provide(NodeCrypto.layer),
+        ),
       ),
       Effect.scoped,
     ),

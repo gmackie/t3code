@@ -698,15 +698,15 @@ export const layer: Layer.Layer<
           ...(status === "starting"
             ? []
             : ([
-          { type: "run.updated", payload: { ...run, status, ...started, completedAt: now } },
-          {
-            type: "run-attempt.updated",
-            payload: { ...attempt, status, ...started, completedAt: now },
-          },
-          {
-            type: "node.updated",
-            payload: { ...rootNode, status, ...started, completedAt: now },
-          },
+                { type: "run.updated", payload: { ...run, status, ...started, completedAt: now } },
+                {
+                  type: "run-attempt.updated",
+                  payload: { ...attempt, status, ...started, completedAt: now },
+                },
+                {
+                  type: "node.updated",
+                  payload: { ...rootNode, status, ...started, completedAt: now },
+                },
               ] as const)),
           ...(input.providerThreadUpdate === undefined
             ? []
@@ -742,12 +742,12 @@ export const layer: Layer.Layer<
         // A steering restart that cannot start still ends a run whose earlier turns counted.
         if (!written.committed) return "stopped" as const;
         if (status === "starting") return "switched" as const;
-          yield* turnAnalytics.runSettled({
-            runId,
-            status,
-            completedAt: now,
-            childrenRunning: false,
-          });
+        yield* turnAnalytics.runSettled({
+          runId,
+          status,
+          completedAt: now,
+          childrenRunning: false,
+        });
         return "settled" as const;
       },
     );
@@ -3299,7 +3299,7 @@ export const layer: Layer.Layer<
             providerThreadId: runningProviderThread.id,
             runOrdinal: runningRun.ordinal,
           },
-        baseline,
+          baseline,
         ),
         recoverLostNativeSession,
         loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,

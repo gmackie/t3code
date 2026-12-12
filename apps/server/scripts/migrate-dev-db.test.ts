@@ -359,7 +359,10 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
         { baseDir: destDir, projects: 5, threadsPerProject: 1 },
         { homeDirectory, env: {} },
       );
-      assert.equal(gmacko.projects.length, 1);
+      assert.sameMembers(
+        gmacko.projects.map((project) => project.title),
+        ["Kept", "Forks"],
+      );
 
       // T3CODE_HOME names the home outright, with its state directory.
       const customHome = path.join(homeDirectory, "custom");

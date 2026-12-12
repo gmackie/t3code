@@ -436,7 +436,7 @@ const openDevice = Effect.fn("handlers.openDevice")(function* (
           : hostKind === "eas"
             ? { kind: "eas" }
             : undefined,
-            yield* HostProcess.Platform,
+        yield* HostProcess.Platform,
       ),
     ].join("\n"),
   };

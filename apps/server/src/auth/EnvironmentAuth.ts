@@ -1022,18 +1022,18 @@ export const make = Effect.gen(function* () {
         Effect.zipWith(
           DateTime.now,
           (session, now) =>
-                ({
-                  response: {
-                    authenticated: true,
-                    ...authScopeResponse(session.scopes),
-                    sessionMethod: session.method,
-                    expiresAt: DateTime.toUtc(DateTime.add(now, { days: 30 })),
-                  } satisfies AuthBrowserSessionResult,
-                  sessionToken: credential,
-                  cookieName: devAuth.cookieName,
-                  expireNormalCookie: true,
-                }) satisfies BootstrapExchangeResult,
-            ),
+            ({
+              response: {
+                authenticated: true,
+                ...authScopeResponse(session.scopes),
+                sessionMethod: session.method,
+                expiresAt: DateTime.toUtc(DateTime.add(now, { days: 30 })),
+              } satisfies AuthBrowserSessionResult,
+              sessionToken: credential,
+              cookieName: devAuth.cookieName,
+              expireNormalCookie: true,
+            }) satisfies BootstrapExchangeResult,
+        ),
         Effect.withSpan("EnvironmentAuth.createBrowserSession"),
       );
     }

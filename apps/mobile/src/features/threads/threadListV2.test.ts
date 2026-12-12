@@ -78,7 +78,7 @@ describe("layoutThreadListV2RowMenuActions", () => {
       secondary: actions("mark-unread", "regenerate-title"),
       organize: actions(
         "move-workspace",
-      "new-thread-on-branch",
+        "new-thread-on-branch",
         "arrange",
         "move-up",
         "move-down",

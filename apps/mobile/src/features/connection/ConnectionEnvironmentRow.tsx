@@ -226,26 +226,26 @@ export function ConnectionEnvironmentRow(props: {
           value={enabled}
         />
         {!props.opensDetails ? (
-        <Pressable
-          accessible={false}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          onPress={props.onToggle}
-          style={{
-            minWidth: 44,
-            minHeight: 44,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <SymbolView
+          <Pressable
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            onPress={props.onToggle}
+            style={{
+              minWidth: 44,
+              minHeight: 44,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <SymbolView
               name="chevron.down"
-            size={12}
-            tintColorClassName="accent-icon-subtle"
-            type="monochrome"
-            style={{ transform: [{ rotate: props.expanded ? "180deg" : "0deg" }] }}
-          />
-        </Pressable>
+              size={12}
+              tintColorClassName="accent-icon-subtle"
+              type="monochrome"
+              style={{ transform: [{ rotate: props.expanded ? "180deg" : "0deg" }] }}
+            />
+          </Pressable>
         ) : null}
       </View>
 

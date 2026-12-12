@@ -3235,7 +3235,13 @@ describe("ClaudeAdapterV2 background compaction", () => {
                       parentUuid: null,
                       logicalParentUuid: head,
                       compactMetadata: {
-                        preservedMessages: { uuids: [JSON.parse(copied[0]!).uuid] },
+                        preservedMessages: {
+                          uuids: [
+                            copied
+                              .map((line) => JSON.parse(line))
+                              .find((entry) => entry.type === "user").uuid,
+                          ],
+                        },
                       },
                       sessionId: copyId,
                     },
@@ -19325,12 +19331,9 @@ describe("ClaudeAdapterV2 user tools", () => {
         });
       }).pipe(
         Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            NodeServices.layer,
-            NodeCrypto.layer,
-          ).pipe(Layer.provide(NodeCrypto.layer)),
+          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer).pipe(
+            Layer.provideMerge(NodeCrypto.layer),
+          ),
         ),
       ),
     ),

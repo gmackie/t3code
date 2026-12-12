@@ -294,10 +294,10 @@ const fixture = Effect.fn("fixture")(function* (
           ? Effect.succeed({ code: 0, stdout: "1\n", stderr: "" })
           : Ref.get(encoderResult);
   const hubDevices = makeDeviceHubOperations({
-        hostId: LOCAL_DEVICE_HOST_ID,
-        origin: "http://device.test",
-        http,
-        run,
+    hostId: LOCAL_DEVICE_HOST_ID,
+    origin: "http://device.test",
+    http,
+    run,
     platformAvailable: (platform) => Ref.get(platform === "ios" ? iosAvailable : androidAvailable),
   });
   const ready: DeviceHost.DeviceHostReady = {
@@ -310,7 +310,7 @@ const fixture = Effect.fn("fixture")(function* (
           const afterResult = listing.afterNextResult;
           listing.afterNextResult = undefined;
           return afterResult ?? Effect.void;
-      }),
+        }),
       ),
       ...(options.endsDevices ? { endsDevices: true } : {}),
     },

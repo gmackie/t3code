@@ -801,8 +801,8 @@ const makeLaptop = (
           continuationRequests: Layer.succeed(
             ProviderContinuationRequests.ProviderContinuationRequests,
             {
-          offer: (request) => SubscriptionRef.update(offers, (seen) => [...seen, request]),
-          take: Effect.never,
+              offer: (request) => SubscriptionRef.update(offers, (seen) => [...seen, request]),
+              take: Effect.never,
             },
           ),
         },

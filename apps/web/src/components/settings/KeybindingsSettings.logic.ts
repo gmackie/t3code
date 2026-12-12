@@ -668,7 +668,7 @@ export function keybindingFromKeyboardEvent(
   },
 ): string | null {
   const key = options?.layoutCharacter
-      ? recordedLayoutShortcutKey(event, platform)
+    ? recordedLayoutShortcutKey(event, platform)
     : shortcutKeyFromEvent(event, platform);
   // Matching resolves a dead letter key (US Mac Option+E) to its letter, except under AltGr off macOS.
   const deadLetter =

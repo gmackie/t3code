@@ -461,7 +461,7 @@ jobs:
           fi
 
       - name: Check
-        run: pnpm vp check
+        run: pnpm run check
 
       - name: Release runtime regression tests
         working-directory: apps/server

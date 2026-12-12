@@ -1935,7 +1935,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         // The settled turn's run no longer ingests, so the session persists late notices itself.
         const settled = threadState?.activeTurn !== turn;
         if (!settled) {
-        yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
+          yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
         }
         yield* emit({
           type: "turn_item.updated",

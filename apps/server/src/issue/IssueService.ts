@@ -281,9 +281,9 @@ const make = Effect.gen(function* () {
       : repositoryIdentities.resolve(project.workspaceRoot)
     ).pipe(
       Effect.zipWith(resolveStandaloneBindings(binding), (repositoryIdentity, standalone) => [
-            ...standalone,
-            ...resolveGitHostBindings({ ...project, repositoryIdentity }),
-          ]),
+        ...standalone,
+        ...resolveGitHostBindings({ ...project, repositoryIdentity }),
+      ]),
     );
 
   const listProjects = (filter: {

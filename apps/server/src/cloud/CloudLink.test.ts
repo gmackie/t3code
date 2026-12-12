@@ -157,13 +157,13 @@ const withService = <A, E>(
       Layer.mock(ServerConfig.ServerConfig)({} as ServerConfig.ServerConfig["Service"]),
       options.onHttpRequest
         ? Layer.succeed(
-        HttpClient.HttpClient,
-        HttpClient.make((request) =>
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
               Effect.succeed(
                 HttpClientResponse.fromWeb(request, options.onHttpRequest!(request.url, stored)),
               ),
             ),
-              )
+          )
         : FetchHttpClient.layer,
       NodeServices.layer,
       NodePlatformCrypto.layer,

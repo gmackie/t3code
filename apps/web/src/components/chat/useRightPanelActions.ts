@@ -137,7 +137,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
         "tool-call";
     if (!diffAvailable && !diffOpen && !retainsToolCallDiff) return false;
     if (diffOpen) return close(activeThreadRef);
-      onDiffPanelOpen?.();
+    onDiffPanelOpen?.();
     open(activeThreadRef, "diff");
   };
   const onToggleDiffStable = useStableCallback(onToggleDiff);

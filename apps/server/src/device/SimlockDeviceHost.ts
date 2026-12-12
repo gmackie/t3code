@@ -658,9 +658,9 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
       // A failed or interrupted open may still hold a lease: close the session either way.
       Effect.onError(() =>
         agentDevice(pending, ["close"]).pipe(
-              Effect.ignore,
-              Effect.andThen(fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore)),
-            ),
+          Effect.ignore,
+          Effect.andThen(fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore)),
+        ),
       ),
       Effect.mapError((error) =>
         error._tag === "DeviceHostUnavailableError"

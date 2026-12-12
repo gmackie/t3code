@@ -1674,18 +1674,18 @@ function walkList(list: ProseMirrorNode, listStart: number, acc: RichAccumulator
     // A copied slice that starts in a nested list keeps the parent item without its paragraph.
     if (first?.type.name === "paragraph") {
       const prefix = listItemPrefix(item, first.content.childCount === 0);
-    acc.runs.push({
-      kind: "prefix",
-      flatStart: acc.flat,
-      docLen: 0,
-      mdLen: prefix.length,
-      openLen: 0,
-      closeLen: 0,
-      pmPos: itemContentStart + 1,
-      mdStart: acc.md,
-    });
-    acc.value += prefix;
-    acc.md += prefix.length;
+      acc.runs.push({
+        kind: "prefix",
+        flatStart: acc.flat,
+        docLen: 0,
+        mdLen: prefix.length,
+        openLen: 0,
+        closeLen: 0,
+        pmPos: itemContentStart + 1,
+        mdStart: acc.md,
+      });
+      acc.value += prefix;
+      acc.md += prefix.length;
     }
     let childPos = itemContentStart;
     let firstBlock = true;

@@ -392,11 +392,11 @@ export function SettingsRow({
                 key,
                 target.sources[key] === "project" &&
                 !overrideChangesField(
-          target.settings[key],
-          environmentSettingsById.get(target.environmentId)?.[key],
-          settingField,
-    )
-      ? "environment"
+                  target.settings[key],
+                  environmentSettingsById.get(target.environmentId)?.[key],
+                  settingField,
+                )
+                  ? "environment"
                   : target.sources[key],
               ]),
             ) as ScopedSettingsTarget["sources"],
@@ -414,22 +414,22 @@ export function SettingsRow({
     ? []
     : projectOverrides(context, scopedKeys, settingField);
   const renderedReset = !writable ? null : isProjectScope && scopedKeys.length > 0 ? (
-      source === "project" || source === "mixed" ? (
-        <SettingResetButton
-          ariaLabel={
-            typeof title === "string"
-              ? gt`Reset ${{ title }} to default`
-              : gt`Reset override to default`
-          }
-          tooltip={gt`Reset to inherited value`}
-          onClick={() =>
-            onResetOverride ? onResetOverride() : clearOverrides(scopedKeys, settingField)
-          }
-        />
-      ) : null
-    ) : (
-      resetAction
-    );
+    source === "project" || source === "mixed" ? (
+      <SettingResetButton
+        ariaLabel={
+          typeof title === "string"
+            ? gt`Reset ${{ title }} to default`
+            : gt`Reset override to default`
+        }
+        tooltip={gt`Reset to inherited value`}
+        onClick={() =>
+          onResetOverride ? onResetOverride() : clearOverrides(scopedKeys, settingField)
+        }
+      />
+    ) : null
+  ) : (
+    resetAction
+  );
   const renderedControl =
     inertReason !== undefined && control ? (
       <SettingsInertControl
@@ -440,7 +440,7 @@ export function SettingsRow({
       </SettingsInertControl>
     ) : (
       control
-  );
+    );
   const customized =
     context !== null &&
     settingKeys.some((key) =>

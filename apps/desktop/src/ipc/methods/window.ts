@@ -514,8 +514,8 @@ export const readMedia = DesktopIpc.makeIpcMethod({
             // A decoded body can outgrow its Content-Length (gzip); collect the rest as chunks.
             if (buffer) chunks.push(buffer.subarray(0, size));
             buffer = null;
-          chunks.push(chunk);
-        }
+            chunks.push(chunk);
+          }
           size += chunk.byteLength;
         }
         const data = buffer

@@ -796,7 +796,7 @@ export const make = Effect.gen(function* () {
             publishedWait !== undefined &&
             publishedWait.identity === waitIdentity(snapshot.state, snapshot.subagentWait)
           ? { ...snapshot.state, updatedAt: publishedWait.updatedAt }
-        : snapshot.state;
+          : snapshot.state;
     // A fresh time makes the relay push again, which renews the activity's stale date.
     const state =
       heartbeatDue && projectedState !== null

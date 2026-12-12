@@ -505,9 +505,9 @@ const layerBase: Layer.Layer<
             const event = yield* keepRecordedAnswer(input);
             if (event.type !== "turn-item.updated") return event;
             const payload = yield* turnItemPositions.normalize(
-                  event.payload,
-                  event.payload.runId === null ? undefined : runOrdinals.get(event.payload.runId),
-                  event.payload.id === moveTurnItemToEnd,
+              event.payload,
+              event.payload.runId === null ? undefined : runOrdinals.get(event.payload.runId),
+              event.payload.id === moveTurnItemToEnd,
             );
             return { ...event, payload };
           }),

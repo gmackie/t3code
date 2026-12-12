@@ -5908,15 +5908,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             if (child.subagent === undefined && child.delegationId !== null) {
               const nativeTaskId = child.delegationId;
               const launched = context.subagents.get(nativeTaskId);
-                yield* emitSubagent(context, {
+              yield* emitSubagent(context, {
                 nativeTaskId,
-                  childSessionId: sessionId,
+                childSessionId: sessionId,
                 prompt: launched?.task.prompt ?? child.prompt,
                 title: launched?.task.title ?? child.title,
                 model: launched?.task.model ?? null,
-                  status: "running",
-                  result: child.result,
-                });
+                status: "running",
+                result: child.result,
+              });
               const subagent = context.subagents.get(nativeTaskId);
               if (subagent !== undefined) {
                 child.subagent = subagent;
@@ -6097,7 +6097,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               if (event.title !== undefined) child.title = event.title;
               if (event.status !== undefined) {
                 child.activityUnset = false;
-              yield* setNativeChildState(child, event.status, event.result);
+                yield* setNativeChildState(child, event.status, event.result);
               } else if (!known) {
                 child.activityUnset = true;
                 child.status = "completed";
@@ -7985,7 +7985,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     return existing !== undefined && isDetachableOpenPromptCommand(existing);
                   })();
                 if (!isRunningCommandProgress) {
-                context.replyOpen = true;
+                  context.replyOpen = true;
                   yield* cancelUnsettledReplyVerification(context);
                 }
               }
@@ -9332,8 +9332,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               }
             }
             return runRuntimeCallbackAtGeneration(
-            handlerGeneration,
-            projectAcpRuntimeSessionUpdateEffect(rawNotification),
+              handlerGeneration,
+              projectAcpRuntimeSessionUpdateEffect(rawNotification),
             );
           }).pipe(Effect.asVoid);
 
@@ -10186,11 +10186,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             .pipe(
               Effect.onError(() =>
                 Ref.get(candidateLifecycle).pipe(
-                      Effect.flatMap((lifecycle) =>
-                        lifecycle._tag === "Committed"
-                          ? Effect.void
-                          : Scope.close(replacementScope, Exit.void).pipe(Effect.ignore),
-                      ),
+                  Effect.flatMap((lifecycle) =>
+                    lifecycle._tag === "Committed"
+                      ? Effect.void
+                      : Scope.close(replacementScope, Exit.void).pipe(Effect.ignore),
+                  ),
                 ),
               ),
             );
@@ -10271,21 +10271,21 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         if (Result.isSuccess(initialStart)) {
           started = initialStart.success;
         } else {
-              const failedMethod =
-                "method" in initialStart.failure ? initialStart.failure.method : undefined;
-              if (
-                input.initialNativeThreadId === undefined ||
-                (failedMethod !== "session/load" && failedMethod !== "session/resume")
-              ) {
-                return yield* initialStart.failure;
-              }
-              yield* Ref.set(initialSessionActivationFailure, {
-                sessionId: input.initialNativeThreadId,
-                error: initialStart.failure,
-              });
-              itemIdentityVersion = 2;
-              yield* Ref.set(runtimeRestartRequired, false);
-              prepareClaimableTerminalEnvironment(yield* readMcpContext(input.threadId));
+          const failedMethod =
+            "method" in initialStart.failure ? initialStart.failure.method : undefined;
+          if (
+            input.initialNativeThreadId === undefined ||
+            (failedMethod !== "session/load" && failedMethod !== "session/resume")
+          ) {
+            return yield* initialStart.failure;
+          }
+          yield* Ref.set(initialSessionActivationFailure, {
+            sessionId: input.initialNativeThreadId,
+            error: initialStart.failure,
+          });
+          itemIdentityVersion = 2;
+          yield* Ref.set(runtimeRestartRequired, false);
+          prepareClaimableTerminalEnvironment(yield* readMcpContext(input.threadId));
           started = yield* startAcpRuntime(input.threadId);
         }
         yield* Ref.set(activeSessionId, started.sessionId);
@@ -12771,7 +12771,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     context.promptWireSettled = yield* Deferred.make<void, never>();
                     context.promptDispatched = yield* Deferred.make<void, never>();
                   }
-                    context.inactivityOutcomeCheck = checkPromptOutcome;
+                  context.inactivityOutcomeCheck = checkPromptOutcome;
                   if (promptInactivityTimeoutMillis !== undefined) {
                     const watchdog = context.inactivityWatchdog;
                     // Replacing an unsettled prompt does not record provider progress.
@@ -13076,7 +13076,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           // (includeSubagents) keep the session-wide answer they used before this probe existed.
           hasPendingBackgroundWorkForThread: (providerThread, options) =>
             options?.includeSubagents === true
-                ? sessionHasPendingBackgroundWork
+              ? sessionHasPendingBackgroundWork
               : Effect.sync(() =>
                   [...trailingTranscriptDrains].some(
                     (subagent) =>

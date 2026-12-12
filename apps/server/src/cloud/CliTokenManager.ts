@@ -573,7 +573,7 @@ export const make = Effect.gen(function* () {
 
   const clear = semaphore.withPermits(1)(
     secrets
-    .remove(CLOUD_CLI_OAUTH_TOKEN_SECRET)
+      .remove(CLOUD_CLI_OAUTH_TOKEN_SECRET)
       .pipe(Effect.mapError((cause) => new CloudCliCredentialRemovalError({ cause }))),
   );
 
