@@ -11,7 +11,14 @@ import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { ReviewSectionItem } from "./reviewModel";
 import { useReviewHeaderPresentation } from "./useReviewHeaderPresentation";
 import { T, useGT, Var, plural, part as gtPart } from "gt-react-native";
-import { type Ref, type ReactElement, useImperativeHandle, useRef, useState } from "react";
+import {
+  type Ref,
+  type ReactElement,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { Pressable, ScrollView, type NativeSyntheticEvent, StyleSheet, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,6 +38,7 @@ import {
 import { PaneListItem } from "../../components/ui/PaneListItem";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetPane } from "../../components/ui/SheetPane";
+import { Toast } from "../../components/ui/Toast";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useThreadDraftForThread } from "../../state/use-thread-composer-state";
 import { EnvironmentConnectionNotice } from "../connection/EnvironmentConnectionNotice";
@@ -55,7 +63,10 @@ import { useReviewDiffPrewarming } from "./useReviewDiffPrewarming";
 import { useReviewFileVisibility } from "./reviewFileVisibility";
 import { useReviewSections } from "./useReviewSections";
 import { useNativeReviewDiffBridge } from "./useNativeReviewDiffBridge";
-import { useReviewCommentSelectionController } from "./useReviewCommentSelectionController";
+import {
+  type ReviewSelectionActionState,
+  useReviewCommentSelectionController,
+} from "./useReviewCommentSelectionController";
 import { resolveReviewAvailability } from "./reviewAvailability";
 import { resolveSelectedReviewFileId } from "./reviewPaneSelection";
 import { buildReviewSectionMenu } from "./review-section-menu";
@@ -127,11 +138,15 @@ function ReviewHeader(
                     items: [
                       sectionAction(
                         props.sectionMenu.branchChanges,
-                        gt({ context: "diff section: branch changes" })`Changes`,
+                        gt({
+                          context: "diff section: branch changes",
+                        })`Changes`,
                       ),
                       sectionAction(
                         props.sectionMenu.workingTree,
-                        gt({ context: "diff section: working tree" })`Uncommitted`,
+                        gt({
+                          context: "diff section: working tree",
+                        })`Uncommitted`,
                       ),
                       sectionAction(props.sectionMenu.latestTurn, gt`Latest turn`),
                     ],
@@ -153,7 +168,9 @@ function ReviewHeader(
                     ? [
                         {
                           id: "turns",
-                          title: gt({ context: "agent turn, diff section menu" })`Turn`,
+                          title: gt({
+                            context: "agent turn, diff section menu",
+                          })`Turn`,
                           items: props.sectionMenu.turns.map((section) => ({
                             id: `section:${section.id}`,
                             title: section.title,
@@ -210,70 +227,138 @@ const ReviewNotice = function ReviewNotice(props: { readonly notice: string }) {
   );
 };
 
-function ReviewSelectionActionBar(props: {
+export function ReviewSelectionActionBar(props: {
   readonly bottomInset: number;
-  readonly title: string | null;
-  readonly onOpenComment: (() => void) | null;
+  readonly action: ReviewSelectionActionState | null;
   readonly onClear: () => void;
 }) {
   const gt = useGT();
-  if (!props.title) {
+  const action = props.action;
+  if (!action) {
     return null;
   }
 
-  const content = (
-    <>
-      <SymbolView
-        name={props.onOpenComment ? "text.bubble" : "line.3.horizontal.decrease.circle"}
-        size={16}
-        tintColorClassName="accent-primary-foreground"
-        type="monochrome"
-      />
-      <Text className="text-base font-t3-bold text-primary-foreground">{props.title}</Text>
-    </>
-  );
+  if (!action.onOpenComment && !action.onQuote) {
+    return (
+      <View
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          left: 18,
+          right: 18,
+          bottom: Math.max(props.bottomInset, 10) + 18,
+          flexDirection: "row",
+          justifyContent: "center",
+          gap: 10,
+        }}
+      >
+        <View className="h-12 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-5">
+          <SymbolView
+            name="line.3.horizontal.decrease.circle"
+            size={16}
+            tintColorClassName="accent-primary-foreground"
+            type="monochrome"
+          />
+          <Text className="text-base font-t3-bold text-primary-foreground">{action.title}</Text>
+        </View>
+        <Pressable
+          className="h-12 w-12 items-center justify-center rounded-full bg-primary"
+          accessibilityRole="button"
+          accessibilityLabel={gt`Clear selection`}
+          onPress={props.onClear}
+        >
+          <SymbolView
+            name="xmark"
+            size={16}
+            tintColorClassName="accent-primary-foreground"
+            type="monochrome"
+          />
+        </Pressable>
+      </View>
+    );
+  }
 
   return (
     <View
       pointerEvents="box-none"
       style={{
         position: "absolute",
-        left: 18,
-        right: 18,
-        bottom: Math.max(props.bottomInset, 10) + 18,
-        flexDirection: "row",
-        justifyContent: "center",
-        gap: 10,
+        left: 16,
+        right: 16,
+        bottom: Math.max(props.bottomInset, 10) + 14,
       }}
     >
-      {props.onOpenComment ? (
-        <Pressable
-          className="h-12 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-5"
-          accessibilityRole="button"
-          accessibilityLabel={props.title}
-          onPress={props.onOpenComment}
-        >
-          {content}
-        </Pressable>
-      ) : (
-        <View className="h-12 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-5">
-          {content}
+      <View className="gap-2.5 rounded-[22px] border border-border bg-card p-3">
+        <View className="flex-row items-center gap-2 pl-1">
+          <View className="min-w-0 flex-1 flex-row items-center gap-2">
+            <Text className="font-mono text-xs font-t3-bold text-foreground" numberOfLines={1}>
+              {action.title}
+            </Text>
+            {action.subtitle ? (
+              <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
+                {action.subtitle}
+              </Text>
+            ) : null}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Clear line selection`}
+            hitSlop={8}
+            className="h-7 w-7 items-center justify-center rounded-full bg-subtle-strong"
+            onPress={props.onClear}
+          >
+            <SymbolView
+              name="xmark"
+              size={12}
+              tintColorClassName="accent-foreground-muted"
+              type="monochrome"
+            />
+          </Pressable>
         </View>
-      )}
 
-      <Pressable
-        className="h-12 w-12 items-center justify-center rounded-full bg-primary"
-        accessibilityRole="button"
-        accessibilityLabel={gt`Clear selection`}
-        onPress={props.onClear}
-      >
-        <SymbolView
-          name="xmark"
-          size={16}
-          tintColorClassName="accent-primary-foreground"
-          type="monochrome"
-        />
-      </Pressable>
+        <View className="flex-row gap-2">
+          {action.onQuote ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Quote selection in composer`}
+              className="h-11 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-4"
+              onPress={action.onQuote}
+            >
+              <SymbolView
+                name="quote.bubble"
+                size={15}
+                tintColorClassName="accent-primary-foreground"
+                type="monochrome"
+              />
+              <Text className="text-sm font-t3-bold text-primary-foreground">
+                {gt({
+                  context: "verb, quotes selected code into the prompt",
+                })`Quote`}
+              </Text>
+            </Pressable>
+          ) : null}
+          {action.onOpenComment ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Comment on selection`}
+              className="h-11 flex-1 flex-row items-center justify-center gap-2 rounded-full border border-border bg-sheet px-4"
+              onPress={action.onOpenComment}
+            >
+              <SymbolView
+                name="text.bubble"
+                size={15}
+                tintColorClassName="accent-foreground"
+                type="monochrome"
+              />
+              <Text className="text-sm font-t3-bold text-foreground">
+                {gt({
+                  context: "verb, adds a comment on selected code",
+                })`Comment`}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
     </View>
   );
 }
@@ -434,7 +519,10 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const environment = useEnvironmentPresentation(environmentId);
   const retryEnvironment = useRetryEnvironment();
   const isEnvironmentReady = environment.presentation?.connection.phase === "connected";
-  const { draftMessage, draftContext } = useThreadDraftForThread({ environmentId, threadId });
+  const { draftMessage, draftContext } = useThreadDraftForThread({
+    environmentId,
+    threadId,
+  });
   const reviewCache = useReviewCacheForThread({ environmentId, threadId });
   const { selectedThreadCwd } = useSelectedThreadWorktree();
   const topContentInset = useContentTopInset();
@@ -530,13 +618,28 @@ export function ReviewSheet(props: ReviewSheetProps) {
       : undefined,
   });
   const { collapsedFileIds, toggleExpandedFile, toggleViewedFile, viewedFileIds } = fileVisibility;
+  const [quotedToastCount, setQuotedToastCount] = useState(0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- auto-dismisses the quote confirmation toast after a short delay
+  useEffect(() => {
+    if (quotedToastCount === 0) return;
+    const timer = setTimeout(() => setQuotedToastCount(0), 2200);
+    return () => clearTimeout(timer);
+  }, [quotedToastCount]);
   const commentSelection = useReviewCommentSelectionController({
     reviewKey,
     environmentId,
     threadId,
     selectedSection,
     nativeReviewDiffData,
+    onQuoted: () => setQuotedToastCount((count) => count + 1),
   });
+  const selectionBottomInset =
+    commentSelection.selectionAction === null
+      ? 0
+      : commentSelection.selectionAction.onQuote || commentSelection.selectionAction.onOpenComment
+        ? 128
+        : 80;
+  const effectiveBottomContentInset = bottomContentInset + selectionBottomInset;
   const reviewContentKey = selectedSection
     ? `${selectedSection.id}:${selectedRepository?.key ?? ""}`
     : null;
@@ -564,7 +667,10 @@ export function ReviewSheet(props: ReviewSheetProps) {
       return;
     }
     showcasedReviewDrawRef.current = showcaseReviewKey;
-    reportShowcaseSceneRendered({ scene: "review", themeId: nativeBridge.themeId });
+    reportShowcaseSceneRendered({
+      scene: "review",
+      themeId: nativeBridge.themeId,
+    });
   };
 
   const handleSelectRepository = (key: string | null) => {
@@ -643,7 +749,10 @@ export function ReviewSheet(props: ReviewSheetProps) {
     }
     selectDetail({
       name: "Thread",
-      params: { environmentId: String(environmentId), threadId: String(threadId) },
+      params: {
+        environmentId: String(environmentId),
+        threadId: String(threadId),
+      },
     });
   };
   const androidHeaderSubtitle = [
@@ -738,7 +847,10 @@ export function ReviewSheet(props: ReviewSheetProps) {
       {showChangedFilesPane ? (
         <Inspector
           revealKey={`${environmentId}:${threadId}`}
-          content={{ active: "changes", panes: [{ key: "changes", render: renderInspector }] }}
+          content={{
+            active: "changes",
+            panes: [{ key: "changes", render: renderInspector }],
+          }}
         />
       ) : null}
       <ReviewHeader
@@ -816,7 +928,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
                     contentResetKey={`${reviewCache.threadKey}:${reviewContentKey}`}
                     contentWidth={NATIVE_REVIEW_DIFF_CONTENT_WIDTH}
                     contentInsetTop={listHeader ? 0 : topContentInset}
-                    contentInsetBottom={bottomContentInset}
+                    contentInsetBottom={effectiveBottomContentInset}
                     nativeViewRef={nativeReviewDiffViewRef}
                     rowHeight={nativeReviewDiffStyle.rowHeight}
                     rowsJson={nativeBridge.rowsJson}
@@ -845,10 +957,16 @@ export function ReviewSheet(props: ReviewSheetProps) {
                   : undefined
               }
               contentInsetAdjustmentBehavior="never"
-              contentInset={{ top: topContentInset, bottom: bottomContentInset }}
+              contentInset={{
+                top: topContentInset,
+                bottom: effectiveBottomContentInset,
+              }}
               contentOffset={{ x: 0, y: -topContentInset }}
               automaticallyAdjustsScrollIndicatorInsets={false}
-              scrollIndicatorInsets={{ top: topContentInset, bottom: bottomContentInset }}
+              scrollIndicatorInsets={{
+                top: topContentInset,
+                bottom: effectiveBottomContentInset,
+              }}
               showsVerticalScrollIndicator={false}
               className="flex-1"
               refreshControl={
@@ -902,10 +1020,18 @@ export function ReviewSheet(props: ReviewSheetProps) {
           )}
           <ReviewSelectionActionBar
             bottomInset={insets.bottom}
-            title={commentSelection.selectionAction?.title ?? null}
-            onOpenComment={commentSelection.selectionAction?.onOpenComment ?? null}
+            action={commentSelection.selectionAction}
             onClear={commentSelection.clearSelection}
           />
+          {quotedToastCount > 0 ? (
+            <View
+              pointerEvents="none"
+              className="absolute inset-x-6 z-50"
+              style={{ bottom: insets.bottom + 12 }}
+            >
+              <Toast message={gt`Quoted in draft`} singleLine />
+            </View>
+          ) : null}
         </View>
       </ScreenContent>
     </>

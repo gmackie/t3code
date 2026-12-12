@@ -417,10 +417,12 @@ export const make = Effect.gen(function* () {
   const withRelayClientLog = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     relayClientLog ? Effect.withLogger(effect, relayClientLog) : effect;
 
-  const stopActive = Effect.gen(function* () {
+  const stopActive = Effect.uninterruptible(
+    Effect.gen(function* () {
     const active = yield* Ref.getAndSet(activeRef, null);
     yield* stopConnector(active);
-  });
+    }),
+  );
 
   const stopActiveT3 = Ref.getAndSet(activeT3Ref, null).pipe(
     Effect.tap((active) => Effect.sync(() => active?.session.close())),
@@ -508,18 +510,23 @@ export const make = Effect.gen(function* () {
   );
 
   // Keep the old connector until its replacement registers, preserving the relay connection.
-  const installPinnedRelayClient = Effect.gen(function* () {
-    if (yield* Ref.getAndSet(installInFlightRef, true)) return;
-    yield* Effect.logInfo("Installing the pinned relay client", {
+  const installPinnedRelayClient = Effect.acquireUseRelease(
+    Ref.getAndSet(installInFlightRef, true),
+    (alreadyInFlight) =>
+      alreadyInFlight
+        ? Effect.void
+        : Effect.logInfo("Installing the pinned relay client", {
       version: RelayClient.CLOUDFLARED_VERSION,
-    });
-    yield* relayClient.install.pipe(
+          }).pipe(
+            Effect.andThen(
+              relayClient.install.pipe(
       Effect.tap(() => Ref.set(lastInstallFailureAtRef, null)),
       Effect.flatMap((installed) =>
         reconcileSemaphore.withPermits(1)(
           Effect.gen(function* () {
             const desiredConfig = yield* Ref.get(desiredConfigRef);
-            if (!desiredConfig || desiredConfig.providerKind !== "cloudflare_tunnel") return;
+                      if (!desiredConfig || desiredConfig.providerKind !== "cloudflare_tunnel")
+                        return;
             const active = yield* Ref.get(activeRef);
             // Self-updated binaries share the pinned path; compare versions to detect replacements.
             if (
@@ -545,7 +552,10 @@ export const make = Effect.gen(function* () {
             const status = yield* reconcileConfig(desiredConfig);
             const next = yield* Ref.get(activeRef);
             if (!next) {
-              yield* Effect.logWarning("Relay client did not start after the update", status);
+                        yield* Effect.logWarning(
+                          "Relay client did not start after the update",
+                          status,
+                        );
               // The supervisor skips exits while detached; request recovery explicitly.
               const previousRunning = previous
                 ? yield* previous.child.isRunning.pipe(Effect.orElseSucceed(() => false))
@@ -580,9 +590,11 @@ export const make = Effect.gen(function* () {
             ),
           ),
       }),
-      Effect.ensuring(Ref.set(installInFlightRef, false)),
+              ),
+            ),
+          ),
+    (alreadyInFlight) => (alreadyInFlight ? Effect.void : Ref.set(installInFlightRef, false)),
     );
-  });
 
   const ensurePinnedRelayClient = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -1023,7 +1035,9 @@ export const make = Effect.gen(function* () {
       connectorScope,
       Effect.suspend(() => forgetRelayClient),
     );
-    const child = yield* spawner
+    const child = yield* Effect.uninterruptibleMask((restore) =>
+      restore(
+        spawner
       .spawn(
         ChildProcess.make(
           executable.executablePath,
@@ -1086,16 +1100,15 @@ export const make = Effect.gen(function* () {
             } satisfies CloudManagedEndpointRuntimeStatus),
           ),
         ),
-      );
-
-    if ("status" in child && child.status === "failed") {
-      return child;
-    }
-
-    if (!("status" in child)) {
-      // An interrupt before activeRef owns a supervised connector would leave its client open or unwatched.
-      yield* Effect.uninterruptibleMask((restore) =>
-        Effect.gen(function* () {
+          ),
+      ).pipe(
+        Effect.onInterrupt(() => Scope.close(connectorScope, Exit.void).pipe(Effect.ignore)),
+        // Same region as the spawn: an interrupt before activeRef owns the connector would
+        // leave its client open or unwatched.
+        Effect.tap((child) =>
+          "status" in child
+            ? Effect.void
+            : Effect.gen(function* () {
           forgetRelayClient = yield* relayClientLedger.track(Number(child.pid));
           const connector = {
             child,
@@ -1112,10 +1125,21 @@ export const make = Effect.gen(function* () {
           yield* Ref.set(activeRef, connector);
           yield* Effect.forkIn(restore(observeConnectorOutput(connector)), connectorScope);
           yield* Effect.forkIn(restore(superviseConnector(connector)), connectorScope);
-          yield* Effect.forkIn(restore(watchConnectorRegistration(connector)), connectorScope);
+                yield* Effect.forkIn(
+                  restore(watchConnectorRegistration(connector)),
+                  connectorScope,
+                );
           yield* Effect.forkIn(restore(watchConnectorReadiness(connector)), connectorScope);
         }),
+        ),
+      ),
       );
+
+    if ("status" in child && child.status === "failed") {
+      return child;
+    }
+
+    if (!("status" in child)) {
       return {
         status: "running",
         providerKind: "cloudflare_tunnel",

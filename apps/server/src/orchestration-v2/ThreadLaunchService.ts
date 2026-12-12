@@ -521,22 +521,35 @@ const make = Effect.gen(function* () {
         ? new ThreadLaunchRepositoryUnusableError({ ...attributes, cause: unusable.value })
         : new ThreadLaunchNotRepositoryError(attributes);
     }
-    const baseResolves =
-      hasBaseCommit ||
-      (yield* Effect.gen(function* () {
+    const resolvesIn = Effect.fnUntraced(function* (repository: string) {
         if (strategy.startFromOrigin === true) {
-          const remote = yield* git.resolveWorktreeBaseRemote({ cwd, refName: baseRef });
+        const remote = yield* git.resolveWorktreeBaseRemote({ cwd: repository, refName: baseRef });
           // The remote may have deleted the branch; ask it rather than trusting the name.
           if (
             remote !== null &&
-            (yield* git.fetchWorktreeBaseCommit({ cwd, refName: baseRef, remote })) !== null
+          (yield* git.fetchWorktreeBaseCommit({ cwd: repository, refName: baseRef, remote })) !==
+            null
           )
             return true;
         }
         // git worktree add accepts remote-tracking branches; let Git decide when any matching ref exists.
-        if (yield* git.hasRefNamed({ cwd, refName: baseRef })) return true;
-        return !(yield* git.hasCommit({ cwd, refName: "HEAD" }));
-      }).pipe(Effect.orElseSucceed(() => true)));
+      if (yield* git.hasRefNamed({ cwd: repository, refName: baseRef })) return true;
+      return !(yield* git.hasCommit({ cwd: repository, refName: "HEAD" }));
+    });
+    let baseResolves =
+      hasBaseCommit || (yield* resolvesIn(cwd).pipe(Effect.orElseSucceed(() => true)));
+    // A selected repository with the base starts there; the project folder falls back to its default branch.
+    for (const repository of taskPlan?.repositories ?? []) {
+      if (baseResolves) break;
+      baseResolves = yield* git
+        .hasCommit({ cwd: repository.path, refName: baseRef === "-" ? "@{-1}" : baseRef })
+        .pipe(
+          Effect.flatMap((hasCommit) =>
+            hasCommit ? Effect.succeed(true) : resolvesIn(repository.path),
+          ),
+          Effect.orElseSucceed(() => true),
+        );
+    }
     if (!baseResolves)
       return yield* new ThreadLaunchBaseRefError({
         projectId: project.id,
@@ -1410,6 +1423,7 @@ const make = Effect.gen(function* () {
                   ),
                 ),
             ),
+            // oxlint-disable-next-line t3code/no-unbounded-retry -- nothing else moves the run out of preparing; ends when storage recovers, the run settles another way, or the fiber is interrupted
             Effect.retry(
               Schedule.exponential("1 second").pipe(
                 Schedule.modifyDelay(({ duration }) =>
@@ -1448,8 +1462,9 @@ const make = Effect.gen(function* () {
     reservation: CommandId = input.commandId,
   ) {
     // Hold before forking, so a message sent once the launch returns sees the pending worktree.
-    const releaseWorkspace =
-      input.workspaceStrategy.type === "worktree" || input.reusedWorktree !== undefined
+    const holdsWorkspace =
+      input.workspaceStrategy.type === "worktree" || input.reusedWorktree !== undefined;
+    const releaseWorkspace = holdsWorkspace
         ? yield* setupTracker.holdWorkspace(threadId)
         : Effect.void;
     const preparation = Effect.gen(function* () {
@@ -1480,12 +1495,18 @@ const make = Effect.gen(function* () {
     });
     yield* preparation.pipe(
       Effect.onError((cause) =>
+        Effect.andThen(
+          // No run carries this failure, so the next message must not start in the checkout.
+          runId === null && holdsWorkspace && !Cause.hasInterruptsOnly(cause)
+            ? setupTracker.failWorkspace(threadId, failureDetail(Cause.squash(cause)))
+            : Effect.void,
         failPreparedRun(
           input,
           threadId,
           runId,
           Cause.hasInterruptsOnly(cause) ? "Worktree setup cancelled." : Cause.squash(cause),
         ),
+      ),
       ),
       Effect.ignoreCause,
       Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(reservation))),
@@ -1528,7 +1549,6 @@ const make = Effect.gen(function* () {
         commandId: input.commandId,
         instanceId: input.modelSelection.instanceId,
       });
-      return yield* Effect.gen(function* () {
         // Recover ids from accepted launch receipts before allocating; retries have no client id and new ids collide with receipts.
         const reusableLaunchReceipt =
           input.threadId === undefined &&
@@ -1631,17 +1651,13 @@ const make = Effect.gen(function* () {
                 interactionMode: input.interactionMode,
                 branch: initialBranch,
                 worktreePath: initialWorktreePath,
-                ...(input.toolOverrides === undefined
-                  ? {}
-                  : { toolOverrides: input.toolOverrides }),
+              ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
                 ...(input.group === undefined ? {} : { group: input.group }),
                 ...(input.importedNativeThread === undefined
                   ? {}
                   : { importedNativeThread: input.importedNativeThread }),
                 ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
-                ...(input.delegatedFrom === undefined
-                  ? {}
-                  : { delegatedFrom: input.delegatedFrom }),
+              ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
                 ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
                 createdBy: input.createdBy,
                 creationSource: input.creationSource,
@@ -1727,8 +1743,7 @@ const make = Effect.gen(function* () {
           Option.isSome(launchReceipt) &&
           workspaceStrategy.type === "worktree" &&
           committedThread.worktreePath === null;
-        const shouldSchedule =
-          runId !== null || Option.isNone(launchReceipt) || resumesEmptyWorktree;
+      const shouldSchedule = runId !== null || Option.isNone(launchReceipt) || resumesEmptyWorktree;
         if (shouldSchedule && (yield* reservePreparation(input.commandId))) {
           yield* Effect.gen(function* () {
             // An overlapping retry may have bound a worktree and released the reservation
@@ -1833,7 +1848,6 @@ const make = Effect.gen(function* () {
               : messageWasAlreadyAccepted,
           ...(messageSequence === undefined ? {} : { sequence: messageSequence }),
         };
-      });
     },
     // The message commits a preparing run that only this call schedules, so a
     // caller that goes away must not stop the launch between the two.

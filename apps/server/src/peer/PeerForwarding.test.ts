@@ -500,7 +500,9 @@ it.effect("an agent here works on a linked environment's threads within its own 
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("a policy lock stops existing links from reading threads or probing peers", () =>
+it.effect(
+  "a policy turning links off stops existing ones from reading threads or probing peers",
+  () =>
   Effect.scoped(
     Effect.gen(function* () {
       const seen = yield* Ref.make<Seen>(nothingSeen);
@@ -531,14 +533,12 @@ it.effect("a policy lock stops existing links from reading threads or probing pe
           ),
         ),
       );
-      yield* Context.get(linking, ServerSettings.ServerSettingsService).updateSettings({
-        linkedEnvironmentsEnabled: false,
-      });
       yield* readThread.pipe(Effect.provideContext(linking));
 
       const policy = {
         organization: "Example Corp",
-        lockedSettings: ["linkedEnvironmentsEnabled"],
+          lockedSettings: [],
+          limits: { linkedEnvironments: false },
       };
       const locked = yield* Layer.build(
         layerLinkingEnvironment(
@@ -548,7 +548,7 @@ it.effect("a policy lock stops existing links from reading threads or probing pe
             Context.get(linking, ServerSecretStore.ServerSecretStore),
           ),
           Layer.succeed(SqlClient.SqlClient, Context.get(linking, SqlClient.SqlClient)),
-          ServerSettings.layerTest({ linkedEnvironmentsEnabled: false }, policy),
+            ServerSettings.layerTest({}, policy),
         ),
       );
       yield* Ref.set(b.probes, 0);
@@ -578,10 +578,19 @@ it.effect("keeps a forwarded wait short and its retries scoped to the caller", (
       yield* linkTo(a.links, b, "auto");
       yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);
 
-      const waited = yield* a.call("thread:laptop-full", "t3_thread_wait", {
+      const overCap = yield* a.call("thread:laptop-full", "t3_thread_wait", {
         environmentId: box.environmentId,
         threadId: boxThread,
         timeoutMs: 600_000,
+      });
+      expect(failureOf(overCap)).toMatchObject({ code: "invalid_request" });
+      expect(failureOf(overCap)?.message).toContain("45000");
+      expect((yield* Ref.get(seen)).waits).toEqual([]);
+
+      const waited = yield* a.call("thread:laptop-full", "t3_thread_wait", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+        timeoutMs: 45_000,
       });
       expect(waited.structuredContent).toEqual({
         threadId: boxThread,
@@ -589,7 +598,6 @@ it.effect("keeps a forwarded wait short and its retries scoped to the caller", (
         status: "completed",
         timedOut: false,
       });
-      // One capped piece, so the caller's MCP request returns before its client times out.
       expect((yield* Ref.get(seen)).waits.map(({ timeoutMs }) => timeoutMs)).toEqual([45_000]);
 
       const send = (caller: string, clientRequestId: string) =>

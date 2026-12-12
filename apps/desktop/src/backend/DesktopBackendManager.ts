@@ -845,10 +845,13 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
     });
   });
 
-  const start: Effect.Effect<void> = Effect.suspend(() =>
+  const startWith = (fromRestart: boolean): Effect.Effect<void> =>
+    Effect.suspend(() =>
     mutex.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* SubscriptionRef.get(state);
+          // A stop that ran while this restart waited for the lock wins.
+          if (fromRestart && !current.desiredRunning) return;
         if (Option.isSome(current.active)) {
           if (!current.desiredRunning) {
             yield* SubscriptionRef.update(state, (latest) => ({
@@ -891,7 +894,9 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           desiredRunning: true,
           ready: false,
           config: Option.some(config.value),
-          preflightFailureAttempt: resetFatalPreflightCounter ? 0 : latest.preflightFailureAttempt,
+            preflightFailureAttempt: resetFatalPreflightCounter
+              ? 0
+              : latest.preflightFailureAttempt,
         }));
 
         const preflightFailure = config.value.preflightFailure;
@@ -946,7 +951,9 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           return;
         }
         yield* SubscriptionRef.update(state, (latest) =>
-          latest.preflightFailureAttempt === 0 ? latest : { ...latest, preflightFailureAttempt: 0 },
+            latest.preflightFailureAttempt === 0
+              ? latest
+              : { ...latest, preflightFailureAttempt: 0 },
         );
 
         if (!entryExists) {
@@ -1187,6 +1194,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
       }),
     ),
   ).pipe(Effect.withSpan("desktop.backendInstance.start", { attributes: { id: spec.id } }));
+  const start = startWith(false);
 
   const scheduleRestart = Effect.fn("desktop.backendInstance.scheduleRestart")(function* (
     reason: string,
@@ -1233,7 +1241,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                 ] as const;
               }),
             ),
-            Effect.flatMap((shouldRestart) => (shouldRestart ? start : Effect.void)),
+            Effect.flatMap((shouldRestart) => (shouldRestart ? startWith(true) : Effect.void)),
             Effect.catchCause((cause) =>
               logInstanceError("desktop backend restart fiber failed", {
                 cause: Cause.pretty(cause),

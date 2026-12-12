@@ -12,7 +12,11 @@ import {
   type ServerSettings,
   type ThreadToolOverrides,
 } from "@t3tools/contracts";
-import { applyThreadToolOverrides, isSkillDisabled } from "@t3tools/shared/agentTools";
+import {
+  applyThreadToolOverrides,
+  isSkillDisabled,
+  isT3McpServer,
+} from "@t3tools/shared/agentTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
@@ -36,21 +40,32 @@ export function resolveAgentTools(
     .filter(([, server]) => server.enabled)
     .map(([name, server]) => ({ name, transport: server.transport }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
-  return agentTools(servers, effective.disabledSkills);
+  // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
+  const agentServersOff = settings.disabledAgentMcpServers.filter(
+    (name) => !isT3McpServer(settings, name),
+  );
+  return agentTools(servers, effective.disabledSkills, agentServersOff);
 }
 
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
+  agentServersOff: ReadonlyArray<string> = [],
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
+  const disabledAgentMcpServers = [...new Set(agentServersOff)].toSorted();
   const fingerprint =
-    servers.length === 0 && disabledSkills.length === 0
+    servers.length === 0 && disabledSkills.length === 0 && disabledAgentMcpServers.length === 0
       ? ""
       : NodeCrypto.createHash("sha256")
-          .update(JSON.stringify({ servers, disabledSkills }))
+          .update(JSON.stringify({ servers, disabledSkills, disabledAgentMcpServers }))
           .digest("hex");
-  return { servers, disabledSkills, fingerprint };
+  return {
+    servers,
+    disabledSkills,
+    ...(disabledAgentMcpServers.length === 0 ? {} : { disabledAgentMcpServers }),
+    fingerprint,
+  };
 }
 
 /**

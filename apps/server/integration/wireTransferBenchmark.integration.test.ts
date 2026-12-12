@@ -9,7 +9,7 @@ import * as ProjectKnowledge from "../src/project/ProjectKnowledge.ts";
 import * as ReverseWorkbench from "../src/reverse/ReverseWorkbench.ts";
 import * as ServerConfigDiscovery from "../src/environment/ServerConfigDiscovery.ts";
 import * as SystemsService from "../src/systems/SystemsService.ts";
-// @effect-diagnostics nodeBuiltinImport:off - Measures real local HTTP, SSE, and WebSocket sockets.
+// oxlint-disable effecttsgo/node-builtin-import -- Measures real local HTTP, SSE, and WebSocket sockets.
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - Ceremonies settle inside IPC handlers, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- Ceremonies settle inside IPC handlers, outside an Effect runtime.
 import type {
   IpcMainEvent,
   IpcMainInvokeEvent,

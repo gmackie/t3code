@@ -1,3 +1,4 @@
+import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "vite-plus/test";
@@ -171,95 +172,98 @@ function startWithMissingWorktree(
       : Effect.fail(createWorktreeFailure),
   );
   const listLocalBranchNames = vi.fn(() => Effect.succeed(["feature/restore"]));
-  const layer = ProviderTurnStart.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
-          runForThread: () => Effect.succeed({ status: "no-script" }),
-        }),
-        Layer.mock(ThreadWorktreeRestore)({
-          markSetupPending: () => Effect.void,
-          pendingSetup: () => Effect.undefined,
-          setupDone: () => Effect.void,
-          runSetupOnce: (_worktreePath, setup) => setup,
-        }),
-        Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({}),
-        Layer.mock(EventSink.EventSinkV2)({ writeIfRunCurrent }),
-        IdAllocator.layer,
-        Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
-        FileSystem.layerNoop({
-          exists: () => Effect.succeed(worktreeExists),
-          realPath: (target: string) => {
-            const resolved = realPaths[normalize(target)];
-            return resolved === undefined
-              ? Effect.fail(
-                  PlatformError.systemError({
-                    _tag: "NotFound",
-                    module: "FileSystem",
-                    method: "realPath",
-                    pathOrDescriptor: target,
-                  }),
-                )
-              : Effect.succeed(resolved);
-          },
-        }),
-        layerWorktreeLocation(),
-        layerNoTaskFolders,
-        Layer.mock(GitWorkflow.GitWorkflowService)({
-          pruneWorktrees,
-          createWorktree,
-          listLocalBranchNames,
-        }),
-        Layer.mock(ProjectService.ProjectService)({
-          getById: () =>
-            Effect.succeedSome({ workspaceRoot: "/tmp/provider-turn-start-project" } as never),
-        }),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getForkSourceRunIds: () => Effect.succeed(projection.runs.map((run) => run.id)),
-          getThreadRecords: () => {
-            projectionReadCount += 1;
-            return Effect.succeed(projection);
-          },
-          getTurnStartContext: () => {
-            projectionReadCount += 1;
-            return Effect.succeed({
-              ...projection,
-              routableSubagents: (projection.subagents ?? [])
-                .filter(
-                  (subagent) =>
-                    subagent.origin === "provider_native" && subagent.status === "completed",
-                )
-                .map(({ childThreadId, providerThreadId }) => ({
-                  childThreadId,
-                  providerThreadId,
-                })),
-              hasConversation: projection.messages.some(
-                (m) =>
-                  m.role === "user" &&
-                  (m.text.trim().toLowerCase() !== "/compact" || m.attachments.length > 0),
-              ),
-            });
-          },
-          getInheritedBackgroundTurnItems: () => {
-            projectionReadCount += 1;
-            return Effect.fail(
-              new ProjectionStore.ProjectionStoreReadError({
-                threadId,
-                cause: "simulated inherited-background projection failure",
-              }),
-            );
-          },
-          getThread: () => Effect.succeed(projection.thread),
-        }),
-        Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
-        Layer.mock(ProviderAuthService.ProviderAuthService)({
-          tryHandlePromptCommand: () => Effect.succeed(false),
-        }),
-        Layer.mock(RunExecutionService.RunExecutionServiceV2)({ startRootRun }),
-        Layer.mock(RuntimePolicy.RuntimePolicyV2)({}),
+  const layer = ProviderTurnStart.layer
+    .pipe(
+      Layer.provide(BackgroundCompactionService.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
+            runForThread: () => Effect.succeed({ status: "no-script" }),
+          }),
+          Layer.mock(ThreadWorktreeRestore)({
+            markSetupPending: () => Effect.void,
+            pendingSetup: () => Effect.undefined,
+            setupDone: () => Effect.void,
+            runSetupOnce: (_worktreePath, setup) => setup,
+          }),
+          Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({}),
+          Layer.mock(EventSink.EventSinkV2)({ writeIfRunCurrent }),
+          IdAllocator.layer,
+          Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
+          FileSystem.layerNoop({
+            exists: () => Effect.succeed(worktreeExists),
+            realPath: (target: string) => {
+              const resolved = realPaths[normalize(target)];
+              return resolved === undefined
+                ? Effect.fail(
+                    PlatformError.systemError({
+                      _tag: "NotFound",
+                      module: "FileSystem",
+                      method: "realPath",
+                      pathOrDescriptor: target,
+                    }),
+                  )
+                : Effect.succeed(resolved);
+            },
+          }),
+          layerWorktreeLocation(),
+          layerNoTaskFolders,
+          Layer.mock(GitWorkflow.GitWorkflowService)({
+            pruneWorktrees,
+            createWorktree,
+            listLocalBranchNames,
+          }),
+          Layer.mock(ProjectService.ProjectService)({
+            getById: () =>
+              Effect.succeedSome({ workspaceRoot: "/tmp/provider-turn-start-project" } as never),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getForkSourceRunIds: () => Effect.succeed(projection.runs.map((run) => run.id)),
+            getThreadRecords: () => {
+              projectionReadCount += 1;
+              return Effect.succeed(projection);
+            },
+            getTurnStartContext: () => {
+              projectionReadCount += 1;
+              return Effect.succeed({
+                ...projection,
+                routableSubagents: (projection.subagents ?? [])
+                  .filter(
+                    (subagent) =>
+                      subagent.origin === "provider_native" && subagent.status === "completed",
+                  )
+                  .map(({ childThreadId, providerThreadId }) => ({
+                    childThreadId,
+                    providerThreadId,
+                  })),
+                hasConversation: projection.messages.some(
+                  (m) =>
+                    m.role === "user" &&
+                    (m.text.trim().toLowerCase() !== "/compact" || m.attachments.length > 0),
+                ),
+              });
+            },
+            getInheritedBackgroundTurnItems: () => {
+              projectionReadCount += 1;
+              return Effect.fail(
+                new ProjectionStore.ProjectionStoreReadError({
+                  threadId,
+                  cause: "simulated inherited-background projection failure",
+                }),
+              );
+            },
+            getThread: () => Effect.succeed(projection.thread),
+          }),
+          Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
+          Layer.mock(ProviderAuthService.ProviderAuthService)({
+            tryHandlePromptCommand: () => Effect.succeed(false),
+          }),
+          Layer.mock(RunExecutionService.RunExecutionServiceV2)({ startRootRun }),
+          Layer.mock(RuntimePolicy.RuntimePolicyV2)({}),
+        ),
       ),
-    ),
-  );
+    )
+    .pipe(Layer.provide(NodeCrypto.layer));
 
   const start = Effect.gen(function* () {
     return yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2)
@@ -1438,110 +1442,113 @@ function makeLocalCommandHarness(input: {
   const recreatedBeforeDispatch = { pending: input.recreatedBeforeDispatch === true };
   const markSetupPending = vi.fn(() => Effect.void);
   const setupDone = vi.fn<ThreadWorktreeRestore["Service"]["setupDone"]>(() => Effect.void);
-  const layer = ProviderTurnStart.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
-          prepareProviderHandoff,
-        }),
-        Layer.mock(EventSink.EventSinkV2)({
-          writeIfRunCurrent,
-          write: ({ events: incoming }) =>
-            Effect.sync(() => {
-              for (const event of incoming) {
-                events.push(event);
-                projection = ProjectionStore.applyToProjection(projection, event);
-              }
-              return [];
-            }),
-        }),
-        IdAllocator.layer,
-        Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
-        Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
-          runForThread: input.runSetup ?? (() => Effect.succeed({ status: "no-script" })),
-        }),
-        Layer.mock(ThreadWorktreeRestore)({
-          markSetupPending,
-          setupDone,
-          runSetupOnce: (_worktreePath, setup) => setup,
-          pendingSetup: () =>
-            Effect.sync(() => {
-              if (!recreatedBeforeDispatch.pending || input.worktreePath === undefined) return;
-              recreatedBeforeDispatch.pending = false;
-              return {
-                project: {
-                  workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
-                } as never,
-                worktreePath: input.worktreePath,
-              };
-            }),
-        }),
-        layerWorktreeLocation(input.worktreesDir),
-        layerNoTaskFolders,
-        input.fileSystem === undefined
-          ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
-          : Layer.succeed(FileSystem.FileSystem, input.fileSystem),
-        input.gitWorkflow === undefined
-          ? Layer.mock(GitWorkflow.GitWorkflowService)({
-              pruneWorktrees: () => Effect.void,
-              listLocalBranchNames: () => Effect.succeed(["feature/restore"]),
-              createWorktree,
-              updateWorktreeSubmodules,
-            })
-          : Layer.succeed(GitWorkflow.GitWorkflowService, input.gitWorkflow),
-        Layer.mock(ProjectService.ProjectService)({
-          getById: () =>
-            Effect.succeedSome({
-              workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
-            } as never),
-        }),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getForkSourceRunIds: () => Effect.succeed(parentRecords.runs.map((run) => run.id)),
-          getThreadRecords,
-          getTurnStartContext,
-          getTurnItem: () => Effect.succeed(null),
-          getInheritedBackgroundTurnItems,
-          getThread,
-          getRun,
-          getTurnStartHistory: () =>
-            input.sideChat !== undefined || input.previousTurn !== undefined
-              ? Effect.succeed([])
-              : Effect.fail(
-                  new ProjectionStore.ProjectionStoreReadError({
-                    threadId,
-                    cause: input.historyReadFailureAfterFallback,
-                  }),
-                ),
-        }),
-        Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
-          open,
-          get: () =>
-            Effect.succeed(
-              input.previousTurn?.liveSession === false
-                ? Option.none()
-                : Option.some({
-                    driver: providerThread.driver,
-                    providerSessionId,
-                    interruptTurn,
-                  } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime),
-            ),
-        }),
-        Layer.mock(ProviderAuthService.ProviderAuthService)({ tryHandlePromptCommand }),
-        Layer.mock(RunExecutionService.RunExecutionServiceV2)({
-          startRootRun,
-          forkBaseline: () => Effect.succeed(Effect.void),
-        }),
-        Layer.succeed(ProviderUsageAnalytics.ProviderTurnAnalytics, {
-          runStarted: () => Effect.void,
-          turnCompleted: () => Effect.void,
-          runSettled: (report) => Effect.sync(() => void settledRuns.push(report.status)),
-        }),
-        Layer.mock(RuntimePolicy.RuntimePolicyV2)({
-          resolve: resolveRuntimePolicy,
-        }),
+  const layer = ProviderTurnStart.layer
+    .pipe(
+      Layer.provide(BackgroundCompactionService.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
+            prepareProviderHandoff,
+          }),
+          Layer.mock(EventSink.EventSinkV2)({
+            writeIfRunCurrent,
+            write: ({ events: incoming }) =>
+              Effect.sync(() => {
+                for (const event of incoming) {
+                  events.push(event);
+                  projection = ProjectionStore.applyToProjection(projection, event);
+                }
+                return [];
+              }),
+          }),
+          IdAllocator.layer,
+          Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
+          Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
+            runForThread: input.runSetup ?? (() => Effect.succeed({ status: "no-script" })),
+          }),
+          Layer.mock(ThreadWorktreeRestore)({
+            markSetupPending,
+            setupDone,
+            runSetupOnce: (_worktreePath, setup) => setup,
+            pendingSetup: () =>
+              Effect.sync(() => {
+                if (!recreatedBeforeDispatch.pending || input.worktreePath === undefined) return;
+                recreatedBeforeDispatch.pending = false;
+                return {
+                  project: {
+                    workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+                  } as never,
+                  worktreePath: input.worktreePath,
+                };
+              }),
+          }),
+          layerWorktreeLocation(input.worktreesDir),
+          layerNoTaskFolders,
+          input.fileSystem === undefined
+            ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
+            : Layer.succeed(FileSystem.FileSystem, input.fileSystem),
+          input.gitWorkflow === undefined
+            ? Layer.mock(GitWorkflow.GitWorkflowService)({
+                pruneWorktrees: () => Effect.void,
+                listLocalBranchNames: () => Effect.succeed(["feature/restore"]),
+                createWorktree,
+                updateWorktreeSubmodules,
+              })
+            : Layer.succeed(GitWorkflow.GitWorkflowService, input.gitWorkflow),
+          Layer.mock(ProjectService.ProjectService)({
+            getById: () =>
+              Effect.succeedSome({
+                workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+              } as never),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getForkSourceRunIds: () => Effect.succeed(parentRecords.runs.map((run) => run.id)),
+            getThreadRecords,
+            getTurnStartContext,
+            getTurnItem: () => Effect.succeed(null),
+            getInheritedBackgroundTurnItems,
+            getThread,
+            getRun,
+            getTurnStartHistory: () =>
+              input.sideChat !== undefined || input.previousTurn !== undefined
+                ? Effect.succeed([])
+                : Effect.fail(
+                    new ProjectionStore.ProjectionStoreReadError({
+                      threadId,
+                      cause: input.historyReadFailureAfterFallback,
+                    }),
+                  ),
+          }),
+          Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+            open,
+            get: () =>
+              Effect.succeed(
+                input.previousTurn?.liveSession === false
+                  ? Option.none()
+                  : Option.some({
+                      driver: providerThread.driver,
+                      providerSessionId,
+                      interruptTurn,
+                    } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime),
+              ),
+          }),
+          Layer.mock(ProviderAuthService.ProviderAuthService)({ tryHandlePromptCommand }),
+          Layer.mock(RunExecutionService.RunExecutionServiceV2)({
+            startRootRun,
+            forkBaseline: () => Effect.succeed(Effect.void),
+          }),
+          Layer.succeed(ProviderUsageAnalytics.ProviderTurnAnalytics, {
+            runStarted: () => Effect.void,
+            turnCompleted: () => Effect.void,
+            runSettled: (report) => Effect.sync(() => void settledRuns.push(report.status)),
+          }),
+          Layer.mock(RuntimePolicy.RuntimePolicyV2)({
+            resolve: resolveRuntimePolicy,
+          }),
+        ),
       ),
-    ),
-  );
+    )
+    .pipe(Layer.provide(NodeCrypto.layer));
   return {
     layer,
     interruptRun,
@@ -1596,6 +1603,7 @@ function layerStartEffectWorker(
     Layer.provide(
       Layer.mergeAll(
         harness.layer,
+        BackgroundCompactionService.layer,
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
         Layer.mock(ProviderTurnControlService.ProviderTurnControlServiceV2)(control),
         Layer.mock(RunFinalizationService.RunFinalizationService)({}),

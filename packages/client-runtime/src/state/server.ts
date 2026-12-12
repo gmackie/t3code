@@ -1250,6 +1250,31 @@ const usageSummaryPersistence: QueryPersistence<UsageSummary> = {
       : baseUsageSummaryPersistence.save(environmentId, key, value),
 };
 
+const agentMcpServersOffWriting = new Map<EnvironmentId, ReadonlyArray<string>>();
+
+/**
+ * Settings arrays are replaced whole and the settings stream lags a write, so each turn-off or
+ * turn-on builds on this client's previous write until it settles. Another device can still race.
+ */
+export async function writeAgentMcpServerOff<A>(
+  environmentId: EnvironmentId,
+  current: ReadonlyArray<string>,
+  change: { readonly server: string; readonly off: boolean },
+  write: (disabledAgentMcpServers: ReadonlyArray<string>) => Promise<A>,
+): Promise<A> {
+  const base = agentMcpServersOffWriting.get(environmentId) ?? current;
+  const others = base.filter((name) => name !== change.server);
+  const next = change.off ? [...others, change.server] : others;
+  agentMcpServersOffWriting.set(environmentId, next);
+  try {
+    return await write(next);
+  } finally {
+    if (agentMcpServersOffWriting.get(environmentId) === next) {
+      agentMcpServersOffWriting.delete(environmentId);
+    }
+  }
+}
+
 export function createServerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
     EnvironmentRegistry.EnvironmentRegistry | Persistence.EnvironmentCacheStore | R,
@@ -1459,8 +1484,8 @@ export function createServerEnvironmentAtoms<R, E>(
 
             const supportsProgress =
               currentConfig?.environment.capabilities.serverSelfUpdateProgress === true;
-            const updateResult: ServerSelfUpdateResult = supportsProgress
-              ? yield* Effect.gen(function* () {
+            let updateResult: ServerSelfUpdateResult;
+            if (supportsProgress) {
                   let receivedProgress = false;
                   const terminal = yield* Ref.make<Option.Option<ServerSelfUpdateResult>>(
                     Option.none(),
@@ -1508,14 +1533,13 @@ export function createServerEnvironmentAtoms<R, E>(
                     (selfUpdateMethod === "boot-service" || selfUpdateMethod === "respawn")
                       ? { targetVersion, method: selfUpdateMethod }
                       : undefined;
-                  return yield* resolveServerUpdateProgressResult(
+              updateResult = yield* resolveServerUpdateProgressResult(
                     targetVersion,
                     yield* Ref.get(terminal),
                     streamExit,
                     accepted,
                   );
-                })
-              : yield* Effect.gen(function* () {
+            } else {
                   const selfUpdateMethod = currentConfig?.environment.capabilities.serverSelfUpdate;
                   const exit = yield* environmentRegistry
                     .run(
@@ -1528,19 +1552,19 @@ export function createServerEnvironmentAtoms<R, E>(
                     )
                     .pipe(Effect.exit);
                   if (Exit.isSuccess(exit)) {
-                    return exit.value;
-                  }
-                  if (
+                updateResult = exit.value;
+              } else if (
                     (selfUpdateMethod === "boot-service" || selfUpdateMethod === "respawn") &&
                     isLegacyUpdateHandoffLoss(exit.cause)
                   ) {
                     // Older servers can tear down the transport before their
                     // unary acknowledgement arrives. Treat only that transport
                     // loss as a handoff, then prove it by waiting for target ready.
-                    return { targetVersion, method: selfUpdateMethod };
-                  }
+                updateResult = { targetVersion, method: selfUpdateMethod };
+              } else {
                   return yield* Effect.failCause(exit.cause);
-                });
+              }
+            }
 
             if (
               updateResult.method === "desktop-app" &&

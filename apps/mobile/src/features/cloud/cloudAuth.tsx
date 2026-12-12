@@ -1,4 +1,5 @@
 import { ClerkProvider, getClerkInstance, useAuth, useUser } from "@clerk/expo";
+import { resourceCache } from "@clerk/expo/resource-cache";
 import { tokenCache } from "@clerk/expo/token-cache";
 import type { ReactNode } from "react";
 
@@ -39,7 +40,12 @@ if (oidcSessionStore) {
   // The same native singleton ClerkProvider renders with, so the service
   // observes it for the app's lifetime without a React subscription.
   cloudAccountService.attach(
-    clerkSignInSource(getClerkInstance({ publishableKey: clerkPublishableKey })),
+    clerkSignInSource(
+      getClerkInstance({
+        publishableKey: clerkPublishableKey,
+        __experimental_resourceCache: resourceCache,
+      }),
+    ),
   );
 } else {
   // Without cloud config no account can ever activate, so drop anything a
@@ -52,7 +58,11 @@ export function CloudAuthProvider(props: { readonly children: ReactNode }) {
     return props.children;
   }
   return (
-    <ClerkProvider publishableKey={clerkPublishableKey} tokenCache={tokenCache}>
+    <ClerkProvider
+      publishableKey={clerkPublishableKey}
+      tokenCache={tokenCache}
+      __experimental_resourceCache={resourceCache}
+    >
       {props.children}
     </ClerkProvider>
   );
