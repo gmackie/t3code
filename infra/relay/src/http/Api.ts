@@ -61,6 +61,7 @@ import {
   RelayHostRequestInvalidError,
   RelayHostRequestNotFoundError,
   RelayHostRequestRateLimitedError,
+  RelayMobileDeviceNotRegisteredError,
 } from "@t3tools/contracts/relay";
 import {
   normalizeRelayIssuer,
@@ -840,7 +841,8 @@ export const layerMobileApi = HttpApiBuilder.group(
       )
       .handle(
         "registerLiveActivity",
-        Effect.fn("relay.api.mobile.registerLiveActivity")(function* (args) {
+        Effect.fn("relay.api.mobile.registerLiveActivity")(
+          function* (args) {
           const { payload } = args;
           const { userId, token } = yield* RelayClientPrincipal;
           const proofKeyThumbprint = yield* requireDpopPrincipalScope("mobile:registration");
@@ -848,7 +850,16 @@ export const layerMobileApi = HttpApiBuilder.group(
             expectedAccessToken: token,
           }).pipe(Effect.provideService(DpopProofs.DpopProofReplay, dpopProofs));
           return yield* registrations.registerLiveActivity({ userId, payload });
-        }, mapRelayCommonApiErrors("invalid_dpop")),
+          },
+          mapRelayCommonApiErrors("invalid_dpop"),
+          mapErrorTags({
+            LiveActivityDeviceNotRegisteredError: (_error, traceId) =>
+              new RelayMobileDeviceNotRegisteredError({
+                code: "mobile_device_not_registered",
+                traceId,
+              }),
+          }),
+        ),
       )
       .handle(
         "getAgentActivitySnapshot",

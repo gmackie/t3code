@@ -85,7 +85,7 @@ const layerLinkProofRoutes = HttpApiBuilder.layer(LinkProofTestApi).pipe(
   Layer.provide(EnvironmentKeys.layer),
   Layer.provide(
     Layer.mock(ConnectReachability.ConnectReachability)({
-      latest: Effect.succeedNone,
+      latest: () => Effect.succeedNone,
       check: Effect.succeed({
         status: "unreachable",
         checkedAt: "2026-01-01T00:00:00.000Z",

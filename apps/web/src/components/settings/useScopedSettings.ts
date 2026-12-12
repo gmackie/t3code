@@ -87,12 +87,19 @@ function useRunScopedPlan() {
       );
     appAtomRegistry.update(pendingScopedWritesAtom, (writes) => [
       ...writes,
-      ...plan.serverWrites.map(({ environmentId, patch }) => ({ save, environmentId, patch })),
+      ...plan.serverWrites.map((write) => ({ ...write, save, plan: planner })),
     ]);
     return writeScopedSettings(
       environments,
       planner,
       async (request) => {
+        appAtomRegistry.update(pendingScopedWritesAtom, (writes) =>
+          writes.map((write) =>
+            write.save === save && write.environmentId === request.environmentId
+              ? { ...write, patch: request.input.patch, plan: undefined }
+              : write,
+          ),
+        );
         const missing = requiredScopesForServerSettingsPatch(
           request.input.patch,
           readSettings(request.environmentId) ?? undefined,
@@ -169,10 +176,10 @@ export function useUpdateScopedSettings() {
 export function useClearScopedSettings() {
   const context = useOptionalSettingsScope();
   const run = useRunScopedPlan();
-  return (keys: readonly ProjectScopedServerSettingKey[]) => {
+  return (keys: readonly ProjectScopedServerSettingKey[], field?: string) => {
     if (context === null) return;
     void run(context.environments, (current) =>
-      planScopedSettingsClear(context.scope, current, keys),
+      planScopedSettingsClear(context.scope, current, keys, field),
     );
   };
 }
@@ -183,9 +190,12 @@ export function useClearProjectOverrides() {
   return (
     entries: readonly ProjectOverrideEntry[],
     keys: readonly ProjectScopedServerSettingKey[],
+    field?: string,
   ) => {
     if (context === null) return;
-    void run(context.environments, (current) => planProjectOverridesClear(current, entries, keys));
+    void run(context.environments, (current) =>
+      planProjectOverridesClear(current, entries, keys, field),
+    );
   };
 }
 
