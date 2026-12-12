@@ -13,7 +13,9 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as Instance from "../../../environment/InstanceOperations.ts";
+import * as LinkedMcp from "../../../environment/LinkedMcp.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -139,7 +141,7 @@ const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
 const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
   ...mcpShared,
   description:
-    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Live full-access or default caller only. `command` (+ `args`, `env`) or `url` (+ `headers`, `oauth` for a client the user registered with a server that needs one, such as Google's). Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. With `projectId`, that project only; there `{ enabled }` alone switches the environment's server.",
+    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Requires full access and default interaction mode. `command` (+ `args`, `env`) or `url` (+ `headers`, `oauth` for a client the user registered with a server that needs one, such as Google's). Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. Use only `{ enabled }` to toggle without replacing settings. With `projectId`, change just that project.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
@@ -150,7 +152,57 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+const instance = {
+  ...shared,
+  dependencies: [...shared.dependencies, Instance.InstanceOperations],
+};
+const instanceOnly = () =>
+  McpInvocationContext.hiddenFromOutsideClients() || McpInvocationContext.linkedCallersOnly();
+const EnvironmentUpdateTool = Tool.make("t3_environment_update", {
+  ...instance,
+  description:
+    "Check this server's release track. Stage (background service only) or apply with the exact newer targetVersion from check. Apply restarts T3 and may disconnect. Verify the running version before retrying. Full access and host permission required.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...Instance.UpdateInput.fields,
+  }),
+  success: Instance.UpdateResult,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, instanceOnly);
+const RexTool = Tool.make("t3_rex", {
+  ...instance,
+  description:
+    "Use the host-approved Rex terminal session. List returns sessionId and full block IDs. Run a command argument array in a new pane with sessionId. Capture text with sessionId and blockId. Full access required. Never pass secrets.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...Instance.RexInput.fields,
+  }),
+  success: Instance.RexResult,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, instanceOnly);
+const LinkedMcpTool = Tool.make("t3_linked_mcp", {
+  ...shared,
+  dependencies: [...shared.dependencies, LinkedMcp.LinkedMcp],
+  description:
+    "Use an explicitly shared stdio MCP tool on another T3 environment. Pass environmentId. Use identify to get this incoming link's sessionId for the owner, list with server to see approved tools, or call with server, tool and arguments. Requires full access on both ends. Never pass credentials or local settings.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...LinkedMcp.Input.fields,
+  }),
+  success: LinkedMcp.Result,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(
+    McpSchema.EnabledWhen,
+    () => instanceOnly() && McpInvocationContext.hiddenWhileLinksOff(),
+  );
+
 export const EnvironmentToolkit = Toolkit.make(
+  LinkedMcpTool,
+  EnvironmentUpdateTool,
+  RexTool,
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,

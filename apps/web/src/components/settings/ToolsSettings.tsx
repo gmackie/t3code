@@ -825,7 +825,7 @@ function McpServersPanel({
         <p className="px-3 text-xs text-muted-foreground sm:px-4">
           {m(
             msg(
-              "Servers you add here are given to Claude, Codex, Cursor, OpenCode, Grok and other ACP\n          agents. Pi, Muse and external OpenCode 1 servers aren't supported. Changes apply to new\n          sessions; use Restart agent session to pick them up in an open thread.",
+              "Supported agents discover enabled servers through t3code-gmacko. Restart the agent session if a change doesn't appear.",
             ),
           )}
         </p>

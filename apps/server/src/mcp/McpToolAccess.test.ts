@@ -360,6 +360,7 @@ const LinkedProbeToolkit = Toolkit.make(
   Tool.make("writes_threads", linkedProbe),
   Tool.make("starts_threads", linkedProbe),
   Tool.make("writes_environment", linkedProbe),
+  Tool.make("writes_instance", linkedProbe),
 );
 /** Runs here, and tells whether `environmentId` reached the handler. */
 const ranHere = <P extends object>(params: P) =>
@@ -374,6 +375,7 @@ const linkedProbeServer = McpHttpServer.toolkitRegistration(
     writes_threads: McpToolAccess.writesThreads((input) => [input.threadId], ranHere),
     starts_threads: McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
     writes_environment: McpToolAccess.writesEnvironment(ranHere),
+    writes_instance: McpToolAccess.writesEnvironment(ranHere, { instanceOnly: true }),
   }),
 ).pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -413,6 +415,31 @@ it.effect.each([
     fullAccess,
     { environmentId: box },
     "writes_environment in environment-box",
+  ],
+
+  ["writes_instance", fullAccess, { environmentId: box }, "writes_instance in environment-box"],
+  ["writes_instance", fullAccessLinkedClient, {}, "here"],
+  ["writes_instance", fullAccessLinkedClient, { environmentId: box }, "capability_denied"],
+  ["writes_instance", linkedClient, {}, "capability_denied"],
+  ["writes_instance", fullAccessClient, {}, "capability_denied"],
+  ["writes_instance", fullAccessClient, { environmentId: box }, "capability_denied"],
+  [
+    "writes_instance",
+    { ...fullAccess, credentialActive: Effect.succeed(false) },
+    { environmentId: box },
+    "capability_denied",
+  ],
+  [
+    "writes_instance",
+    { ...fullAccessLinkedClient, credentialActive: Effect.succeed(false) },
+    {},
+    "capability_denied",
+  ],
+  [
+    "writes_instance",
+    { ...fullAccess, toolAllowlist: new Set(["writes_instance"]) },
+    {},
+    "capability_denied",
   ],
 
   // A thread id names a thread where the call runs, and is checked there.

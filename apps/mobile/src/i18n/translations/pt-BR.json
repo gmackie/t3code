@@ -6473,6 +6473,16 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usou ", ["count"], " ferramenta"],
+        "other": ["Usou ", ["count"], " ferramentas"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -8787,16 +8797,6 @@
       {
         "one": ["Pesquisou no código ", ["count"], " vez"],
         "other": ["Pesquisou no código ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Usou ", ["count"], " ferramenta"],
-        "other": ["Usou ", ["count"], " ferramentas"]
       }
     ]
   ],
@@ -12403,6 +12403,7 @@
   "ebecc712208e02ad": [["address"], " · encontrada automaticamente"],
   "5a6ecd53c23f1ef1": [["address"], " · pareado diretamente"],
   "369d06ab8037283f": "Vale para a rota marcada como Em uso. As outras rotas podem ter permissões diferentes e não foram verificadas.",
+  "35f79fa25e01f4fb": "Abrir portal",
   "09b131a81b2a523b": "Não foi possível iniciar o login com o OpenRouter. Tente novamente.",
   "02157f2744ed96c4": "O OpenRouter não aceitou este login. Entre novamente.",
   "293d38ac52586556": "Não foi possível acessar o OpenRouter. Tente novamente.",

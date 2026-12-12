@@ -1726,6 +1726,16 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usou ", ["count"], " ferramenta"],
+        "other": ["Usou ", ["count"], " ferramentas"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -4085,16 +4095,6 @@
       {
         "one": ["Pesquisou no código ", ["count"], " vez"],
         "other": ["Pesquisou no código ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Usou ", ["count"], " ferramenta"],
-        "other": ["Usou ", ["count"], " ferramentas"]
       }
     ]
   ],
@@ -18105,6 +18105,26 @@
   "220a3b2250bb47ef": "Approve this code in ForgeGraph. This page updates once you do.",
   "b5485ddce0cb03be": "Open ",
   "505a2a9deaa8fa0e": "Sign out",
+  "b493ac6c51e4c198": "Tools not saved",
+  "338f4a10f586b454": "Conexões na nuvem",
+  "9a4a61a6389b1a4f": "Já existe um servidor chamado gmacko. Renomeie esse servidor antes de adicionar o portal.",
+  "e0ada05bf270b269": "As ferramentas na nuvem continuam disponíveis quando este computador está offline. As ferramentas e credenciais locais ficam aqui.",
+  "ab1b16856e63684c": "Ativar Gmacko Portal MCP",
+  "db9498b0dca22f38": "Abrir portal",
+  "111a44209dc6e701": "Remover",
+  "b20ca2df8dc67229": "Adicionar portal",
+  "83c0ee869a988ab2": "Remover Gmacko Portal MCP?",
+  "7af6695ba0465c58": "Isso desconecta o portal deste ambiente. Suas contas na nuvem continuarão conectadas ao Gatekeeper.",
+  "b8d259031207ba68": "Editar Gmacko Portal MCP",
+  "4a8ad1fabcdcfafb": "Adicionar Gmacko Portal MCP",
+  "a577bdd1ddf70952": "Depois de salvar, entre na sua conta para que os agentes deste ambiente possam encontrar e usar suas ferramentas na nuvem.",
+  "ca4c2ed2ec61afb5": "URL do portal",
+  "9a088552ce163c9d": "Informe uma origem HTTPS ou o endpoint /mcp correspondente, sem credenciais nem parâmetros de consulta.",
+  "a3b127c8b7e8360a": "ID do cliente OAuth (opcional)",
+  "df12826d089b29c4": "Permissões adicionais",
+  "4d7349f7c7696fb9": "Gerenciar conexões do portal",
+  "b5725d1cefd2d555": "Ver ambientes",
+  "1e321dd6bf2ea05c": "Coordenar o trabalho entre ambientes",
   "375c5642e04914da": [["label"], " returned HTTP ", ["status"]],
   "92cbd4e6af2e291f": ["HTTP ", ["status"], " · ", ["duration"], "ms"],
   "b0edb8fe70593185": ["Failed to reach ", ["label"]],
@@ -18978,7 +18998,6 @@
   "ef0e6fc93fbefb08": ["Adicionar ", ["name"], " ao projeto"],
   "6d08f0285e2bbf34": "Adicionar pasta",
   "b7820a37d8ff1918": "Os repositórios dentro desta pasta fazem parte do projeto assim que estão lá. Adicione uma pasta para trazer um de outro lugar.",
-  "111a44209dc6e701": "Remover",
   "daafb41c2b3c066f": "No arquivo de workspace",
   "2c5c798252f91fdc": "Adicionar",
   "7e4d1ce9725c2327": "Rastreie um repositório ou uma pasta em qualquer lugar da máquina deste projeto.",
@@ -20065,7 +20084,6 @@
   "b751a2090c6d9411": "Executa antes de cada execução agendada. O agente só começa se o script terminar com 0.",
   "a64cd4ce499fb678": "Ativado",
   "a8fad08ceff4e04f": "Tarefas desativadas continuam salvas, mas não são executadas.",
-  "b493ac6c51e4c198": "Tools not saved",
   "55db88923c290413": "Could not update tools.",
   "264de0074dc82b2a": ["Edit ", ["value0"]],
   "6b5aadecca829d02": "Add MCP server",
@@ -21893,7 +21911,7 @@
   "2880a29c178f24e6": "Servers added here reach supported agents, next to the servers each agent already loads from its own config.",
   "fcbe439797124da1": "Inherited",
   "25618c7c4e307d35": "Adding or editing servers needs permission to manage providers on this environment.",
-  "d44b4a2cba94c8fc": "Servers you add here are given to Claude, Codex, Cursor, OpenCode, Grok and other ACP\n          agents. Pi, Muse and external OpenCode 1 servers aren't supported. Changes apply to new\n          sessions; use Restart agent session to pick them up in an open thread.",
+  "95750879af533188": "Os agentes compatíveis encontram os servidores ativados pelo t3code-gmacko. Se uma alteração não aparecer, reinicie a sessão do agente.",
   "795f6b613f378165": "Remove",
   "9c1700b84322a1b7": "New agent sessions use the environment configuration again, and this project's stored secrets are deleted. To stop using this server, turn off its inherited project switch.",
   "b6cd5b70da4370cc": "New agent sessions stop getting this server, and its stored secrets are deleted.",

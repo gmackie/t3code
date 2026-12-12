@@ -20,6 +20,8 @@ import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
 import { BobConfiguration, BobCoordination } from "../coordination/BobCoordination.ts";
 import { DeviceService } from "../device/DeviceService.ts";
+import { InstanceOperations } from "../environment/InstanceOperations.ts";
+import { LinkedMcp } from "../environment/LinkedMcp.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { GameSessions } from "../game/GameSessions.ts";
 import { UnityHooks } from "../game/UnityHooks.ts";
@@ -123,6 +125,8 @@ const toolHandlerServices = Layer.mergeAll(
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-agent-context-budget-" }),
   Layer.mock(ServerBrowser)({}),
   Layer.mock(ServerEnvironment)({}),
+  Layer.mock(InstanceOperations)({}),
+  Layer.mock(LinkedMcp)({}),
   Layer.mock(ServerSecretStore)({}),
   Layer.mock(ServerSettingsService)({}),
   Layer.mock(SourceControlRepositoryService)({}),

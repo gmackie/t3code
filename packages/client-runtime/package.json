@@ -425,6 +425,10 @@
       "types": "./src/state/usageProgress.ts",
       "default": "./src/state/usageProgress.ts"
     },
+    "./gmacko-portal": {
+      "types": "./src/gmackoPortal.ts",
+      "default": "./src/gmackoPortal.ts"
+    },
     "./state/server": {
       "types": "./src/state/server.ts",
       "default": "./src/state/server.ts"

@@ -87,6 +87,7 @@ import {
 } from "@t3tools/provider-core/server/mcpSession";
 import * as McpPortal from "./McpPortal.ts";
 import { executeCode } from "./McpCodeMode.ts";
+import { authorizeRoute, ROUTE_NAME, routeRequest } from "./GmackoRoute.ts";
 import { CODE_MODE_DIRECT_ONLY, CODE_MODE_TOOL, PORTAL_CALL_TOOL } from "./McpPortalTools.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
@@ -467,7 +468,21 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
                 ),
               ),
           }
-        : {}),
+        : limited.client?.linked && Option.isSome(clients)
+          ? {
+              credentialActive: clients.value
+                .authenticate(request)
+                .pipe(
+                  Effect.map(
+                    (active) =>
+                      active?.client?.linked === true &&
+                      active.client.sessionId === limited.client?.sessionId &&
+                      active.client.access === limited.client?.access &&
+                      active.environmentId === limited.environmentId,
+                  ),
+                ),
+            }
+          : {}),
       linkedEnvironments: linksDisabled === undefined,
       agentFeedback,
       workflows,
@@ -1945,11 +1960,22 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
         );
       }
       if (name.includes(".") && Option.isSome(portal)) {
-        return portal.value.call(
-          { ...invocation, thread: invocation.thread },
-          name,
-          (rawArgs as Record<string, unknown> | undefined) ?? {},
-          batch,
+        const scope = { ...invocation, thread: invocation.thread };
+        const args = (rawArgs as Record<string, unknown> | undefined) ?? {};
+        if (name !== ROUTE_NAME) return portal.value.call(scope, name, args, batch);
+        const route = routeRequest(args);
+        const refuse = () =>
+          Effect.fail(
+            new McpSchema.InvalidParams({
+              message: "Use tool_call with an approved linked environment and operation.",
+            }),
+          );
+        if (!route || batch || route.request.id === invocation.environmentId) return refuse();
+        return portal.value.call(scope, name, route.request, false).pipe(
+          Effect.flatMap((result) => {
+            const call = !result.isError && authorizeRoute(route, result.structuredContent);
+            return call ? dispatch(call, false) : refuse();
+          }),
         );
       }
       if (

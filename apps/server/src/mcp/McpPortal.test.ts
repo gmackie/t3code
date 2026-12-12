@@ -133,3 +133,70 @@ it.live("keeps app-only tools private and respects supervision and targeted sign
     ]);
   }).pipe(Effect.provide(McpPortal.layer.pipe(Layer.provide(McpClientPool.layer)))),
 );
+
+it.effect("checks current T3 mode and OAuth permissions before authorizing a fleet operation", () =>
+  Effect.gen(function* () {
+    const portal = yield* McpPortal.McpPortal;
+    const name = "gmacko.portal_environment_route";
+    const scopes = ["portal:read", "portal:call", "fleet:read"];
+    let readOnly = false;
+    let allowBatch = false;
+    yield* portal.bind(
+      scope.thread,
+      Effect.sync(() => ({
+        cwd: process.cwd(),
+        servers: [
+          {
+            name: "gmacko",
+            transport: {
+              type: "http" as const,
+              url: "https://portal.example.test/mcp",
+              headers: [],
+              auth: { type: "oauth" as const, scopes: [...scopes] },
+            },
+          },
+        ],
+        readOnly,
+        allowBatch,
+      })),
+    );
+    const route = (operation: string) =>
+      portal.call(scope, name, { id: "mini", operation }, false).pipe(Effect.isSuccess);
+    expect(yield* route("read")).toBe(true);
+    expect(yield* route("launch")).toBe(false);
+    scopes.push("fleet:manage");
+    expect(yield* route("launch")).toBe(true);
+    const batch = portal.call(scope, "gmacko.code_mode", { code: "return 1" }, false);
+    expect(yield* Effect.isFailure(batch)).toBe(true);
+    allowBatch = true;
+    expect(yield* Effect.isSuccess(batch)).toBe(true);
+    readOnly = true;
+    expect(yield* route("launch")).toBe(false);
+    expect(yield* route("read")).toBe(true);
+    scopes.splice(2);
+    expect(yield* route("read")).toBe(false);
+    expect((yield* portal.discover(scope)).tools).toEqual([]);
+  }).pipe(
+    Effect.provide(
+      McpPortal.layer.pipe(
+        Layer.provide(
+          Layer.succeed(McpClientPool.McpClientPool, {
+            listTools: () =>
+              Effect.succeed([
+                {
+                  name: "portal_environment_route",
+                  inputSchema: {},
+                  annotations: { readOnlyHint: true },
+                },
+                { name: "code_mode", inputSchema: {} },
+              ]),
+            callTool: () => Effect.succeed({ content: [] }),
+            readResource: () => Effect.die("unexpected read"),
+            closeServer: () => Effect.void,
+            closeSession: () => Effect.void,
+          }),
+        ),
+      ),
+    ),
+  ),
+);

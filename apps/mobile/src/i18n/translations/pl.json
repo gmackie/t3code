@@ -6904,6 +6904,18 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Wykorzystano ", ["count"], " narzędzia"],
+        "many": ["Wykorzystano ", ["count"], " narzędzi"],
+        "one": ["Wykorzystano ", ["count"], " narzędzie"],
+        "other": ["Wykorzystano ", ["count"], " narzędzi"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -9592,18 +9604,6 @@
         "many": ["Przeszukano kod ", ["count"], " razy"],
         "one": ["Przeszukano kod ", ["count"], " raz"],
         "other": ["Przeszukano kod ", ["count"], " razy"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Wykorzystano ", ["count"], " narzędzia"],
-        "many": ["Wykorzystano ", ["count"], " narzędzi"],
-        "one": ["Wykorzystano ", ["count"], " narzędzie"],
-        "other": ["Wykorzystano ", ["count"], " narzędzi"]
       }
     ]
   ],
@@ -13459,6 +13459,7 @@
   "ebecc712208e02ad": [["address"], " · znaleziono automatycznie"],
   "5a6ecd53c23f1ef1": [["address"], " · sparowano bezpośrednio"],
   "369d06ab8037283f": "Dotyczy trasy oznaczonej W użyciu. Inne trasy mogą mieć inne uprawnienia i nie zostały sprawdzone.",
+  "35f79fa25e01f4fb": "Otwórz portal",
   "09b131a81b2a523b": "Nie udało się rozpocząć logowania przez OpenRouter. Spróbuj ponownie.",
   "02157f2744ed96c4": "OpenRouter nie zaakceptował tego logowania. Zaloguj się ponownie.",
   "293d38ac52586556": "Nie udało się połączyć z OpenRouter. Spróbuj ponownie.",

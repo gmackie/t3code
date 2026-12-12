@@ -11,6 +11,7 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { GMACKO_SERVER, gmackoPortalConnection } from "@t3tools/client-runtime/gmacko-portal";
 import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { Link } from "@tanstack/react-router";
@@ -43,6 +44,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { GmackoPortalSettings } from "./GmackoPortalSettings";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -130,6 +132,13 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
 
   return (
     <SettingsPageContainer>
+      <GmackoPortalSettings
+        environmentId={environmentId}
+        config={configs[GMACKO_SERVER]}
+        canManage={canManage}
+        canEdit={canEdit}
+        lockedReason={lockedReason(GMACKO_SERVER)}
+      />
       <SettingsSection
         id="mcp-servers"
         title={gt`MCP servers`}
@@ -236,7 +245,12 @@ function McpServerRows({
       </>
     );
   }
-  if (query.data.servers.length === 0) {
+  const servers = query.data.servers.filter(
+    (server) =>
+      configs[server.name]?.plugin === undefined &&
+      !(server.name === GMACKO_SERVER && gmackoPortalConnection(configs[server.name])),
+  );
+  if (servers.length === 0) {
     return (
       <>
         {notice}
@@ -254,10 +268,8 @@ function McpServerRows({
     );
   }
 
-  const offImpact = gatewayOffImpact(query.data.enabled, query.data.servers);
-  const { groups, showGroupHeaders } = groupMcpServers(
-    query.data.servers.filter((server) => configs[server.name]?.plugin === undefined),
-  );
+  const offImpact = gatewayOffImpact(query.data.enabled, servers);
+  const { groups, showGroupHeaders } = groupMcpServers(servers);
   const gridCols = canManage ? TOOLS_GRID_ACTIONS : TOOLS_GRID_READONLY;
   const hasTopBanner = offImpact !== null || editDisabledReason !== undefined;
 

@@ -6483,6 +6483,16 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se usó ", ["count"], " herramienta"],
+        "other": ["Se usaron ", ["count"], " herramientas"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -8803,16 +8813,6 @@
       {
         "one": ["Se buscó en el código ", ["count"], " vez"],
         "other": ["Se buscó en el código ", ["count"], " veces"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Se usó ", ["count"], " herramienta"],
-        "other": ["Se usaron ", ["count"], " herramientas"]
       }
     ]
   ],
@@ -12432,6 +12432,7 @@
   "ebecc712208e02ad": [["address"], " · encontrada automáticamente"],
   "5a6ecd53c23f1ef1": [["address"], " · emparejado directamente"],
   "369d06ab8037283f": "Se aplica a la ruta marcada como En uso. Otras rutas pueden tener permisos distintos y no se han comprobado.",
+  "35f79fa25e01f4fb": "Abrir portal",
   "09b131a81b2a523b": "No se pudo iniciar sesión con OpenRouter. Inténtalo de nuevo.",
   "02157f2744ed96c4": "OpenRouter no aceptó este inicio de sesión. Vuelve a iniciar sesión.",
   "293d38ac52586556": "No se pudo contactar con OpenRouter. Inténtalo de nuevo.",

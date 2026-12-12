@@ -1595,6 +1595,15 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 個のツールを使用しました"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -3769,15 +3778,6 @@
       "plural",
       {
         "other": ["コードを ", ["count"], " 回検索しました"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 個のツールを使用しました"]
       }
     ]
   ],
@@ -17213,6 +17213,26 @@
   "220a3b2250bb47ef": "Approve this code in ForgeGraph. This page updates once you do.",
   "b5485ddce0cb03be": "Open ",
   "505a2a9deaa8fa0e": "Sign out",
+  "b493ac6c51e4c198": "Tools not saved",
+  "338f4a10f586b454": "クラウド接続",
+  "9a4a61a6389b1a4f": "gmacko という名前のサーバーはすでに存在します。ポータルを追加する前に、そのサーバーの名前を変更してください。",
+  "e0ada05bf270b269": "このマシンがオフラインでもクラウドツールは利用できます。ローカルのツールと認証情報はこのマシンに残ります。",
+  "ab1b16856e63684c": "Gmacko Portal MCP を有効にする",
+  "db9498b0dca22f38": "ポータルを開く",
+  "111a44209dc6e701": "削除",
+  "b20ca2df8dc67229": "ポータルを追加",
+  "83c0ee869a988ab2": "Gmacko Portal MCP を削除しますか？",
+  "7af6695ba0465c58": "この環境からポータルを切断します。クラウドアカウントと Gatekeeper の接続は維持されます。",
+  "b8d259031207ba68": "Gmacko Portal MCP を編集",
+  "4a8ad1fabcdcfafb": "Gmacko Portal MCP を追加",
+  "a577bdd1ddf70952": "保存後にサインインすると、この環境のエージェントがクラウドツールを検索して呼び出せるようになります。",
+  "ca4c2ed2ec61afb5": "ポータルの URL",
+  "9a088552ce163c9d": "認証情報やクエリパラメーターを含まない HTTPS オリジンまたはその /mcp エンドポイントを入力してください。",
+  "a3b127c8b7e8360a": "OAuth クライアント ID（任意）",
+  "df12826d089b29c4": "追加の権限",
+  "4d7349f7c7696fb9": "ポータルの接続を管理",
+  "b5725d1cefd2d555": "環境を表示",
+  "1e321dd6bf2ea05c": "複数の環境にまたがる作業を調整",
   "375c5642e04914da": [["label"], " returned HTTP ", ["status"]],
   "92cbd4e6af2e291f": ["HTTP ", ["status"], " · ", ["duration"], "ms"],
   "b0edb8fe70593185": ["Failed to reach ", ["label"]],
@@ -18080,7 +18100,6 @@
   "ef0e6fc93fbefb08": [["name"], " をプロジェクトに追加"],
   "6d08f0285e2bbf34": "フォルダーを追加",
   "b7820a37d8ff1918": "このフォルダー内のリポジトリは、そこに置かれた時点でプロジェクトの一部になります。別の場所にあるリポジトリを取り込むには、フォルダーを追加してください。",
-  "111a44209dc6e701": "削除",
   "daafb41c2b3c066f": "ワークスペースファイルに記載",
   "2c5c798252f91fdc": "追加",
   "7e4d1ce9725c2327": "このプロジェクトのマシン上の任意の場所にあるリポジトリまたはフォルダーを追跡します。",
@@ -19147,7 +19166,6 @@
   "b751a2090c6d9411": "スケジュールされた各実行の前に実行されます。終了コードが 0 の場合のみエージェントが開始します。",
   "a64cd4ce499fb678": "有効",
   "a8fad08ceff4e04f": "無効にしたタスクは保存されたままですが、実行されません。",
-  "b493ac6c51e4c198": "Tools not saved",
   "55db88923c290413": "Could not update tools.",
   "264de0074dc82b2a": ["Edit ", ["value0"]],
   "6b5aadecca829d02": "Add MCP server",
@@ -20955,7 +20973,7 @@
   "2880a29c178f24e6": "Servers added here reach supported agents, next to the servers each agent already loads from its own config.",
   "fcbe439797124da1": "Inherited",
   "25618c7c4e307d35": "Adding or editing servers needs permission to manage providers on this environment.",
-  "d44b4a2cba94c8fc": "Servers you add here are given to Claude, Codex, Cursor, OpenCode, Grok and other ACP\n          agents. Pi, Muse and external OpenCode 1 servers aren't supported. Changes apply to new\n          sessions; use Restart agent session to pick them up in an open thread.",
+  "95750879af533188": "対応するエージェントは t3code-gmacko を通じて有効なサーバーを検出します。変更が反映されない場合は、エージェントのセッションを再起動してください。",
   "795f6b613f378165": "Remove",
   "9c1700b84322a1b7": "New agent sessions use the environment configuration again, and this project's stored secrets are deleted. To stop using this server, turn off its inherited project switch.",
   "b6cd5b70da4370cc": "New agent sessions stop getting this server, and its stored secrets are deleted.",

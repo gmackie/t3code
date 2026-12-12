@@ -77,6 +77,73 @@ ask an agent to set its keys again. T3 Code reads a value you write as written: 
 file reaches the server as written. Header values and OAuth client secrets show hidden in the app,
 and the next settings save moves them to the secret store.
 
+### Gmacko Portal MCP
+
+Use the portal for cloud accounts that should keep working when your computers are offline.
+An authorized outside client connects to the portal's HTTPS `/mcp` endpoint and can use only
+cloud connections. Your Mac's commands, account tokens and environment variables stay on that Mac.
+
+1. In the portal, sign in with Nathan and choose **Connect account** under Gatekeeper. Connect the accounts you
+   want to use and enable each reviewed connection. You can disable a connection, revoke a client
+   under **Access**, or disconnect Gatekeeper later.
+2. In T3 Code on web or desktop, select the environment under **Settings → Tools → MCP servers**.
+   Under **Gmacko Portal MCP**, choose **Add portal**. Enter its HTTPS origin or `/mcp` URL and
+   the OAuth client ID if your operator provided one. Save and choose **Sign in**. You can leave
+   the Labs MCP gateway switch off. On mobile, open that environment's settings to manage sign-in
+   or open the portal.
+3. Ask the agent to search the portal for a cloud tool. T3 adds an upstream named `gmacko` to
+   `t3code-gmacko`. The agent can use `gmacko.portal_search_tools`, inspect the matching schema
+   with `gmacko.portal_describe`, then use `gmacko.portal_call`. Cloud Code Mode can combine
+   enabled Gatekeeper tools. Use T3's local Code Mode to combine local tools.
+
+**Manage portal connections**, **View environments** and **Orchestrate work across environments**
+are additional permissions. Sign out before editing the URL or permissions and sign in again
+afterward. Removing the portal from one T3 environment leaves the Gatekeeper account connected.
+
+To route work, use a T3 client registered for fleet access, enable the destination in the portal
+and approve the link in T3. A T3 session can read a linked environment, launch a thread, change
+preferences, toggle an MCP server or request an update with `gmacko.portal_environment_route`.
+Only the destination ID and operation go to the cloud. T3 sends the input over the live link and
+the destination checks its own permissions. If the Mac is offline, the operation cannot run.
+
+### Share a local tool with a linked environment
+
+By default a local command belongs to this environment. To let a trusted T3 peer call selected
+tools directly, use an approved full-access link and a full-access thread in default mode.
+Full-access links can also start work on the destination. Grant them only to trusted machines.
+
+1. On the calling environment, ask the agent to use `t3_linked_mcp` with `action: "identify"`
+   and the destination's `environmentId`. Check the returned session ID against
+   `t3 auth session list --json` on the destination.
+2. On the destination, set `T3CODE_MCP_LINK_GRANTS_FILE` to the absolute path of a JSON file
+   the owner controls. Start the T3 server with that setting. For example, this grants one
+   incoming session access to the `lookup` tool on the enabled `docs` command server.
+
+   ```json
+   { "incoming-session-id": { "docs": ["lookup"] } }
+   ```
+
+3. Ask the agent to list or call the shared tool with `t3_linked_mcp`, the same environment ID
+   and the server name. The command runs on the destination. Only approved tool names on
+   environment-wide stdio servers are eligible. The destination starts a fresh process for each
+   request in T3's working directory. Tool results go back to the calling thread. Any edit to
+   the grants file interrupts active shared calls. Remove a grant, disable the server or revoke
+   the link to stop further calls.
+
+### Control the T3 instance
+
+Agents can manage MCP servers, preferences, threads and devices on the selected T3 server.
+Turning an MCP server off preserves its configuration. Removing it deletes that entry.
+Two optional capabilities require explicit host configuration and full access.
+
+- To let an agent stage or apply an update, start the server with `T3CODE_MCP_ALLOW_UPDATES=1`.
+  Ask for an update check first. Installation requires the exact newer version on the current
+  release track. Only a supported background service can stage a version. Applying an update
+  may disconnect the session. Recheck the running version before retrying.
+- To allow Rex, start a local Rex session and set `T3CODE_REX_SESSION` to its full session ID
+  before starting T3. An agent can list blocks, run a command in a new pane and capture output
+  in that session. Leave this unset to keep Rex unavailable.
+
 ### Servers that sign in with OAuth
 
 For a URL server added to an environment, turn on **Settings → Labs → MCP gateway**. Under

@@ -9,6 +9,8 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Instance from "../../../environment/InstanceOperations.ts";
+import * as LinkedMcp from "../../../environment/LinkedMcp.ts";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
@@ -131,6 +133,10 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
   existing: McpServerEntry | undefined,
   projectId: ProjectId | undefined,
 ) {
+  if (server.enabled !== undefined && Object.keys(server).length === 1) {
+    if (!existing?.transport) return yield* invalid("No MCP server by that name to switch.");
+    return { ...existing, transport: existing.transport, enabled: server.enabled };
+  }
   if ((server.command === undefined) === (server.url === undefined)) {
     return yield* invalid("Give either `command` or `url`.");
   }
@@ -241,10 +247,10 @@ const projectServerEntry = Effect.fn("EnvironmentToolkit.projectServerEntry")(fu
   inherited: McpServerConfig | undefined,
   projectId: ProjectId | undefined,
 ) {
-  if (server.command !== undefined || server.url !== undefined) {
+  if (server.command !== undefined || server.url !== undefined || existing?.transport) {
     return yield* mcpServerConfig(server, existing, projectId);
   }
-  if (server.args !== undefined || server.env !== undefined || server.headers !== undefined) {
+  if (server.enabled === undefined || Object.keys(server).length !== 1) {
     return yield* invalid(
       "Give `command` or `url`, or only `enabled` to switch the environment's.",
     );
@@ -252,7 +258,7 @@ const projectServerEntry = Effect.fn("EnvironmentToolkit.projectServerEntry")(fu
   if (inherited === undefined) {
     return yield* invalid("The environment has no server by that name to switch.");
   }
-  return { enabled: server.enabled ?? true } satisfies McpServerProjectOverride;
+  return { enabled: server.enabled } satisfies McpServerProjectOverride;
 });
 
 const requireProject = Effect.fn("EnvironmentToolkit.requireProject")(function* (
@@ -301,7 +307,41 @@ const access = Effect.gen(function* () {
     });
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
+
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
+  t3_linked_mcp: McpToolAccess.writesEnvironment(
+    (input, check) =>
+      Effect.gen(function* () {
+        const operations = yield* LinkedMcp.LinkedMcp;
+        const { scope } = yield* access;
+        if (!scope.credentialActive || scope.linkedEnvironments === false) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Use an active link to another T3 environment.",
+          });
+        }
+        return yield* operations.use(input, scope.client, check);
+      }),
+    { instanceOnly: true },
+  ),
+  t3_environment_update: McpToolAccess.writesEnvironment(
+    (input, check) =>
+      Effect.gen(function* () {
+        const operations = yield* Instance.InstanceOperations;
+        const { descriptor } = yield* access;
+        return yield* operations.update(input, descriptor, check);
+      }),
+    { instanceOnly: true },
+  ),
+  t3_rex: McpToolAccess.writesEnvironment(
+    (input, check) =>
+      Effect.gen(function* () {
+        const operations = yield* Instance.InstanceOperations;
+        yield* access;
+        return yield* operations.rex(input, check);
+      }),
+    { instanceOnly: true },
+  ),
   t3_environment_read: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       const { descriptor, settings } = yield* access;

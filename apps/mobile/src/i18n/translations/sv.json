@@ -6421,6 +6421,16 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Använde ", ["count"], " verktyg"],
+        "other": ["Använde ", ["count"], " verktyg"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -8705,16 +8715,6 @@
       {
         "one": ["Sökte i kod ", ["count"], " gång"],
         "other": ["Sökte i kod ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Använde ", ["count"], " verktyg"],
-        "other": ["Använde ", ["count"], " verktyg"]
       }
     ]
   ],
@@ -12299,6 +12299,7 @@
   "ebecc712208e02ad": [["address"], " · hittad automatiskt"],
   "5a6ecd53c23f1ef1": [["address"], " · parkopplad direkt"],
   "369d06ab8037283f": "Gäller rutten som är markerad Används. Andra rutter kan ha andra behörigheter och har inte kontrollerats.",
+  "35f79fa25e01f4fb": "Öppna portalen",
   "09b131a81b2a523b": "Det gick inte att börja logga in med OpenRouter. Försök igen.",
   "02157f2744ed96c4": "OpenRouter godtog inte den här inloggningen. Logga in igen.",
   "293d38ac52586556": "Det gick inte att nå OpenRouter. Försök igen.",

@@ -6385,6 +6385,16 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used ", ["count"], " tool"],
+        "other": ["Used ", ["count"], " tools"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -8624,16 +8634,6 @@
       {
         "one": ["Searched code ", ["count"], " time"],
         "other": ["Searched code ", ["count"], " times"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Used ", ["count"], " tool"],
-        "other": ["Used ", ["count"], " tools"]
       }
     ]
   ],
@@ -12226,6 +12226,7 @@
   "ebecc712208e02ad": [["address"], " · found automatically"],
   "5a6ecd53c23f1ef1": [["address"], " · paired directly"],
   "369d06ab8037283f": "Applies to the route marked In use. Other routes may have different permissions and have not been checked.",
+  "35f79fa25e01f4fb": "Open portal",
   "09b131a81b2a523b": "Couldn’t start signing in with OpenRouter. Try again.",
   "02157f2744ed96c4": "OpenRouter didn’t accept this sign-in. Sign in again.",
   "293d38ac52586556": "Couldn’t reach OpenRouter. Try again.",

@@ -263,6 +263,9 @@ import {
 import * as CloudCliTokenManager from "./cloud/CliTokenManager.ts";
 import * as CloudCliState from "./cloud/CliState.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
+import * as NpmRelease from "./cloud/npmRelease.ts";
+import * as InstanceOperations from "./environment/InstanceOperations.ts";
+import * as LinkedMcp from "./environment/LinkedMcp.ts";
 import * as DesktopAppUpdate from "./desktopUpdate/DesktopAppUpdate.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
@@ -1093,6 +1096,10 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   McpHttpServer.layer.pipe(
+    Layer.provide(LinkedMcp.layer.pipe(Layer.provide(McpClientPool.layer))),
+    Layer.provide(
+      InstanceOperations.layer.pipe(Layer.provide([NpmRelease.layer, ProcessRunner.layer])),
+    ),
     Layer.provide([layerUnityHooks]),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),

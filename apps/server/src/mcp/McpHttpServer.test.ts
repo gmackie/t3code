@@ -938,6 +938,8 @@ it.effect("admits provider and OAuth client credentials and points only clients 
     Effect.gen(function* () {
       const providerToken = "providerTokenWithoutDots";
       const clientToken = "client-payload.client-signature";
+      const linkedToken = "linked-payload.linked-signature";
+      let linkActive = true;
       const providerScope: McpInvocationContext.McpInvocationScope = {
         environmentId,
         requestNamespace: "provider-session",
@@ -996,9 +998,16 @@ it.effect("admits provider and OAuth client credentials and points only clients 
         Layer.provide(
           Layer.succeed(McpHttpServer.McpClientAuthenticator, {
             authenticate: (request) =>
-              Effect.succeed(
-                request.headers.authorization === `Bearer ${clientToken}` ? clientScope : undefined,
-              ),
+              Effect.sync(() => {
+                const authorization = request.headers.authorization;
+                if (authorization === `Bearer ${clientToken}`) return clientScope;
+                if (authorization !== `Bearer ${linkedToken}` || !linkActive) return undefined;
+                return {
+                  ...clientScope,
+                  client: { ...clientScope.client!, linked: true },
+                  requestNamespace: "client:linked",
+                };
+              }),
           }),
         ),
         Layer.provide(ServerHttp.layerBrowserApiCors),
@@ -1062,6 +1071,13 @@ it.effect("admits provider and OAuth client credentials and points only clients 
         "provider-session",
         "client:session-1",
       ]);
+
+      expect((yield* call(linkedToken)).status).toBe(200);
+      const active = seen.at(-1)?.credentialActive;
+      expect(active).toBeDefined();
+      expect(yield* active!).toBe(true);
+      linkActive = false;
+      expect(yield* active!).toBe(false);
 
       const missing = yield* call(undefined);
       expect(missing.status).toBe(401);
@@ -1929,6 +1945,11 @@ it.live("serves the same compact portal to providers and rechecks every nested c
         tool("delegate_task", "Delegates a task."),
         tool("preview_open", "Opens a browser preview."),
         tool("schedule_task", "Schedules a task."),
+        tool("t3_environment_update", "Upgrade local app."),
+        tool("t3_rex", "Open Rex."),
+        tool("t3_linked_mcp", "Use a linked tool."),
+        tool("t3_mcp_server_update", "Toggle server."),
+        tool("t3_environment_preferences_update", "Configure settings."),
         oversizedTool,
         smallBudgetTool,
         disabledTool,
@@ -1969,6 +1990,11 @@ it.live("serves the same compact portal to providers and rechecks every nested c
               delegate_task: reads,
               preview_open: reads,
               schedule_task: reads,
+              t3_environment_update: reads,
+              t3_rex: reads,
+              t3_linked_mcp: reads,
+              t3_mcp_server_update: reads,
+              t3_environment_preferences_update: reads,
               oversized_budget_tool: reads,
               small_budget_tool: reads,
               disabled_secret: reads,
@@ -2115,6 +2141,11 @@ it.live("serves the same compact portal to providers and rechecks every nested c
         "request_secret",
         "t3_thread_wait",
         "disabled_secret",
+        "t3_environment_update",
+        "t3_rex",
+        "t3_linked_mcp",
+        "t3_mcp_server_update",
+        "t3_environment_preferences_update",
         "pull_request_create",
       ]) {
         const denied = yield* other.call("code_mode", { code: `return await call("${name}", {})` });
@@ -2148,7 +2179,7 @@ it.live("serves the same compact portal to providers and rechecks every nested c
       expect(yield* proxying.listed).toEqual(compact);
 
       expect(
-        (yield* proxying.call("tool_search", { query: "remind me tomorrow" })).result
+        (yield* proxying.call("tool_search", { query: "remind tomorrow" })).result
           ?.structuredContent,
       ).toEqual({
         tools: [

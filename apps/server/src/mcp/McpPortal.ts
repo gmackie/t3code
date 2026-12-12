@@ -7,6 +7,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
+import { ROUTE_NAME, routeTool } from "./GmackoRoute.ts";
 import * as McpClientPool from "./McpClientPool.ts";
 import type { McpThreadCaller, McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import type { SearchableTool } from "./McpToolExposure.ts";
@@ -63,6 +64,11 @@ const canList = (tool: McpClientPool.McpPoolTool, access: PortalAccess) => {
     (Predicate.isObject(tool.annotations) && tool.annotations.readOnlyHint === true)
   );
 };
+
+const fleetClient = (server: ResolvedMcpServer, permission: "fleet:read" | "fleet:manage") =>
+  server.transport.type === "http" &&
+  server.transport.url.startsWith("https://") &&
+  server.transport.auth?.scopes.includes(permission);
 
 const unavailable = () =>
   new McpSchema.InvalidParams({
@@ -162,7 +168,14 @@ const make = Effect.gen(function* () {
       const tools: SearchableTool[] = [];
       const unavailableServers: string[] = [];
       for (const server of servers) {
-        if (!live.access.servers.some((candidate) => candidate.name === server.name)) continue;
+        if (
+          !live.access.servers.some(
+            (candidate) =>
+              candidate.name === server.name &&
+              JSON.stringify(candidate.transport) === JSON.stringify(server.transport),
+          )
+        )
+          continue;
         const catalog = catalogs.get(server.name);
         if (catalog === undefined) {
           if (
@@ -179,9 +192,15 @@ const make = Effect.gen(function* () {
           continue;
         }
         for (const tool of catalog) {
-          if (canList(tool, live.access))
+          const name = server.name + "." + tool.name;
+          if (!canList(tool, live.access)) continue;
+          if (name === ROUTE_NAME) {
+            if (fleetClient(server, "fleet:read")) {
+              tools.push(routeTool(!live.access.readOnly && !!fleetClient(server, "fleet:manage")));
+            }
+          } else if (name !== "gmacko.code_mode" || live.access.allowBatch)
             tools.push({
-              name: server.name + "." + tool.name,
+              name,
               description: tool.description ?? "",
               inputSchema: tool.inputSchema,
             });
@@ -195,7 +214,8 @@ const make = Effect.gen(function* () {
       if (index <= 0 || !source) return yield* unavailable();
       const { binding, session, access } = source;
       const server = access.servers.find((entry) => entry.name === name.slice(0, index));
-      if (!server) return yield* unavailable();
+      if (!server || (name === ROUTE_NAME && (!fleetClient(server, "fleet:read") || batch)))
+        return yield* unavailable();
       const toolName = name.slice(index + 1);
       const dispatch = Effect.gen(function* () {
         const tools = yield* pool.listTools(server, session);
@@ -218,7 +238,14 @@ const make = Effect.gen(function* () {
           return yield* unavailable();
         }
         // A server's readOnlyHint cannot replace per-operation approval.
-        if (batch && !live.access.allowBatch) {
+        if (
+          name === ROUTE_NAME &&
+          args.operation !== "read" &&
+          (live.access.readOnly || !fleetClient(server, "fleet:manage"))
+        ) {
+          return yield* unavailable();
+        }
+        if ((batch || name === "gmacko.code_mode") && !live.access.allowBatch) {
           return yield* new McpSchema.InvalidParams({
             message: "Use tool_call for this operation so the provider can request approval.",
           });
