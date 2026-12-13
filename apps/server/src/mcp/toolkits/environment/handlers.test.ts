@@ -212,6 +212,55 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
   );
 });
 
+it.effect(
+  "preserves explicit OAuth grants through the instance MCP and rejects ambiguous credentials",
+  () =>
+    Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const url = "https://portal.example.test/mcp";
+      const auth = {
+        type: "oauth" as const,
+        clientId: "t3",
+        scopes: ["portal:read", "portal:call"],
+      };
+      const save = (server: {
+        url?: string;
+        command?: string;
+        auth: typeof auth;
+        oauth?: { clientId: string };
+        headers?: Record<string, string>;
+      }) =>
+        toolkit.handle("t3_mcp_server_update", { name: "gmacko", server }).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((events) => events.at(-1)?.result),
+        );
+      expect(yield* save({ url, auth })).toMatchObject({ servers: { gmacko: { url, auth } } });
+      for (const server of [
+        { command: "mcp", auth },
+        { url, auth, oauth: { clientId: "another" } },
+        { url, auth, headers: { authorization: "Bearer other" } },
+      ]) {
+        expect(yield* save(server)).toMatchObject({ code: "invalid_request" });
+      }
+    }).pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+          Layer.provideMerge(
+            layerEnvironment({
+              getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+              updateSettings: (patch) =>
+                Effect.succeed({
+                  ...DEFAULT_SERVER_SETTINGS,
+                  mcpServers: { gmacko: patch.mcpServers!.gmacko! },
+                }),
+            }),
+          ),
+        ),
+      ),
+    ),
+);
+
 it.effect("t3_mcp_server_update refuses to keep a secret across a change of transport", () =>
   Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;

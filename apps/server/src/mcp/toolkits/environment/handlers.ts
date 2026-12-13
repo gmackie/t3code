@@ -1,4 +1,5 @@
 import {
+  type McpOAuthSettings,
   type McpServerConfig,
   type McpServerProjectOverride,
   type McpServerVariable,
@@ -92,6 +93,7 @@ function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
                 enabled,
                 url: transport.url,
                 headers: values(transport.headers),
+                ...(transport.auth === undefined ? {} : { auth: transport.auth }),
                 ...(transport.oauth === undefined
                   ? {}
                   : {
@@ -123,6 +125,7 @@ interface McpServerInput {
   readonly env?: { readonly [name: string]: McpValue };
   readonly url?: string;
   readonly headers?: { readonly [name: string]: McpValue };
+  readonly auth?: McpOAuthSettings;
   readonly oauth?: { readonly clientId: string; readonly clientSecret?: McpValue };
 }
 const invalid = (message: string) =>
@@ -148,6 +151,15 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
   }
   if (server.command !== undefined && server.oauth !== undefined) {
     return yield* invalid("`oauth` goes with `url`.");
+  }
+  if (server.auth !== undefined) {
+    if (server.url === undefined) return yield* invalid("`auth` goes with `url`.");
+    if (
+      server.oauth !== undefined ||
+      Object.keys(server.headers ?? {}).some((key) => key.trim().toLowerCase() === "authorization")
+    ) {
+      return yield* invalid("Use `auth` without `oauth` or an Authorization header.");
+    }
   }
   const entries = Object.entries(
     (server.command === undefined ? server.headers : server.env) ?? {},
@@ -230,7 +242,13 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
     enabled: server.enabled ?? true,
     transport:
       server.command === undefined
-        ? { type: "http" as const, url: server.url!, headers: variables, ...oauth }
+        ? {
+            type: "http" as const,
+            url: server.url!,
+            headers: variables,
+            ...(server.auth ? { auth: server.auth } : {}),
+            ...oauth,
+          }
         : {
             type: "stdio" as const,
             command: server.command,
