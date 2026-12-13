@@ -116,7 +116,7 @@ export const layerProxyRoute = Layer.unwrap(
         const thread = yield* projections.getThread(scope.thread.threadId).pipe(Effect.option);
         if (Option.isNone(thread)) return unavailable("This thread's project could not be found.");
         const server = yield* remoteAuth
-          .resolveServer(name, thread.value.projectId)
+          .resolveServer(name, thread.value.projectId, thread.value.toolOverrides)
           .pipe(Effect.option);
         if (Option.isNone(server)) {
           return HttpServerResponse.text(`${name} is not an OAuth server here.`, { status: 404 });

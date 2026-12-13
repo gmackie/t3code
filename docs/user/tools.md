@@ -2,8 +2,9 @@
 
 **Settings → Tools** controls what agents can use on an environment: the skills they load and the
 MCP servers T3 Code gives them. Pick a project in the settings crumb to change them for that
-project only. Changes apply when an agent session next starts; use **Restart agent session** in the
-command palette to pick them up in an open thread.
+project only. Codex and other agents that can resume a conversation pick up changes on the next
+turn in the same thread. If background work keeps the session busy, let it finish and try again.
+For agents that can’t resume, use **Restart agent session** in the command palette.
 
 ## Skills
 
