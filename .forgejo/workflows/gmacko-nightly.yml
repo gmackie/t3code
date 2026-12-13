@@ -461,7 +461,7 @@ jobs:
           fi
 
       - name: Check
-        run: pnpm run check
+        run: node scripts/run-pr-lanes.ts --lanes lane-check
 
       - name: Release runtime regression tests
         working-directory: apps/server
