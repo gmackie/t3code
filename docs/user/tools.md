@@ -91,7 +91,11 @@ cloud connections. Your Mac's commands, account tokens and environment variables
    the OAuth client ID if your operator provided one. Save and choose **Sign in**. You can leave
    the Labs MCP gateway switch off. On mobile, open that environment's settings to manage sign-in
    or open the portal.
-3. Ask the agent to search the portal for a cloud tool. T3 adds an upstream named `gmacko` to
+3. Choose **Manage portal** on web or desktop to review the tools visible to this environment.
+   With the relevant permissions you can enable or disable connections and destinations, revoke
+   client grants, and review recent activity. Choose **Open portal** to connect an account in
+   Gatekeeper. If a change is interrupted, refresh to check its outcome before trying again.
+4. Ask the agent to search the portal for a cloud tool. T3 adds an upstream named `gmacko` to
    `t3code-gmacko`. The agent can use `gmacko.portal_search_tools`, inspect the matching schema
    with `gmacko.portal_describe`, then use `gmacko.portal_call`. Cloud Code Mode can combine
    enabled Gatekeeper tools. Use T3's local Code Mode to combine local tools.

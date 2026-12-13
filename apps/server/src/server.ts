@@ -129,6 +129,7 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as McpPortal from "./mcp/McpPortal.ts";
 import * as McpClientPool from "./mcp/McpClientPool.ts";
+import * as GmackoPortalAdmin from "./mcp/GmackoPortalAdmin.ts";
 import * as McpRemoteAuth from "./mcp/McpRemoteAuth.ts";
 import * as McpRemoteAuthHttp from "./mcp/mcpRemoteAuthHttp.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
@@ -1529,6 +1530,9 @@ const layerMakeServer = Layer.unwrap(
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
+      Layer.provideMerge(
+        GmackoPortalAdmin.layer.pipe(Layer.provide([McpClientPool.layer, layerServerSettings])),
+      ),
       Layer.provideMerge(McpPortal.layer.pipe(Layer.provide(McpClientPool.layer))),
       // One instance, so a sign-in started over the WebSocket completes at the callback
       // route, provided below the runtime so plugin panels can use its tokens too.

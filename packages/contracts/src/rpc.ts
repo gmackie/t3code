@@ -305,6 +305,8 @@ import {
   McpOAuthServerInput,
   McpOAuthSignInEvent,
   McpOAuthSignInInput,
+  GmackoPortalInput,
+  GmackoPortalStatus,
   McpOAuthStatusInput,
   McpOAuthStatusResult,
 } from "./agentTools.ts";
@@ -849,6 +851,7 @@ export const WS_METHODS = {
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
+  agentToolsGmackoPortal: "agentTools.gmackoPortal",
   agentToolsOAuthStatus: "agentTools.oauth.status",
   agentToolsOAuthSignIn: "agentTools.oauth.signIn",
   agentToolsOAuthSignOut: "agentTools.oauth.signOut",
@@ -1411,6 +1414,12 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
   }),
   success: ServerSettingsUpdateResult,
   error: Schema.Union([ServerSettingsError, McpPluginError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentToolsGmackoPortalRpc = Rpc.make(WS_METHODS.agentToolsGmackoPortal, {
+  payload: GmackoPortalInput,
+  success: GmackoPortalStatus,
+  error: Schema.Union([McpOAuthError, EnvironmentAuthorizationError]),
 });
 
 const WsAgentToolsOAuthStatusRpc = Rpc.make(WS_METHODS.agentToolsOAuthStatus, {
@@ -3419,6 +3428,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
+  WsAgentToolsGmackoPortalRpc,
   WsAgentToolsOAuthStatusRpc,
   WsAgentToolsOAuthSignInRpc,
   WsAgentToolsOAuthSignOutRpc,

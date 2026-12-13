@@ -281,6 +281,59 @@ export type McpOAuthStatusInput = typeof McpOAuthStatusInput.Type;
 export const McpOAuthStatusResult = Schema.Record(McpServerName, McpOAuthStatus);
 export type McpOAuthStatusResult = typeof McpOAuthStatusResult.Type;
 
+const portalId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+const portalField = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
+const portalEntry = { id: portalId, label: portalField, enabled: Schema.Boolean };
+
+export const GmackoPortalInput = Schema.Union([
+  Schema.Struct({ endpoint: portalField, action: Schema.Literal("status") }),
+  Schema.Struct({
+    endpoint: portalField,
+    action: Schema.Literals(["connection", "environment"]),
+    id: portalId,
+    enabled: Schema.Boolean,
+  }),
+  Schema.Struct({ endpoint: portalField, action: Schema.Literal("revoke"), id: portalId }),
+]);
+export type GmackoPortalInput = typeof GmackoPortalInput.Type;
+
+export const GmackoPortalStatus = Schema.Struct({
+  endpoint: portalField,
+  connections: Schema.Array(
+    Schema.Struct({
+      ...portalEntry,
+      tools: Schema.Array(portalId).check(Schema.isMaxLength(200)),
+    }),
+  ).check(Schema.isMaxLength(128)),
+  environments: Schema.Array(Schema.Struct(portalEntry)).check(Schema.isMaxLength(128)),
+  grants: Schema.Array(
+    Schema.Struct({
+      id: portalId,
+      clientId: portalField,
+      revoked: Schema.Boolean,
+    }),
+  ).check(Schema.isMaxLength(100)),
+  activity: Schema.Array(
+    Schema.Struct({
+      at: portalField,
+      action: portalField,
+      target: portalField,
+      outcome: portalField,
+    }),
+  ).check(Schema.isMaxLength(100)),
+  gatekeeper: Schema.optionalKey(
+    Schema.Struct({
+      connected: Schema.Boolean,
+      reconnect: Schema.optionalKey(Schema.Boolean),
+      reviewRequired: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+  canManageConnections: Schema.Boolean,
+  canManageEnvironments: Schema.Boolean,
+  canRevoke: Schema.Boolean,
+});
+export type GmackoPortalStatus = typeof GmackoPortalStatus.Type;
+
 export const McpOAuthServerInput = Schema.Struct({
   server: McpServerName,
   projectId: Schema.optionalKey(ProjectId),
