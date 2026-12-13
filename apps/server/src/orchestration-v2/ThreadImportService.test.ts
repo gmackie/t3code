@@ -47,6 +47,7 @@ const request = {
   source,
   projectId: ProjectId.make("project:box"),
   title: "Flaky login test",
+  worktreePath: "/worktrees/app/fix-login",
   modelSelection,
   runtimeMode: "full-access" as const,
   interactionMode: "default" as const,
@@ -104,10 +105,16 @@ it.effect("an import writes the conversation as imported history, once", () =>
       const imports = yield* ThreadImportService.ThreadImportService;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
 
+      const { worktreePath, ...withoutCheckout } = request;
+      const refused = yield* imports.importThread(withoutCheckout).pipe(Effect.flip);
+      assert.equal(refused._tag, "ThreadImportMissingWorkspaceError");
+      assert.deepEqual(yield* Ref.get(dispatched), []);
+
       const first = yield* imports.importThread(request);
       assert.isTrue(first.created);
       assert.equal(first.runId, RunId.make("run:continued"));
       const projection = yield* projections.getThreadProjection(first.threadId);
+      assert.equal(projection.thread.worktreePath, worktreePath);
       assert.equal(projection.thread.historyOrigin, "v1_import");
       assert.deepEqual(projection.thread.linkOrigin, request.linkOrigin);
       assert.deepEqual(
@@ -116,7 +123,7 @@ it.effect("an import writes the conversation as imported history, once", () =>
       );
 
       // A retry returns the same thread, writes nothing, and replays the same command.
-      const retried = yield* imports.importThread(request);
+      const retried = yield* imports.importThread(withoutCheckout);
       assert.deepEqual(retried, { ...first, created: false });
       const after = yield* projections.getThreadProjection(first.threadId);
       assert.equal(after.messages.length, history.length);
