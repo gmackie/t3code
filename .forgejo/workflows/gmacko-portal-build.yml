@@ -121,7 +121,8 @@ jobs:
           security cms -D -i "$profile" >/dev/null
           unset MACOS_PROVISIONING_PROFILE
           export APPLE_API_KEY="$key" T3CODE_MACOS_PROVISIONING_PROFILE="$profile"
-          node scripts/ci-deadline.mjs 55 -- pnpm vp run dist:desktop:artifact \
+          # pnpm run after a filtered install re-installs the entire workspace before signing.
+          node scripts/ci-deadline.mjs 55 -- node scripts/build-desktop-artifact.ts \
             --platform mac --target dmg --arch arm64 --signed --build-version "$APP_VERSION" --output-dir release
 
       - name: Verify the signed application in the disk image
@@ -139,6 +140,9 @@ jobs:
           trap 'hdiutil detach "$mount"; rmdir "$mount"' EXIT
           apps=("$mount"/*.app)
           [[ "${#apps[@]}" == 1 && -d "${apps[0]}" ]]
+          plist="${apps[0]}/Contents/Info.plist"
+          [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" == com.gmacko.t3code ]]
+          [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" == "$APP_VERSION" ]]
           codesign --verify --deep --strict "${apps[0]}"
           codesign -dv --verbose=4 "${apps[0]}" 2>&1 | grep -Fx "TeamIdentifier=$APPLE_TEAM_ID"
           cp "${images[0]}" portal-packages/
