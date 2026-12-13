@@ -380,6 +380,7 @@ it("replaces stale Codex namespaces and replays portal functions outside exec", 
         { type: "message", role: "developer", content: "<t3_code_runtime></t3_code_runtime>" },
         {
           type: "additional_tools",
+          role: "developer",
           tools: [
             { type: "namespace", name: "functions", tools: [{ name: "exec", description: "" }] },
             { type: "namespace", name: "mcp__t3_code_direct", tools: [{ name: "retired_tool" }] },
@@ -389,9 +390,12 @@ it("replaces stale Codex namespaces and replays portal functions outside exec", 
     },
     { model: "gpt-6-luna", keepUserInstructions: false },
   );
-  const declarations = JSON.stringify(
-    base.codex?.input.filter((item) => item.type === "additional_tools"),
+  const groups = base.codex?.input.filter((item) => item.type === "additional_tools");
+  assert.deepEqual(
+    groups?.map((item) => item.role),
+    ["developer", "developer"],
   );
+  const declarations = JSON.stringify(groups);
   assert.notInclude(declarations, "retired_tool");
   assert.notInclude(declarations, '"name":"preview_status"');
   assert.include(declarations, '"name":"mcp__t3code_gmacko"');

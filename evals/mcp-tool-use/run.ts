@@ -972,6 +972,7 @@ export const buildCodexBase = (
   // The adapter excludes the portal namespace from Codex's exec and deferred catalogs.
   input.push({
     type: "additional_tools",
+    role: "developer",
     tools: [
       {
         type: "namespace",
