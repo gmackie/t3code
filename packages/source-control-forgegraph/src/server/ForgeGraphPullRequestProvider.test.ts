@@ -293,6 +293,189 @@ describe("ForgeGraphPullRequestProvider", () => {
     }),
   );
 
+  it.effect("seeds and refreshes a watch from all checks on the PR head, without an app", () =>
+    Effect.gen(function* () {
+      const job = "https://git.forgegraf.com/gmackie/t3code/actions/runs/25/jobs/11";
+      const passed = { id: "b-1", pipelineName: "Scaffold", status: "passed", runUrl: job };
+      const product = { id: "forgejo:product", pipelineName: "Product", runUrl: job };
+      let status = "pending";
+      let resultOfProduct = "running";
+      const { result, fake } = yield* run(
+        {
+          "GET /fg/prs/by-number": detail({ ci: "pass" }),
+          "GET /fg/prs/cs-33/checks": () => [
+            200,
+            {
+              headSha: head,
+              status,
+              builds: [passed, { ...product, status: resultOfProduct }],
+            },
+          ],
+        },
+        (provider) =>
+          Effect.gen(function* () {
+            const start = yield* provider.getChangeRequestSummary!(target);
+            const checks = yield* provider.getChangeRequestChecks!(target);
+            yield* TestClock.adjust("2 minutes");
+            status = "fail";
+            resultOfProduct = "failed";
+            const failed = yield* provider.getChangeRequest(target);
+            yield* TestClock.adjust("2 minutes");
+            status = "pass";
+            resultOfProduct = "passed";
+            const recovered = yield* provider.getChangeRequestSummary!(target);
+            return { start, checks, failed, recovered };
+          }),
+      );
+      assert.strictEqual(result.start.checksState, "pending");
+      assert.deepStrictEqual(
+        result.checks.checks.map((check) => [check.name, check.status, check.url]),
+        [
+          ["Scaffold", "success", "https://forgegraf.com/ci/b-1"],
+          ["Product", "pending", job],
+        ],
+      );
+      assert.strictEqual(result.failed.checksState, "failing");
+      assert.strictEqual(result.failed.checks[1]?.status, "failure");
+      assert.strictEqual(result.recovered.checksState, "passing");
+      assert.isFalse(fake.sent.some((r) => r.path === "/fg/apps" || r.path === "/fg/ci/gate"));
+      const reads = fake.sent.filter((r) => r.path.endsWith("/checks"));
+      assert.deepStrictEqual(
+        reads.map((r) => r.query.get("sha")),
+        [head, head, head],
+      );
+    }),
+  );
+
+  it.effect(
+    "refuses a stale checks response or conflict without consulting the deployment gate",
+    () =>
+      Effect.gen(function* () {
+        for (const status of [200, 409, 503]) {
+          const { fake } = yield* run(
+            {
+              ...repositoryRoutes,
+              "GET /fg/prs/by-number": detail({ ci: "pass" }),
+              "GET /fg/prs/cs-33/checks": () => [
+                status,
+                { headSha: "older", status: "pass", builds: [] },
+              ],
+              "GET /fg/ci/gate": { status: "pass", builds: [] },
+            },
+            (provider) => Effect.flip(provider.getChangeRequestSummary!(target)),
+          );
+          assert.isFalse(fake.sent.some((r) => r.path === "/fg/ci/gate"));
+        }
+      }),
+  );
+
+  it.effect(
+    "revalidates a cached green head when the branch moves just before a watch starts",
+    () =>
+      Effect.gen(function* () {
+        let moved = false;
+        const { result } = yield* run(
+          {
+            "GET /fg/prs/by-number": detail({ ci: "pass" }),
+            "GET /fg/prs/cs-33/checks": () =>
+              moved
+                ? [409, { error: "Head changed" }]
+                : [
+                    200,
+                    {
+                      headSha: head,
+                      status: "pass",
+                      builds: [{ id: "b", pipelineName: "Scaffold", status: "passed" }],
+                    },
+                  ],
+          },
+          (provider) =>
+            Effect.gen(function* () {
+              const previous = yield* provider.getChangeRequest(target);
+              moved = true;
+              yield* Effect.flip(provider.getChangeRequestSummary!(target));
+              return previous;
+            }),
+        );
+        assert.strictEqual(result.checksState, "passing");
+      }),
+  );
+
+  it.effect(
+    "does not let an optimistic rollup override incomplete, cancelled or unknown rows",
+    () =>
+      Effect.gen(function* () {
+        for (const state of [null, "cancelled", "unrecognized", "queued"]) {
+          const { result } = yield* run(
+            {
+              "GET /fg/prs/by-number": detail({ ci: "pass" }),
+              "GET /fg/prs/cs-33/checks": {
+                headSha: head,
+                status: "pass",
+                builds:
+                  state === null
+                    ? []
+                    : [{ id: "forgejo:run", pipelineName: "Product", status: state }],
+              },
+            },
+            (provider) => provider.getChangeRequest(target),
+          );
+          assert.strictEqual(result.checksState, state === "cancelled" ? "failing" : "pending");
+          assert.strictEqual(
+            result.checks[0]?.status,
+            state === "cancelled" ? "cancelled" : "pending",
+          );
+          assert.strictEqual(result.checks[0]?.url, null);
+        }
+      }),
+  );
+
+  it.effect("does not promote missing or partial legacy Forgejo evidence to a passing watch", () =>
+    Effect.gen(function* () {
+      for (const builds of [[], [{ id: "known", pipelineName: "Scaffold", status: "passed" }]]) {
+        const { result } = yield* run(
+          {
+            ...repositoryRoutes,
+            "GET /fg/prs/by-number": detail({ ci: "pass" }),
+            "GET /fg/ci/gate": { status: "pass", builds },
+          },
+          (provider) => provider.getChangeRequest(target),
+        );
+        assert.strictEqual(result.checksState, "pending");
+        assert.isTrue(
+          result.checks.some((check) => check.placeholder && check.status === "pending"),
+        );
+      }
+    }),
+  );
+
+  it.effect("keeps an aggregate failure visible and rejects unrelated Forgejo log links", () =>
+    Effect.gen(function* () {
+      const { result } = yield* run(
+        {
+          "GET /fg/prs/by-number": detail({ ci: "pass" }),
+          "GET /fg/prs/cs-33/checks": {
+            headSha: head,
+            status: "fail",
+            builds: [
+              {
+                id: "forgejo:product",
+                pipelineName: "Product",
+                status: "queued",
+                runUrl: "https://wrong.example/actions/runs/2",
+              },
+            ],
+          },
+        },
+        (provider) => provider.getChangeRequest(target),
+      );
+      assert.strictEqual(result.checksState, "failing");
+      assert.strictEqual(result.checks[0]?.url, null);
+      assert.strictEqual(result.checks[0]?.status, "pending");
+      assert.isTrue(result.checks.some((check) => check.status === "failure"));
+    }),
+  );
+
   it.effect("offers native pull requests neither merge-when-green nor rebase", () =>
     Effect.gen(function* () {
       const { result } = yield* run(
@@ -1308,13 +1491,14 @@ describe("ForgeGraph reads a poll shares (T3CODE-53)", () => {
       assert.strictEqual(result.readsForPass, 1);
       assert.deepStrictEqual(
         fake.sent
-          .slice(0, 6)
+          .slice(0, 7)
           .map((request) => request.path)
           .toSorted(),
         [
           "/fg/apps",
           "/fg/ci/gate",
           "/fg/prs/by-number",
+          "/fg/prs/cs-33/checks",
           "/fg/prs/cs-33/files",
           "/fg/prs/cs-33/mergeability",
           "/fg/repositories/resolve",
