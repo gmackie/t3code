@@ -242,6 +242,54 @@
   ],
   "packageOverrides": [
     {
+      "name": "@trycua/cua-driver",
+      "version": "0.38.0",
+      "sourceUrl": "https://github.com/trycua/cua/tree/cua-driver-rs-v0.38.0/libs/cua-driver",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2025 Cua AI, Inc."]
+      }
+    },
+    {
+      "repositoryUrl": "https://github.com/trycua/cua",
+      "version": "0.38.0",
+      "sourceUrl": "https://github.com/trycua/cua/tree/cua-driver-rs-v0.38.0/libs/cua-driver",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": [
+            "Copyright (c) 2025 Cua AI, Inc.",
+            "Copyright (c) 2026 Victor Vannara",
+            "Copyright (c) 2024 Francesco Bonacci",
+            "Copyright (c) 2019 Åsmund Vikane",
+            "Copyright (c) 2017-2026 Fabrice Bellard; (c) 2017-2024 Charlie Gordon; (c) 2023-2026 Ben Noordhuis; (c) 2023-2026 Saúl Ibarra Corretgé",
+            "Copyright (c) 2020 Mees Delzenne; (c) 2025 Rquickjs Contributors",
+            "Copyright (c) 2026 T3 Tools Inc."
+          ]
+        },
+        {
+          "licenseId": "MPL-2.0",
+          "preamble": [
+            "# Cua Driver Node runtime notice\n\n`cua_driver_node_runtime.node` is a compatibility build derived from the N-API\nruntime in `uniffi-bindgen-react-native` 0.31.0-3, copyright its contributors\nand licensed under the Mozilla Public License 2.0.\n\nThe corresponding source is the pinned npm development dependency plus the\ndeterministic transformations in `scripts/build-node-runtime.mjs`. The source\nand build script are available in the Cua repository at the release tag that\nmatches this package.\n\n<https://www.mozilla.org/MPL/2.0/>",
+            "Source and build script: https://github.com/trycua/cua/tree/cua-driver-rs-v0.38.0/libs/cua-driver/scripts/build-node-runtime.mjs"
+          ]
+        }
+      ]
+    },
+    {
+      "repositoryUrl": "https://github.com/jhugman/uniffi-bindgen-react-native",
+      "version": "0.31.0-3",
+      "generatedNotice": {
+        "licenseId": "MPL-2.0",
+        "preamble": [
+          "This Source Code Form is subject to the terms of the Mozilla Public\nLicense, v. 2.0. If a copy of the MPL was not distributed with this\nfile, You can obtain one at http://mozilla.org/MPL/2.0/",
+          "@ubjs/core source: https://github.com/jhugman/uniffi-bindgen-react-native/tree/49bc59194d183a05855ed4104c18eb92fb465e02/typescript",
+          "@ubjs/node source: https://github.com/jhugman/uniffi-bindgen-react-native/tree/dcb5c4ab2350d57f6d26f5fa81a99c77ed86d449/runtimes/napi",
+          "T3 Code modifies native library resolution in @ubjs/node. The source change is available in patches/@ubjs__node@0.31.0-3.patch in the T3 Code source distribution."
+        ]
+      }
+    },
+    {
       "name": "entities",
       "version": "8.1.0",
       "license": "BSD-2-Clause",
