@@ -7,6 +7,9 @@ import {
   issueTrackerBindingFor,
   issueTrackerBindings,
   issueTrackerConnectFailure,
+  issueTrackerCredentialFields,
+  issueTrackerCredentialHelpUrl,
+  issueTrackerCredentialHint,
   issueTrackerScopeOptions,
   issueTrackerSummary,
 } from "@t3tools/client-runtime/state/issue-trackers";
@@ -856,6 +859,7 @@ export function IssueTrackerScreen() {
     <SettingsPage>
       <Note>{issueTrackerSummary(tracker, bindings, m)}</Note>
       <IssueTrackerCredentialForm
+        key={JSON.stringify([environmentId, tracker.tracker, tracker.accountId, tracker.fields])}
         title={tracker.credential.label}
         environmentId={environmentId}
         tracker={tracker}
@@ -903,9 +907,9 @@ function IssueTrackerCredentialForm(props: {
   const [generation, setGeneration] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const complete = fields.every((field) => drafts[field.key]?.trim());
+  const credential = issueTrackerCredentialFields(fields, drafts);
   const submit = async (token: string | null) => {
-    if (token !== null && !complete) return;
+    if (token !== null && credential.missing) return;
     setBusy(true);
     setFailure(null);
     const result = await runAtomCommand(
@@ -917,20 +921,14 @@ function IssueTrackerCredentialForm(props: {
           tracker: tracker.tracker,
           token,
           ...(props.addAccount ? { addAccount: true } : { accountId: tracker.accountId }),
-          ...(token === null || fields.length === 0
-            ? {}
-            : {
-                fields: Object.fromEntries(
-                  fields.map((field) => [field.key, drafts[field.key]!.trim()]),
-                ),
-              }),
+          ...(token !== null && credential.fields ? { fields: credential.fields } : {}),
         },
       },
       { reportFailure: false },
     );
     setBusy(false);
     if (!AsyncResult.isFailure(result)) {
-      if (props.addAccount) {
+      if (props.addAccount || token === null) {
         setDrafts({});
         setGeneration((value) => value + 1);
       }
@@ -939,7 +937,7 @@ function IssueTrackerCredentialForm(props: {
     const error = squashAtomCommandFailure(result);
     setFailure(issueTrackerConnectFailure(error) ?? mNow(msg("The request failed.")));
   };
-  const helpUrl = tracker.credential.helpUrl;
+  const helpUrl = issueTrackerCredentialHelpUrl(tracker.credential, drafts);
   const locked = props.disabled || busy;
   const replacing = tracker.connected && !props.addAccount;
   return (
@@ -949,9 +947,13 @@ function IssueTrackerCredentialForm(props: {
           <LabeledField
             key={`${field.key}-${generation}`}
             label={field.label}
-            placeholder={field.placeholder ?? field.label}
+            placeholder={field.defaultValue ?? field.placeholder ?? field.label}
+            description={issueTrackerCredentialHint(field, replacing, m)}
             defaultValue={initialDrafts[field.key] ?? ""}
-            onChange={(value) => setDrafts({ ...drafts, [field.key]: value })}
+            onChange={(value) => {
+              setDrafts({ ...drafts, [field.key]: value });
+              setFailure(null);
+            }}
           />
         ))}
         <SecretRow
@@ -972,7 +974,7 @@ function IssueTrackerCredentialForm(props: {
               ? m(msg({ context: "verb, replaces a saved credential" })`Replace`)
               : m(msg({ context: "verb, connects an issue tracker" })`Connect`)
           }
-          disabled={locked || !complete}
+          disabled={locked || credential.missing !== undefined}
           onEntered={(token) => void submit(token)}
         />
         {helpUrl ? (

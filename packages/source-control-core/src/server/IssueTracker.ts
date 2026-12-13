@@ -225,8 +225,19 @@ export interface IssueTrackerCredential {
  */
 export interface StandaloneIssueTrackerApi extends IssueTrackerApi {
   readonly standalone: StandaloneIssueTrackerDescriptor;
+  /** A tracker whose accounts can each point at a different server. */
+  readonly accountServer?: {
+    readonly describe: (
+      fields: IssueTrackerCredential["fields"],
+    ) => StandaloneIssueTrackerDescriptor;
+    /** The current account's host, read before looking up a pasted issue on that account. */
+    readonly webHost: Effect.Effect<string, IssueTrackerError>;
+  };
   /** Retains the workspace identity so canonical URLs can disambiguate repeated scope keys. */
-  readonly parseIssueUrl: (url: URL) => (IssueLink & { readonly workspace: string }) | null;
+  readonly parseIssueUrl: (
+    url: URL,
+    webHost?: string,
+  ) => (IssueLink & { readonly workspace: string }) | null;
   /** Why a URL no tracker recognised looks like this tracker's yet is not read, or null. */
   readonly unreadIssueUrlReason?: (url: URL) => string | null;
   /**

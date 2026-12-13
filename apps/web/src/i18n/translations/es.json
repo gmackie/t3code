@@ -3464,6 +3464,12 @@
     ]
   ],
   "12ebc88b678d7a97": "Todavía no se pueden explorar las issues de este host.",
+  "543f2721d0b899a3": [
+    "Deja el campo en blanco para usar ",
+    ["value"],
+    ". Vuelve a introducir tu clave de API para guardar los cambios."
+  ],
+  "dbfb66f886b7fc09": ["Deja el campo en blanco para usar ", ["value"], "."],
   "bee6095ec0820dd2": "Sin conexión. Añade tu clave de API personal para listar sus issues.",
   "6c9e9697e0097edd": "Sin conexión. Añade tu token de API para listar sus issues.",
   "15054a99a0bf2e22": "Se rechazó la credencial guardada.",

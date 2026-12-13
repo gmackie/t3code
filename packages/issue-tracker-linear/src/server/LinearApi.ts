@@ -16,10 +16,13 @@ import {
   GraphQLMiddleware,
   GraphQLProtocol,
 } from "effect/graphql";
-import { HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import * as Headers from "effect/http/Headers";
-import { LINEAR_KIND } from "../shared/issueUrl.ts";
-import { IssueTrackerError } from "@t3tools/source-control-core/server/IssueTracker";
+import { LINEAR_KIND, linearApiUrl } from "../shared/issueUrl.ts";
+import {
+  type IssueTrackerCredential,
+  IssueTrackerError,
+} from "@t3tools/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
 import type {
@@ -93,8 +96,10 @@ export interface LinearTeamScope {
 export class LinearApi extends Context.Service<
   LinearApi,
   {
-    /** Who a credential is, and the teams it reaches. Takes the token so it can vet a new one. */
-    readonly viewer: (token?: string) => Effect.Effect<
+    /** Current account's GraphQL endpoint, or the server default before connecting. */
+    readonly serverUrl: Effect.Effect<string, IssueTrackerError>;
+    /** Accepts an unsaved credential to check the account and the teams it can reach. */
+    readonly viewer: (credential?: IssueTrackerCredential) => Effect.Effect<
       {
         readonly viewer: LinearUser;
         /** The workspace's URL key, the first path segment of its issue links. */
@@ -159,12 +164,13 @@ export class LinearApi extends Context.Service<
   }
 >()("@t3tools/issue-tracker-linear/server/LinearApi") {}
 
-/** The API key a call is sent with: the stored one, or a new one being vetted. */
-class LinearToken extends Context.Service<LinearToken, string>()(
-  "@t3tools/issue-tracker-linear/server/LinearApi/LinearToken",
-) {}
+/** The URL and API key must always come from the same credential read. */
+class LinearTarget extends Context.Service<
+  LinearTarget,
+  { readonly apiUrl: string; readonly token: string }
+>()("@t3tools/issue-tracker-linear/server/LinearApi/LinearTarget") {}
 
-class LinearAuth extends GraphQLMiddleware.Service<LinearAuth, { requires: LinearToken }>()(
+class LinearAuth extends GraphQLMiddleware.Service<LinearAuth, { requires: LinearTarget }>()(
   "@t3tools/issue-tracker-linear/server/LinearApi/LinearAuth",
 ) {}
 
@@ -247,45 +253,60 @@ export const make = Effect.gen(function* () {
           LinearAuth,
           GraphQLMiddleware.mapRequest((request) =>
             Effect.gen(function* () {
-              const token = yield* LinearToken;
+              const { token } = yield* LinearTarget;
               // A personal API key goes in as-is; `Bearer` is for OAuth tokens, which this is not.
               return { ...request, headers: Headers.set(request.headers, "authorization", token) };
             }),
           ),
         ),
-        GraphQLProtocol.layerHttp({ url: config.apiUrl }).pipe(
-          Layer.provide(Layer.succeed(HttpClient.HttpClient, httpClient)),
-        ),
+        GraphQLProtocol.layerHttp({
+          url: ({ context }) => Context.getUnsafe(context, LinearTarget).apiUrl,
+        }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, httpClient))),
       ),
     ),
   );
 
-  const storedToken = (operation: string) =>
-    host.credentials.get(KIND).pipe(
-      Effect.flatMap(
-        Effect.fromOption(() =>
-          fail(operation, "unauthenticated", "Linear is not connected on this server."),
-        ),
-      ),
-      Effect.map((credential) => credential.token),
-    );
+  const endpoint = (operation: string, credential?: IssueTrackerCredential) => {
+    const apiUrl = linearApiUrl(credential?.fields["serverUrl"] ?? config.apiUrl);
+    return apiUrl === null
+      ? Effect.fail(
+          fail(
+            operation,
+            "unauthenticated",
+            "Enter a valid HTTPS server URL for Linear. HTTP is allowed only on loopback addresses.",
+          ),
+        )
+      : Effect.succeed(apiUrl);
+  };
+
+  const storedCredential = Effect.suspend(() => host.credentials.get(KIND)).pipe(
+    Effect.map(Option.getOrUndefined),
+  );
+  const serverUrl = storedCredential.pipe(
+    Effect.flatMap((credential) => endpoint("serverUrl", credential)),
+  );
 
   const call = Effect.fn("LinearApi.call")(function* <A>(
     operation: string,
     run: (
       linear: typeof client,
-    ) => Effect.Effect<A, GraphQLClientError.GraphQLClientError, LinearToken>,
-    token?: string,
+    ) => Effect.Effect<A, GraphQLClientError.GraphQLClientError, LinearTarget>,
+    supplied?: IssueTrackerCredential,
   ): Effect.fn.Return<A, IssueTrackerError> {
     yield* Effect.annotateCurrentSpan({ "linear.operation": operation });
-    const key = token ?? (yield* storedToken(operation));
+    const credential = supplied ?? (yield* storedCredential);
+    if (credential === undefined) {
+      return yield* fail(operation, "unauthenticated", "Linear is not connected on this server.");
+    }
+    const apiUrl = yield* endpoint(operation, credential);
     return yield* run(client).pipe(
       Effect.catch((error) =>
         Effect.flatMap(Clock.currentTimeMillis, (now) =>
           Effect.fail(toTrackerError(operation, error, now)),
         ),
       ),
-      Effect.provideService(LinearToken, key),
+      Effect.provideService(LinearTarget, { apiUrl, token: credential.token }),
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
     );
   });
 
@@ -294,8 +315,8 @@ export const make = Effect.gen(function* () {
       ? Effect.void
       : Effect.fail(fail(operation, "failed", "Linear did not apply the change."));
 
-  const viewer: LinearApi["Service"]["viewer"] = (token) =>
-    call("viewer", (linear) => linear.T3Viewer(), token).pipe(
+  const viewer: LinearApi["Service"]["viewer"] = (credential) =>
+    call("viewer", (linear) => linear.T3Viewer(), credential).pipe(
       Effect.map((data) => ({
         viewer: data.viewer,
         workspace: data.organization.urlKey,
@@ -425,6 +446,7 @@ export const make = Effect.gen(function* () {
         );
 
   return LinearApi.of({
+    serverUrl,
     viewer,
     listIssues,
     getIssue,

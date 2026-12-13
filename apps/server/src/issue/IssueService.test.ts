@@ -504,6 +504,68 @@ describe("IssueService", () => {
 });
 
 describe("IssueService with a standalone tracker", () => {
+  it.effect("only looks up a pasted issue on an account serving its host, even after an edit", () =>
+    Effect.gen(function* () {
+      const second = IssueTrackerAccountId.make("second");
+      let firstBroken = false;
+      let secondHost = "tasks.example";
+      const reads: string[] = [];
+      const webHost = Effect.gen(function* () {
+        if ((yield* IssueTrackerAccount) === second) return secondHost;
+        if (firstBroken) {
+          return yield* new IssueTrackerError({
+            tracker: LINEAR,
+            operation: "serverUrl",
+            reason: "unauthenticated",
+            detail: "Invalid server URL.",
+          });
+        }
+        return "linear.app";
+      });
+      const tracker = fakeStandaloneTracker({
+        getIssue: ({ key }) =>
+          Effect.map(IssueTrackerAccount, (id) => {
+            const host = id === second ? secondHost : "linear.app";
+            reads.push(host);
+            return { ...issue(key), url: `https://${host}/acme/issue/${key}/canonical-title` };
+          }),
+      });
+      const configurable: StandaloneIssueTrackerApi = {
+        ...tracker,
+        accountServer: { webHost, describe: () => tracker.standalone },
+        parseIssueUrl: (url, host) =>
+          url.host === host
+            ? tracker.parseIssueUrl(new URL(url.pathname, "https://linear.app"))
+            : null,
+      };
+      const projects = [project({ id: "work" }), project({ id: "home" })];
+      const service = yield* makeService({
+        projects,
+        trackers: [configurable],
+        bindings: {
+          work: { tracker: LINEAR, scope: "ENG" },
+          home: { tracker: LINEAR, scope: "ENG", accountId: second },
+        },
+      });
+      const resolve = (host: string) =>
+        service.resolveUrl(`https://${host}/acme/issue/ENG-1/old-title`, "work" as ProjectId);
+      expect((yield* resolve("tasks.example")).projectId).toBe("home");
+      secondHost = "tracker.example:8443";
+      expect(yield* Effect.flip(resolve("tasks.example"))).toMatchObject({ reason: "not-found" });
+      expect((yield* resolve(secondHost)).projectId).toBe("home");
+      expect((yield* resolve("linear.app")).projectId).toBe("work");
+      expect(reads).toEqual(["tasks.example", "tracker.example:8443", "linear.app"]);
+
+      firstBroken = true;
+      reads.length = 0;
+      expect((yield* resolve(secondHost)).projectId).toBe("home");
+      expect(yield* Effect.flip(resolve("linear.app"))).toMatchObject({
+        reason: "unauthenticated",
+      });
+      expect(reads).toEqual([secondHost]);
+    }),
+  );
+
   it.effect("says why a URL shaped like a standalone tracker's is not read", () =>
     Effect.gen(function* () {
       const reason = "tasks.example reads like a Linear-compatible tracker it is not pointed at.";

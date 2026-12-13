@@ -3227,6 +3227,8 @@
   "f415917ac79f4005": "eliminar proyecto",
   "14667782b208ab22": "fijar",
   "56dd442cf27bf0b9": "archivar",
+  "a7c420e54506ca34": "Gestores de issues",
+  "a1ec7bc698dcd42b": "URL del servidor",
   "4dea9f4f2a3499b3": "pull requests",
   "0be5e0749250664d": "créditos de agentes",
   "2afe441fe47f1267": "rama predeterminada",
@@ -3279,7 +3281,6 @@
   "4167f1bf8f061fad": "No se pudieron guardar los ajustes.",
   "3de25d9875977472": "Proveedores de control de versiones",
   "fafcf022ae34940d": "Volver a escanear",
-  "a7c420e54506ca34": "Gestores de issues",
   "229280e12ae9023f": "Conecta este entorno para cambiar sus ajustes.",
   "bf8f51da569244c6": "Iniciar sesión",
   "f3c2b23c360a24a1": "Un límite de solicitudes de la API mucho mayor que con un token personal o un inicio de sesión en la CLI.",
@@ -8218,6 +8219,12 @@
     ]
   ],
   "12ebc88b678d7a97": "Todavía no se pueden explorar las issues de este host.",
+  "543f2721d0b899a3": [
+    "Deja el campo en blanco para usar ",
+    ["value"],
+    ". Vuelve a introducir tu clave de API para guardar los cambios."
+  ],
+  "dbfb66f886b7fc09": ["Deja el campo en blanco para usar ", ["value"], "."],
   "bee6095ec0820dd2": "Sin conexión. Añade tu clave de API personal para listar sus issues.",
   "6c9e9697e0097edd": "Sin conexión. Añade tu token de API para listar sus issues.",
   "15054a99a0bf2e22": "Se rechazó la credencial guardada.",

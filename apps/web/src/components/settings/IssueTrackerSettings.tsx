@@ -6,6 +6,9 @@ import {
   issueTrackerBindingFor,
   issueTrackerBindings,
   issueTrackerConnectFailure,
+  issueTrackerCredentialFields,
+  issueTrackerCredentialHelpUrl,
+  issueTrackerCredentialHint,
   issueTrackerScopeOptions,
   issueTrackerSummary,
 } from "@t3tools/client-runtime/state/issue-trackers";
@@ -132,6 +135,7 @@ function TrackerRow({
   const canEdit = useAtomValue(issueTrackerEnvironment.connect.permissionAtom(environmentId));
   const connect = useAtomCommand(issueTrackerEnvironment.connect, {
     label: `connect ${tracker.displayName}`,
+    reportFailure: false,
   });
   const [busy, setBusy] = useState(false);
   // Which form failed, so the new account's error is not shown under the saved one too.
@@ -141,10 +145,12 @@ function TrackerRow({
   } | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
   const fields = tracker.credential.fields ?? [];
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>(tracker.fields ?? {});
+  const [edits, setEdits] = useState<Readonly<Record<string, string>> | null>(null);
+  const drafts = edits ?? tracker.fields ?? {};
+  const helpUrl = issueTrackerCredentialHelpUrl(tracker.credential, drafts);
 
   const submit = async (token: string | null, values = drafts, addAccount = false) => {
-    const missing = fields.find((field) => !values[field.key]?.trim());
+    const { missing, fields: overrides } = issueTrackerCredentialFields(fields, values);
     if (token !== null && missing !== undefined) {
       setFailure({
         adding: addAccount,
@@ -160,17 +166,14 @@ function TrackerRow({
         tracker: tracker.tracker,
         token,
         ...(addAccount ? { addAccount } : { accountId: tracker.accountId }),
-        ...(token === null || fields.length === 0
-          ? {}
-          : {
-              fields: Object.fromEntries(
-                fields.map((field) => [field.key, values[field.key]!.trim()]),
-              ),
-            }),
+        ...(token !== null && overrides ? { fields: overrides } : {}),
       },
     });
     setBusy(false);
-    if (result._tag === "Success") return true;
+    if (result._tag === "Success") {
+      if (!addAccount) setEdits(null);
+      return true;
+    }
     const error = squashAtomCommandFailure(result);
     setFailure({
       adding: addAccount,
@@ -234,24 +237,22 @@ function TrackerRow({
                 tracker={tracker}
                 inputId={inputId}
                 values={drafts}
-                onChange={setDrafts}
+                replacing={tracker.connected}
+                onChange={(next) => {
+                  setEdits(next);
+                  if (!failure?.adding) setFailure(null);
+                }}
               />
               <SettingsRow
                 title={<label htmlFor={inputId}>{tracker.credential.label}</label>}
                 description={
                   <>
                     <T>Stored on the server.</T>
-                    {tracker.credential.helpUrl ? (
+                    {helpUrl ? (
                       <>
                         {" "}
                         <InlineButton
-                          render={
-                            <a
-                              href={tracker.credential.helpUrl}
-                              target="_blank"
-                              rel="noreferrer noopener"
-                            />
-                          }
+                          render={<a href={helpUrl} target="_blank" rel="noreferrer noopener" />}
                         >
                           <T>Create one</T>
                           <ExternalLinkIcon aria-hidden className="size-3" />
@@ -259,21 +260,20 @@ function TrackerRow({
                       </>
                     ) : null}
                     {failure && !failure.adding ? (
-                      <span className="block text-destructive">{failure.text}</span>
+                      <span role="alert" className="block wrap-anywhere text-destructive">
+                        {failure.text}
+                      </span>
                     ) : null}
                   </>
                 }
                 control={
-                  <div className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-56">
-                    <SecretInput
+                  <div className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-56 @min-[40rem]/settings-row:w-72">
+                    <TrackerSecretInput
+                      key={JSON.stringify([fields, drafts])}
                       id={inputId}
-                      size="sm"
-                      className="min-w-0 flex-1"
+                      tracker={tracker}
                       configured={tracker.connected}
-                      value=""
-                      onCommit={(next) => {
-                        if (next.trim()) void submit(next.trim());
-                      }}
+                      onSave={(token) => void submit(token)}
                     />
                     {tracker.connected ? (
                       <Button
@@ -381,7 +381,7 @@ function ProjectBindings({
               >
                 <SelectTrigger
                   aria-label={gt`${{ tracker: tracker.displayName }} ${{ scope: tracker.scopeNoun }} for ${{ project: project.title }}`}
-                  className="w-full @min-[32rem]/settings-row:w-56"
+                  className="w-full @min-[32rem]/settings-row:w-56 @min-[40rem]/settings-row:w-72"
                   size="sm"
                 >
                   <SelectValue>
@@ -419,31 +419,81 @@ function ProjectBindings({
   );
 }
 
-/** A credential for another account of the tracker, kept beside this one. */
+/** With a choice of server, focusing the URL to edit it must not submit the key to the old one. */
+function TrackerSecretInput({
+  tracker,
+  id,
+  configured = false,
+  onSave,
+}: {
+  readonly tracker: IssueTrackerConnection;
+  readonly id: string;
+  readonly configured?: boolean;
+  readonly onSave: (token: string) => void;
+}) {
+  const [token, setToken] = useState("");
+  const save = (value: string) => {
+    if (value.trim()) onSave(value.trim());
+    setToken("");
+  };
+  const input = { id, configured, size: "sm" as const, className: "min-w-0 flex-1" };
+  if (!tracker.credential.fields?.length) {
+    return <SecretInput {...input} value="" onCommit={save} />;
+  }
+  return (
+    <>
+      <SecretInput
+        {...input}
+        value={token}
+        onChange={(event) => setToken(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          save(token);
+        }}
+      />
+      <Button type="button" size="xs" disabled={!token.trim()} onClick={() => save(token)}>
+        <T>Save</T>
+      </Button>
+    </>
+  );
+}
+
 /** What a tracker needs beside its secret, such as a Jira site and email. */
 function CredentialFieldRows({
   tracker,
   inputId,
   values,
+  replacing = false,
   onChange,
 }: {
   readonly tracker: IssueTrackerConnection;
   readonly inputId: string;
   readonly values: Readonly<Record<string, string>>;
+  readonly replacing?: boolean;
   readonly onChange: (values: Readonly<Record<string, string>>) => void;
 }) {
+  const messages = useMessages();
   return (tracker.credential.fields ?? []).map((field) => (
     <SettingsRow
       key={field.key}
       title={<label htmlFor={`${inputId}-${field.key}`}>{field.label}</label>}
+      description={
+        field.defaultValue === undefined ? undefined : (
+          <span className="wrap-anywhere">
+            {issueTrackerCredentialHint(field, replacing, messages)}
+          </span>
+        )
+      }
       control={
-        <div className="w-full min-w-0 @min-[32rem]/settings-row:w-56">
+        <div className="w-full min-w-0 @min-[32rem]/settings-row:w-56 @min-[40rem]/settings-row:w-72">
           <Input
             id={`${inputId}-${field.key}`}
             size="sm"
             autoComplete="off"
+            autoCapitalize="off"
             spellCheck={false}
-            placeholder={field.placeholder ?? undefined}
+            placeholder={field.defaultValue ?? field.placeholder ?? undefined}
             value={values[field.key] ?? ""}
             onChange={(event) => onChange({ ...values, [field.key]: event.target.value })}
           />
@@ -453,6 +503,7 @@ function CredentialFieldRows({
   ));
 }
 
+/** A credential for another account of the tracker, kept beside this one. */
 function AddAccountRow({
   tracker,
   failure,
@@ -493,24 +544,28 @@ function AddAccountRow({
         description={
           <>
             {gt`For the new ${{ tracker: tracker.displayName }} account.`}
-            {failure ? <span className="block text-destructive">{failure}</span> : null}
+            {failure ? (
+              <span role="alert" className="block wrap-anywhere text-destructive">
+                {failure}
+              </span>
+            ) : null}
           </>
         }
         control={
-          <SecretInput
-            id={inputId}
-            size="sm"
-            className="w-full min-w-0 @min-[32rem]/settings-row:w-56"
-            value=""
-            onCommit={(next) => {
-              if (!next.trim()) return;
-              void onAdd(next.trim(), values).then((added) => {
-                if (!added) return;
-                setAdding(false);
-                setValues({});
-              });
-            }}
-          />
+          <div className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-56 @min-[40rem]/settings-row:w-72">
+            <TrackerSecretInput
+              key={JSON.stringify([tracker.credential.fields, values])}
+              id={inputId}
+              tracker={tracker}
+              onSave={(token) => {
+                void onAdd(token, values).then((added) => {
+                  if (!added) return;
+                  setAdding(false);
+                  setValues({});
+                });
+              }}
+            />
+          </div>
         }
       />
     </>

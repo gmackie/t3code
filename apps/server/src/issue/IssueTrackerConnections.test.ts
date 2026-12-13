@@ -15,6 +15,7 @@ import {
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as IssueService from "./IssueService.ts";
 import * as IssueTrackerConnections from "./IssueTrackerConnections.ts";
 import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 
@@ -31,7 +32,24 @@ describe("IssueTrackerConnections", () => {
       standalone: {
         tracker: LINEAR,
         host: "linear.app",
-        credential: { label: "API key", helpUrl: null },
+        credential: {
+          label: "API key",
+          helpUrl: null,
+          fields: [
+            {
+              key: "serverUrl",
+              label: "Server URL",
+              placeholder: null,
+              defaultValue: "https://api.linear.app/graphql",
+            },
+          ],
+        },
+      },
+      accountServer: {
+        describe: (fields: Record<string, string>) => ({
+          ...tracker.standalone,
+          ...(fields.serverUrl ? { webHost: new URL(fields.serverUrl).host } : {}),
+        }),
       },
       probeCredential: ({ token }: { readonly token: string }) =>
         token === "bad"
@@ -55,6 +73,7 @@ describe("IssueTrackerConnections", () => {
       Layer.provideMerge(
         Layer.mergeAll(
           SqlitePersistence.layerMemory,
+          Layer.mock(IssueService.IssueService)({ invalidateDetails: Effect.void }),
           Layer.succeed(
             IssueTrackerRegistry.IssueTrackerRegistry,
             IssueTrackerRegistry.fromTrackers([tracker]),
@@ -115,6 +134,32 @@ describe("IssueTrackerConnections", () => {
         ),
       ).toMatchObject({ detail: "This credential is already connected as another account." });
       expect(secrets.size).toBe(2);
+
+      const custom = { serverUrl: "https://tasks.example/graphql" };
+      const saved = yield* connections.connect({
+        tracker: LINEAR,
+        accountId,
+        token: "custom",
+        fields: custom,
+      });
+      expect(saved).toMatchObject({ webHost: "tasks.example", fields: custom });
+      expect(saved).not.toHaveProperty("token");
+      yield* Effect.flip(
+        connections.connect({
+          tracker: LINEAR,
+          accountId,
+          token: "bad",
+          fields: { serverUrl: "https://other.example" },
+        }),
+      );
+      expect((yield* connections.list).accounts).toMatchObject([
+        { accountId, webHost: "tasks.example", fields: custom },
+      ]);
+      yield* connections.connect({ tracker: LINEAR, accountId, token: "home" });
+      const reset = (yield* connections.list).accounts?.[0];
+      expect(reset?.fields).toEqual({});
+      expect(reset?.webHost).toBeUndefined();
+      expect((yield* connections.list).accountBindings).toHaveProperty("home");
 
       // A removal does not wait on a replacement key's probe, and the replacement then finds its
       // account gone instead of storing a key for it.

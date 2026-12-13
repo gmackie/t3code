@@ -3197,6 +3197,8 @@
   "f415917ac79f4005": "projekt löschen",
   "14667782b208ab22": "anheften",
   "56dd442cf27bf0b9": "archivieren",
+  "a7c420e54506ca34": "Issue-Tracker",
+  "a1ec7bc698dcd42b": "Server-URL",
   "4dea9f4f2a3499b3": "pull requests",
   "0be5e0749250664d": "agenten-credits",
   "2afe441fe47f1267": "standard-branch",
@@ -3249,7 +3251,6 @@
   "4167f1bf8f061fad": "Die Einstellungen konnten nicht gespeichert werden.",
   "3de25d9875977472": "Versionskontrollanbieter",
   "fafcf022ae34940d": "Erneut scannen",
-  "a7c420e54506ca34": "Issue-Tracker",
   "229280e12ae9023f": "Verbinde diese Umgebung, um ihre Einstellungen zu ändern.",
   "bf8f51da569244c6": "Anmelden",
   "f3c2b23c360a24a1": "Ein deutlich höheres API-Ratenlimit als ein persönliches Token oder ein CLI-Login.",
@@ -8225,6 +8226,12 @@
     ]
   ],
   "12ebc88b678d7a97": "Issues dieses Hosts können noch nicht angezeigt werden.",
+  "543f2721d0b899a3": [
+    "Leer lassen, um ",
+    ["value"],
+    " zu verwenden. Gib deinen API-Schlüssel erneut ein, um die Änderungen zu speichern."
+  ],
+  "dbfb66f886b7fc09": ["Leer lassen, um ", ["value"], " zu verwenden."],
   "bee6095ec0820dd2": "Nicht verbunden. Füge deinen persönlichen API-Schlüssel hinzu, um die Issues aufzulisten.",
   "6c9e9697e0097edd": "Nicht verbunden. Füge dein API-Token hinzu, um die Issues aufzulisten.",
   "15054a99a0bf2e22": "Die gespeicherten Anmeldedaten wurden abgelehnt.",
