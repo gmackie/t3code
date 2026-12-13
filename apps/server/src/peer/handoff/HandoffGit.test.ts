@@ -1586,7 +1586,6 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         yield* fileSystem.writeFileString(path.join(box, "box.ts"), "export const mine = 1;\n");
         yield* sh(box, ["add", "."]);
         yield* sh(box, ["commit", "--quiet", "-m", "box-only work"]);
-        yield* sh(box, ["checkout", "--quiet", "main"]);
         const boxBranch = yield* sh(box, ["rev-parse", "fix/login"]);
         const worktreesBefore = yield* sh(box, ["worktree", "list", "--porcelain"]);
 
@@ -1630,10 +1629,7 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h-main", outDir });
         assert.equal(packed.branch, "main");
 
-        // The box's own checkout is on main too, with a commit and an edit of its own.
-        yield* fileSystem.writeFileString(path.join(box, "box.ts"), "export const mine = 1;\n");
-        yield* sh(box, ["add", "."]);
-        yield* sh(box, ["commit", "--quiet", "-m", "box-only work"]);
+        // The destination's main is behind, with a local edit that must stay put.
         yield* fileSystem.writeFileString(path.join(box, "old.ts"), "export const gone = false;\n");
         const boxMain = yield* sh(box, ["rev-parse", "main"]);
 

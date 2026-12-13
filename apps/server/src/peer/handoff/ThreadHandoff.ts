@@ -706,15 +706,17 @@ const make = Effect.gen(function* () {
               Effect.catch(orSentBundle),
             );
       const bundle = uploaded ?? handoff.sentBundle;
+      if (bundle === undefined) {
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message: "The source project could not be found. Restore it before moving the thread.",
+        });
+      }
       const extras = packed?.extras ?? [];
       const subagentBranches = extras.flatMap(({ branch, commit }) =>
         commit === null ? [] : [{ branch, commit }],
       );
-      const continuation =
-        handoff.continuationPrompt ??
-        (bundle === undefined
-          ? "This thread was moved here with its conversation. Continue where it left off."
-          : DEFAULT_CONTINUATION);
+      const continuation = handoff.continuationPrompt ?? DEFAULT_CONTINUATION;
       const lfsNotice = packed?.lfs
         ? ` Git LFS files in this checkout arrived as pointers. ${LFS_DOWNLOAD_GUIDANCE}`
         : extras.some((extra) => extra.commit !== null && extra.lfs)
@@ -734,7 +736,7 @@ const make = Effect.gen(function* () {
         messages: yield* conversation(threadId, subagentReports(subagents, extras)),
         continuationPrompt: continuation.slice(0, 120_000 - lfsNotice.length) + lfsNotice,
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
-        ...(bundle === undefined ? {} : { bundle }),
+        bundle,
       };
       const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
         forwarding.call(scope, ProjectToolkit.tools.t3_thread_import, handoff.environmentId, args);
@@ -756,7 +758,7 @@ const make = Effect.gen(function* () {
           {
             ...handoff,
             confirmingImport: true,
-            ...(bundle === undefined ? {} : { sentBundle: bundle }),
+            sentBundle: bundle,
           },
           "confirming-import",
         ).pipe(
@@ -857,7 +859,7 @@ const make = Effect.gen(function* () {
           Effect.orElseSucceed(() => undefined),
         ));
       // The move would refuse it once accepted, so no destination is offered.
-      const notGit = cwd !== undefined && !(yield* git.canPack(cwd));
+      const notGit = cwd === undefined || !(yield* git.canPack(cwd));
       return yield* Effect.forEach(
         listed,
         (link) =>

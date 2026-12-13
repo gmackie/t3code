@@ -24,11 +24,15 @@ function sessionState(scopes: ReadonlyArray<string>): AuthSessionState {
   } as unknown as AuthSessionState;
 }
 
-function serverConfig(options: { readonly guestSharingEnabled?: boolean }): ServerConfig {
+function serverConfig(options: {
+  readonly guestSharingEnabled?: boolean;
+  readonly threadImport?: boolean;
+}): ServerConfig {
   return {
     environment: {
       capabilities: {
         peerLinks: true,
+        threadImport: options.threadImport,
       },
     },
     settings: {
@@ -73,9 +77,12 @@ describe("createThreadRowPermissionsAtom", () => {
     const previousB = initial.get(ENV_B);
     registry.set(sessionA, AsyncResult.success(sessionState([AuthOrchestrationOperateScope])));
     registry.set(guestShareA, true);
-    registry.set(configs, new Map([[ENV_A, serverConfig({ guestSharingEnabled: true })]]));
     registry.set(moveA, true);
+    const enabled = { guestSharingEnabled: true };
+    registry.set(configs, new Map([[ENV_A, serverConfig(enabled)]]));
+    expect(registry.get(permissionsAtom).get(ENV_A)?.canMoveThreads).toBe(false);
 
+    registry.set(configs, new Map([[ENV_A, serverConfig({ ...enabled, threadImport: true })]]));
     const granted = registry.get(permissionsAtom);
     expect(granted).not.toBe(initial);
     expect(granted.get(ENV_A)).toEqual({

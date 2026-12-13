@@ -437,10 +437,9 @@ const makeLaptop = (
 
 const threadId = ThreadId.make("thread:laptop-login");
 
-/** The laptop's thread: one finished turn about the bug, on the laptop's checkout. */
 const createThread = (
   laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
-  laptopRepo: string,
+  worktreePath: string | null,
   id = threadId,
 ) =>
   laptopEnv.orchestrator.dispatch({
@@ -455,25 +454,16 @@ const createThread = (
     runtimeMode: "full-access",
     interactionMode: "default",
     branch: null,
-    worktreePath: laptopRepo,
+    worktreePath,
   });
 
-const seedThread = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, laptopRepo: string) =>
+/** The laptop's thread: one finished turn about the bug, on the laptop's checkout. */
+const seedThread = (
+  laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
+  worktreePath: string | null,
+) =>
   Effect.gen(function* () {
-    yield* laptopEnv.orchestrator.dispatch({
-      type: "thread.create",
-      createdBy: "user",
-      creationSource: "web",
-      commandId: CommandId.make("command:create:laptop-login"),
-      threadId,
-      projectId: ProjectId.make("project:laptop"),
-      title: "Flaky login test",
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: laptopRepo,
-    });
+    yield* createThread(laptopEnv, worktreePath);
     yield* laptopEnv.orchestrator.dispatch({
       type: "message.dispatch",
       createdBy: "user",
@@ -560,12 +550,13 @@ it.live("finishes the original thread move after disconnecting during packaging"
 );
 
 it.live.each([
-  { lost: 0, checkoutRemoved: false },
-  { lost: 2, checkoutRemoved: false },
-  { lost: 2, checkoutRemoved: true },
+  { lost: 0, branch: "fix/login", checkoutRemoved: false },
+  { lost: 2, branch: "fix/login", checkoutRemoved: false },
+  { lost: 2, branch: "fix/login", checkoutRemoved: true },
+  { lost: 0, branch: "main", checkoutRemoved: false },
 ])(
-  "a thread moves with its conversation and work after $lost lost import replies (checkout removed: $checkoutRemoved)",
-  ({ lost, checkoutRemoved }) =>
+  "a thread on $branch moves with its work after $lost lost replies (checkout removed: $checkoutRemoved)",
+  ({ lost, branch, checkoutRemoved }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -577,10 +568,19 @@ it.live.each([
         const dropped = yield* Ref.make(lost);
         const a = yield* makeLaptop(laptopRepo, laptopTurns, undefined, dropped);
         yield* linkTo(a.links, b, "full-access");
-        yield* seedThread(a, laptopRepo);
+        yield* seedThread(a, branch === "main" ? null : laptopRepo);
+        const boxHead = yield* git(boxRepo, ["rev-parse", "HEAD"]);
+        yield* fileSystem.writeFileString(path.join(boxRepo, "app.ts"), "local edit\n");
+        const worktreesDirectory = path.join(root, "worktrees");
+        yield* b.settings.updateSettings({ worktreesDirectory });
+        const occupied = path.join(worktreesDirectory, "box", "main");
+        if (branch === "main") {
+          yield* fileSystem.makeDirectory(occupied, { recursive: true });
+          yield* fileSystem.writeFileString(path.join(occupied, "keep"), "mine");
+        }
 
         // The thread's work on the laptop: an unpushed commit, then uncommitted edits.
-        yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
+        if (branch !== "main") yield* git(laptopRepo, ["checkout", "--quiet", "-b", branch]);
         yield* fileSystem.writeFileString(
           path.join(laptopRepo, "app.ts"),
           "export const version = 2;\n",
@@ -627,9 +627,18 @@ it.live.each([
         const [firstTurn] = yield* Ref.get(boxTurns);
         expect(firstTurn?.text).toContain("LAPTOP_QUESTION");
         expect(firstTurn?.text).toContain("Continue where it left off.");
-        // ...in a new worktree on the branch, with the commit and the edits.
         const worktree = there.thread.worktreePath!;
-        expect(there.thread.branch).toBe("fix/login");
+        expect(path.dirname(worktree)).toBe(path.join(worktreesDirectory, "box"));
+        if (branch === "main") {
+          expect(worktree).not.toBe(occupied);
+          expect(yield* fileSystem.readFileString(path.join(occupied, "keep"))).toBe("mine");
+        }
+        expect(there.thread.branch).toBe(branch === "main" ? null : branch);
+        expect((yield* git(worktree, ["branch", "--show-current"])).trim()).toBe(
+          there.thread.branch ?? "",
+        );
+        expect(yield* git(boxRepo, ["rev-parse", "HEAD"])).toBe(boxHead);
+        expect(yield* fileSystem.readFileString(path.join(boxRepo, "app.ts"))).toBe("local edit\n");
         expect((yield* git(worktree, ["log", "-1", "--format=%s"])).trim()).toBe("unpushed fix");
         expect(yield* fileSystem.readFileString(path.join(worktree, "app.ts"))).toBe(
           "export const version = 3;\n",
@@ -1059,7 +1068,7 @@ it.live("a thread still held to a limited link cannot be moved on until it is ad
   ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live.each(["branch diverged"] as const)(
+it.live.each(["branch diverged", "source project is missing"] as const)(
   "a move refused because the %s releases the source thread",
   (reason) =>
     Effect.scoped(
@@ -1069,10 +1078,13 @@ it.live.each(["branch diverged"] as const)(
         const { root, laptopRepo, boxRepo } = yield* makeRepos;
         const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
-        const a = yield* makeLaptop(laptopRepo, turns);
+        const missing = reason === "source project is missing";
+        const a = yield* makeLaptop(laptopRepo, turns, undefined, undefined, undefined, [
+          projectAt(missing ? "project:other" : "project:laptop", laptopRepo),
+        ]);
         yield* linkTo(a.links, b, "full-access");
-        yield* seedThread(a, laptopRepo);
-        if (reason === "branch diverged") {
+        yield* seedThread(a, null);
+        if (!missing) {
           // The box has its own commit on the branch the laptop's thread is on.
           yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
           yield* fileSystem.writeFileString(
@@ -1085,19 +1097,17 @@ it.live.each(["branch diverged"] as const)(
           yield* git(boxRepo, ["add", "."]);
           yield* git(boxRepo, ["commit", "--quiet", "-m", "box fix"]);
           yield* git(boxRepo, ["checkout", "--quiet", "main"]);
-        } else {
-          const checkoutParent = path.join(root, "blocked-checkout");
-          yield* fileSystem.writeFileString(checkoutParent, "not a directory");
-          yield* b.settings.updateSettings({ worktreesDirectory: checkoutParent });
         }
 
         const failed = yield* a.handoff
-          .start({ threadId, environmentId: box.environmentId })
+          .start({
+            threadId,
+            environmentId: box.environmentId,
+            projectId: ProjectId.make("project:box"),
+          })
           .pipe(Effect.flip);
         expect(failed.message).toContain(
-          reason === "branch diverged"
-            ? "commits the handed-off work lacks"
-            : "A checkout already sits where this one would go.",
+          missing ? "source project" : "commits the handed-off work lacks",
         );
         const here = yield* a.orchestrator.getThreadProjection(threadId);
         expect(here.thread.handoff).toMatchObject({ state: "failed" });
