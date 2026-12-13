@@ -232,9 +232,7 @@ export const makeWith = Effect.fn("ForgeGraphPullRequestProvider.makeWith")(func
   const checksFor = (operation: string, input: PullRef, pull: Json.NumberedPull) =>
     lookups.pullChecks(operation, input.repository, pull).pipe(
       Effect.mapError(fromApi),
-      Effect.flatMap((gate) =>
-        api.server.pipe(Effect.map((server) => Json.toCheckReport(gate, pull, server))),
-      ),
+      Effect.zipWith(api.server, (gate, server) => Json.toCheckReport(gate, pull, server)),
     );
 
   /**
