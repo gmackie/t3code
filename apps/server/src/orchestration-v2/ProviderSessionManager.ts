@@ -607,12 +607,25 @@ export const layerWithOptions = (
               .hasAgentServerForThreads(threadIds)
               .pipe(Effect.catchCause(() => Effect.succeed(false)));
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
-      // Labs flag, read live: Codex per turn (its shared session outlives a toggle), Claude per query.
+      // Read live: Codex per turn (its shared session outlives a toggle), Claude per query.
       // Unreadable settings keep it off.
-      const promptSuggestionsEnabled = Option.isNone(serverSettings)
+      const promptSuggestions = Option.isNone(serverSettings)
+        ? Effect.succeed("off" as const)
+        : serverSettings.value.getSettings.pipe(
+            Effect.map((settings) =>
+              !settings.promptSuggestionsEnabled
+                ? "off"
+                : settings.clefRankingEnabled
+                  ? "clef"
+                  : "single",
+            ),
+            Effect.orElseSucceed(() => "off" as const),
+          );
+      // Labs flag, read live: Codex picks it up when a thread loads, the others at once.
+      const backgroundCompactionEnabled = Option.isNone(serverSettings)
         ? Effect.succeed(false)
         : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.promptSuggestionsEnabled),
+            Effect.map((settings) => settings.backgroundCompactionEnabled),
             Effect.orElseSucceed(() => false),
           );
       // Read per turn, so the feedback instruction follows the setting without a restart.
@@ -3899,7 +3912,8 @@ export const layerWithOptions = (
                     modelSelection: input.modelSelection,
                     runtimePolicy: input.runtimePolicy,
                     ...(parentThreadId === undefined ? {} : { parentThreadId }),
-                    promptSuggestions: promptSuggestionsEnabled,
+                    promptSuggestions,
+                    backgroundCompaction: backgroundCompactionEnabled,
                     ...(input.resumeFromSession === undefined
                       ? {}
                       : { resumeFromSession: input.resumeFromSession }),

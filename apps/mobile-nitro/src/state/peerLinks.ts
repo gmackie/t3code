@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   linkableMachines,
   type LinkableMachine,
-  offersLinkedEnvironments,
+  offersThreadHandoff,
 } from "@t3tools/client-runtime/link-request";
 import {
   connectLinkedEnvironment,
@@ -38,7 +38,6 @@ const mintPairingCode = createPeerPairingCodeCommand(connectionAtomRuntime);
 const NO_LINKS = Atom.make(AsyncResult.initial<{ readonly links: ReadonlyArray<never> }>());
 const NO_PERMISSION = Atom.make(false);
 
-/** Whether `environmentId` offers links and this app may move its threads over one. */
 export function useCanMoveThreads(environmentId: EnvironmentId | null): boolean {
   const permitted = useAtomValue(
     environmentId === null
@@ -49,7 +48,7 @@ export function useCanMoveThreads(environmentId: EnvironmentId | null): boolean 
     environmentServerConfigsAtom,
     (configs) =>
       permitted &&
-      offersLinkedEnvironments(environmentId === null ? undefined : configs.get(environmentId)),
+      offersThreadHandoff(environmentId === null ? undefined : configs.get(environmentId)),
   );
 }
 

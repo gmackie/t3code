@@ -184,9 +184,9 @@ afterEach(async () => {
 });
 
 async function render(environmentId = "remote") {
-  await act(async () => {
-    root.render(<PluginPanelScreen route={{ params: { ...params, environmentId } }} />);
-  });
+  await act(async () =>
+    root.render(<PluginPanelScreen route={{ params: { ...params, environmentId } }} />),
+  );
 }
 
 function send(message: object) {
@@ -216,9 +216,7 @@ describe("server-installed mobile plugin panels", () => {
     );
     expect(container.textContent).toContain("Sign in to board-server");
     expect(container.querySelector('[aria-label="Plugin app"]')).toBeNull();
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>("button")!.click();
-    });
+    await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());
     expect(container.querySelector('[aria-label="Plugin app"]')).not.toBeNull();
     expect(mocks.signIn.mock.calls[0]?.slice(0, 2)).toEqual(["board-server", "project"]);
     expect(mocks.openPanel).toHaveBeenCalledTimes(2);
