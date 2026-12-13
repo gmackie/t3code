@@ -51,6 +51,15 @@ try {
               files: ["**/pcmWorklet-*.js"],
               env: { audioworklet: true },
             },
+            // speech-rule-engine probes page configuration and its dynamically loaded XPath polyfill.
+            { files: ["**/engine-*.js"], globals: { SREfeature: "readonly" } },
+            { files: ["**/system-*.js"], globals: { wgxpath: "readonly" } },
+            {
+              // Clerk 6.50.1 embeds a broken numeric conversion in its unused Coinbase signer.
+              // T3 uses this shell only for Clerk sign-in and passkeys.
+              files: ["**/ElectronManagedAuthShell-*.js"],
+              globals: { intToBuffer: "readonly" },
+            },
           ],
     }),
   );

@@ -53,6 +53,38 @@ it("does not allow AudioWorklet globals in ordinary application chunks", () => {
   expect(result.stdout + result.stderr).toContain("AudioWorkletProcessor");
 });
 
+it("limits vendor references to their own web chunks and still checks those chunks", () => {
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-vendor-bundle-test-"));
+  try {
+    const assets = NodePath.join(directory, "apps/web/dist/assets");
+    NodeFS.mkdirSync(assets, { recursive: true });
+    const shell = NodePath.join(assets, "ElectronManagedAuthShell-fixture.js");
+    NodeFS.writeFileSync(shell, "function encode(value) { return intToBuffer(value); }");
+    NodeFS.writeFileSync(NodePath.join(assets, "engine-fixture.js"), "Object.entries(SREfeature);");
+    NodeFS.writeFileSync(NodePath.join(assets, "system-fixture.js"), "wgxpath.install();");
+    const run = () =>
+      NodeChildProcess.spawnSync(process.execPath, [checker], {
+        cwd: directory,
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_ACTIONS: "true" },
+      });
+    const vendor = run();
+    expect(vendor.status, vendor.stdout + vendor.stderr).toBe(0);
+    NodeFS.appendFileSync(shell, "missingAuthImport();");
+    NodeFS.writeFileSync(
+      NodePath.join(assets, "main.js"),
+      "intToBuffer(SREfeature); wgxpath.install();",
+    );
+    const missing = run();
+    expect(missing.status).not.toBe(0);
+    for (const name of ["missingAuthImport", "intToBuffer", "SREfeature", "wgxpath"]) {
+      expect(missing.stdout + missing.stderr).toContain(name);
+    }
+  } finally {
+    NodeFS.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 it("accepts node-gyp-build's guarded Webpack fallback only in desktop bundles", () => {
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-bundle-test-"));
   try {
