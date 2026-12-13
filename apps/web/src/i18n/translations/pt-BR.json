@@ -18136,10 +18136,13 @@
   "11b484786eb15bbf": "Revogado",
   "2543655df54b5176": "Ativo",
   "b493ac6c51e4c198": "Tools not saved",
+  "583495c7c1217493": "Usar apenas o portal e as ferramentas locais do T3",
   "338f4a10f586b454": "Conexões na nuvem",
   "9a4a61a6389b1a4f": "Já existe um servidor chamado gmacko. Renomeie esse servidor antes de adicionar o portal.",
   "e0ada05bf270b269": "As ferramentas na nuvem continuam disponíveis quando este computador está offline. As ferramentas e credenciais locais ficam aqui.",
   "ab1b16856e63684c": "Ativar Gmacko Portal MCP",
+  "5446c1cb8c11dbe9": "Só as ferramentas locais do T3 estão disponíveis. Conecte o portal para usar as ferramentas na nuvem ou desative esta opção para restaurar os outros servidores.",
+  "1aa432dfc3bd9a6f": "Os agentes usam um único servidor MCP, t3code-gmacko. Os outros servidores e as credenciais continuam salvos.",
   "db9498b0dca22f38": "Abrir portal",
   "111a44209dc6e701": "Remover",
   "b20ca2df8dc67229": "Adicionar portal",
@@ -21949,6 +21952,14 @@
   "2d4a1aca2898edb6": "From plugin",
   "b35f3e01cce70c76": "Reset",
   "be53fcb88a74fd09": "Edit",
+  "d4a2be87621b33d3": "Apenas o portal e as ferramentas locais do T3 estão disponíveis",
+  "ee389f8f8961371d": "Os outros servidores continuam salvos. Para voltar a usá-los, desative o modo de acesso exclusivo pelo portal nas configurações de MCP de cada ambiente.",
+  "2ba93709460b4c92": "Alguns ambientes usam apenas o portal e as ferramentas locais do T3",
+  "0ba3d21b5158cfcc": [
+    "As alterações são salvas, mas ficam em pausa para os agentes de ",
+    ["environments"],
+    "."
+  ],
   "e0c6bf2e687a49b1": [
     [
       "count",

@@ -100,6 +100,19 @@ cloud connections. Your Mac's commands, account tokens and environment variables
    with `gmacko.portal_describe`, then use `gmacko.portal_call`. Cloud Code Mode can combine
    enabled Gatekeeper tools. Use T3's local Code Mode to combine local tools.
 
+Turn on **Use only the portal and local T3 tools** for an environment to give agents a single
+`t3code-gmacko` connection. It includes T3's built-in tools and the signed-in `gmacko` portal.
+Other saved servers, project overrides and separate computer and browser MCP connections are
+paused. If the portal is offline or removed, local T3 tools remain available. Turn the switch off
+to restore the saved servers. Start a fresh session to apply the change to an already running agent.
+
+You can also ask a local agent in Full Access and Default mode to turn portal-only mode on or
+off for this environment. It can check the current mode and list saved servers without changing
+their settings.
+
+T3 also suppresses native MCP connections where the provider supports it. Providers that load
+their own plugins or enforce managed configuration can still expose tools independently.
+
 **Manage portal connections**, **View environments** and **Orchestrate work across environments**
 are additional permissions. Sign out before editing the URL or permissions and sign in again
 afterward. Removing the portal from one T3 environment leaves the Gatekeeper account connected.

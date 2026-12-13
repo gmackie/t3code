@@ -5,7 +5,7 @@ import {
   gmackoPortalConnection,
   gmackoPortalOrigin,
 } from "@t3tools/client-runtime/gmacko-portal";
-import type { EnvironmentId, McpServerConfig } from "@t3tools/contracts";
+import type { EnvironmentId, McpServerConfig, ServerSettingsPatch } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { CloudIcon, ExternalLinkIcon } from "lucide-react";
 import { useId, useState } from "react";
@@ -40,12 +40,16 @@ export function GmackoPortalSettings({
   canManage,
   canEdit,
   lockedReason,
+  portalOnly,
+  portalOnlyLockedReason,
 }: {
   readonly environmentId: EnvironmentId;
   readonly config: McpServerConfig | undefined;
   readonly canManage: boolean;
   readonly canEdit: boolean;
   readonly lockedReason: string | undefined;
+  readonly portalOnly: boolean;
+  readonly portalOnlyLockedReason: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -58,13 +62,11 @@ export function GmackoPortalSettings({
   );
   const save = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const disabled = !canEdit || lockedReason !== undefined || saving;
-  const update = async (next: McpServerConfig | null) => {
-    if (disabled) return;
+  const portalOnlyDisabled = !canEdit || portalOnlyLockedReason !== undefined || saving;
+  const persist = async (patch: ServerSettingsPatch) => {
+    if (patch.mcpServers ? disabled : portalOnlyDisabled) return;
     setSaving(true);
-    const result = await save({
-      environmentId,
-      input: { patch: { mcpServers: { [GMACKO_SERVER]: next } } },
-    });
+    const result = await save({ environmentId, input: { patch } });
     setSaving(false);
     if (result._tag === "Failure") {
       toastManager.add({
@@ -74,15 +76,21 @@ export function GmackoPortalSettings({
       });
       return;
     }
-    setDialog(null);
-    status.refresh();
+    if (patch.mcpServers) {
+      setDialog(null);
+      status.refresh();
+    }
   };
+  const update = (next: McpServerConfig | null) =>
+    persist({ mcpServers: { [GMACKO_SERVER]: next } });
   const grant = status.data?.[GMACKO_SERVER];
   const editable = portal && grant?.status === "signed-out";
   const conflict = config !== undefined && !portal;
-  if (!canManage && !portal) return null;
+  const portalOnlyLabel = gt`Use only the portal and local T3 tools`;
+  if (!canManage && !portal && !portalOnly) return null;
   return (
     <SettingsSection
+      id={portalOnly ? "mcp-servers" : undefined}
       title={GMACKO_PORTAL_NAME}
       icon={<CloudIcon aria-hidden className="size-4" />}
       headerAction={
@@ -159,7 +167,7 @@ export function GmackoPortalSettings({
                 </ManagedControl>
               ) : null}
             </div>
-          ) : (
+          ) : canManage ? (
             <ManagedControl reason={lockedReason}>
               <Button
                 size="sm"
@@ -170,9 +178,29 @@ export function GmackoPortalSettings({
                 <T>Add portal</T>
               </Button>
             </ManagedControl>
-          )
+          ) : null
         }
       />
+      {portal || portalOnly ? (
+        <SettingsRow
+          title={portalOnlyLabel}
+          description={
+            portalOnly &&
+            (!portal?.enabled || grant?.status === "signed-out" || grant?.status === "needs-auth")
+              ? gt`Only local T3 tools are available. Connect the portal for cloud tools or turn this off to restore other servers.`
+              : gt`Agents use one MCP server, t3code-gmacko. Other servers and credentials stay saved.`
+          }
+          managed={portalOnlyLockedReason}
+          control={
+            <Switch
+              checked={portalOnly}
+              aria-label={portalOnlyLabel}
+              disabled={portalOnlyDisabled}
+              onCheckedChange={(gmackoPortalOnly) => void persist({ gmackoPortalOnly })}
+            />
+          }
+        />
+      ) : null}
       {(dialog === "add" && config === undefined) || (dialog === "edit" && editable) ? (
         <PortalDialog
           initial={portal}

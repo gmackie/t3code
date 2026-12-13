@@ -3005,7 +3005,9 @@ describe("CursorAdapterV2", () => {
           authorizationHeader: "Bearer synthetic-cursor-token",
           browserToolsAvailable: false,
         });
-        const t3Servers = cursorMcpServers(yield* mcpSessions.read(threadId));
+        const mcpSession = yield* mcpSessions.read(threadId);
+        assert.isDefined(mcpSession);
+        const t3Servers = cursorMcpServers(mcpSession);
         const modelSelection = { instanceId, model: "composer-2.5" };
         const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
           runtimeMode: "full-access",
@@ -3149,6 +3151,12 @@ describe("CursorAdapterV2", () => {
             ...t3Servers,
           });
         }
+        yield* mcpSessions.set({
+          ...mcpSession,
+          tools: { servers: [], disabledSkills: [], fingerprint: "portal-only", portalOnly: true },
+        });
+        yield* sendTurn(7);
+        assert.deepEqual(sentWith[6], t3Servers);
         yield* fileSystem.writeFileString(
           path.join(workspace, ".cursor", "mcp.json"),
           JSON.stringify({ mcpServers: { plain: { command: "node", args: ["server.mjs"] } } }),

@@ -1852,6 +1852,11 @@ it.live(
           "fixture.whoami",
         );
         assert.deepInclude((yield* call).structuredContent, { token: "portal-secret" });
+        yield* settings.updateSettings({ gmackoPortalOnly: true });
+        assert.deepEqual((yield* discover).tools, []);
+        assert.isTrue(yield* Effect.isFailure(call));
+        yield* settings.updateSettings({ gmackoPortalOnly: false });
+        assert.deepInclude((yield* call).structuredContent, { token: "portal-secret" });
 
         yield* settings.updateSettings({ mcpServers: { fixture: { ...fixture, enabled: false } } });
         assert.deepEqual((yield* discover).tools, []);

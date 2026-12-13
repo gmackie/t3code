@@ -558,11 +558,12 @@ export const layerWithOptions = (
       const setMcpSession = Effect.fn("ProviderSessionManagerV2.setMcpSession")(function* (
         config: McpProviderSessionConfig,
       ) {
+        const { cuaDriver: _cua, browserTabs: _tabs, ...rest } = config;
+        if (config.tools?.portalOnly) return yield* mcpSessions.set(rest);
         const cua = Option.isSome(cuaDriver) ? yield* cuaDriver.value.acquire : Option.none();
         const tabs = Option.isSome(browserTabs)
           ? yield* browserTabs.value.server
           : Option.none<BrowserTabs.BrowserTabsMcpServer>();
-        const { cuaDriver: _cua, browserTabs: _tabs, ...rest } = config;
         yield* mcpSessions.set({
           ...rest,
           ...(Option.isSome(cua) ? { cuaDriver: cua.value } : {}),
@@ -603,7 +604,12 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers);
+        return agentTools(
+          expanded.servers,
+          tools.disabledSkills,
+          tools.disabledAgentMcpServers,
+          tools.portalOnly,
+        );
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
@@ -726,7 +732,15 @@ export const layerWithOptions = (
                 return {
                   browser: false,
                   device: false,
-                  tools: agentTools([], [...settingsOff, ...lastKnown, ...threadOff], serversOff),
+                  tools: agentTools(
+                    [],
+                    [...settingsOff, ...lastKnown, ...threadOff],
+                    serversOff,
+                    settingsRead?.gmackoPortalOnly ??
+                      (Option.isSome(settings)
+                        ? settings.value.gmackoPortalOnly
+                        : (lastTools?.portalOnly ?? true)),
+                  ),
                 };
               }),
             ),

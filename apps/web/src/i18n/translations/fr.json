@@ -18189,10 +18189,13 @@
   "11b484786eb15bbf": "Révoqué",
   "2543655df54b5176": "Actif",
   "b493ac6c51e4c198": "Tools not saved",
+  "583495c7c1217493": "Utiliser uniquement le portail et les outils T3 locaux",
   "338f4a10f586b454": "Connexions cloud",
   "9a4a61a6389b1a4f": "Un serveur nommé gmacko existe déjà. Renommez-le avant d’ajouter le portail.",
   "e0ada05bf270b269": "Les outils cloud restent disponibles lorsque cet ordinateur est hors ligne. Les outils locaux et les identifiants restent ici.",
   "ab1b16856e63684c": "Activer Gmacko Portal MCP",
+  "5446c1cb8c11dbe9": "Seuls les outils T3 locaux sont disponibles. Connectez le portail pour utiliser les outils cloud ou désactivez cette option pour rétablir les autres serveurs.",
+  "1aa432dfc3bd9a6f": "Les agents utilisent un seul serveur MCP, t3code-gmacko. Les autres serveurs et les identifiants restent enregistrés.",
   "db9498b0dca22f38": "Ouvrir le portail",
   "111a44209dc6e701": "Supprimer",
   "b20ca2df8dc67229": "Ajouter un portail",
@@ -22047,6 +22050,14 @@
   "2d4a1aca2898edb6": "From plugin",
   "b35f3e01cce70c76": "Reset",
   "be53fcb88a74fd09": "Edit",
+  "d4a2be87621b33d3": "Seuls le portail et les outils T3 locaux sont disponibles",
+  "ee389f8f8961371d": "Les autres serveurs restent enregistrés. Pour les réutiliser, désactivez le mode portail uniquement dans les paramètres MCP de chaque environnement.",
+  "2ba93709460b4c92": "Certains environnements utilisent uniquement le portail et les outils T3 locaux",
+  "0ba3d21b5158cfcc": [
+    "Les modifications sont enregistrées mais restent en attente pour les agents de ",
+    ["environments"],
+    "."
+  ],
   "e0c6bf2e687a49b1": [
     [
       "count",

@@ -224,6 +224,7 @@ import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import {
   claudeLocalSettingsDirectory,
   claudeSignedOutMessage,
+  hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
@@ -2866,6 +2867,8 @@ export function makeClaudeQueryOptions(input: {
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
+  readonly portalOnly?: boolean;
+  readonly managedMcpConfig?: boolean;
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's T3 MCP session holds the `preview` capability. */
   readonly browserToolsAvailable?: boolean;
@@ -2903,6 +2906,10 @@ export function makeClaudeQueryOptions(input: {
   } = input.settings === undefined
     ? {}
     : parseCliArgs(input.settings.launchArgs, claudeLaunchArgParseOptions).flags;
+  if (input.portalOnly) {
+    delete extraArgs["mcp-config"];
+    delete extraArgs["strict-mcp-config"];
+  }
   // Claude Code overwrites its CLI append text with the SDK's initialize
   // appendSystemPrompt, so launch-argument text has to travel in that value.
   // The CLI puts file text before inline text and trims one trailing newline.
@@ -2956,7 +2963,8 @@ export function makeClaudeQueryOptions(input: {
         };
   // A settings file path cannot take extra keys, so it goes through unchanged.
   const effectiveQuerySettings =
-    (input.toolSearchOverride === undefined &&
+    (!input.portalOnly &&
+      input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
       autoCompactWindow === undefined) ||
     typeof compactQuerySettings === "string"
@@ -2966,6 +2974,7 @@ export function makeClaudeQueryOptions(input: {
           env: {
             ...compactQuerySettings?.env,
             ...aliasOverrideEnv,
+            ...(input.portalOnly ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } : {}),
             // Claude Code ranks this env var above the autoCompactWindow setting.
             ...(autoCompactWindow === undefined
               ? {}
@@ -3029,7 +3038,12 @@ export function makeClaudeQueryOptions(input: {
     ...(input.settings?.binaryPath
       ? { pathToClaudeCodeExecutable: input.settings.binaryPath }
       : {}),
-    ...(input.environment === undefined ? {} : { env: input.environment }),
+    ...(input.portalOnly
+      ? { env: { ...input.environment, ENABLE_CLAUDEAI_MCP_SERVERS: "false" } }
+      : input.environment === undefined
+        ? {}
+        : { env: input.environment }),
+    ...(input.portalOnly && !input.managedMcpConfig ? { strictMcpConfig: true } : {}),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
     systemPrompt: {
       type: "preset" as const,
@@ -3213,6 +3227,7 @@ export function claudeMcpQueryOverrides(input: {
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
+  readonly portalOnly?: boolean;
   readonly sdkSettings?: ClaudeSdkSettings;
   readonly browserTabs?: string;
 } {
@@ -3237,10 +3252,13 @@ export function claudeMcpQueryOverrides(input: {
         },
         timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
       },
-      ...McpProviderSession.localStdioMcpServers(session),
+      ...(tools.portalOnly ? {} : McpProviderSession.localStdioMcpServers(session)),
     },
     ...claudeToolSwitchSettings(tools),
-    ...(session.browserTabs ? { browserTabs: session.browserTabs.browserName } : {}),
+    ...(tools.portalOnly ? { portalOnly: true } : {}),
+    ...(!tools.portalOnly && session.browserTabs
+      ? { browserTabs: session.browserTabs.browserName }
+      : {}),
   };
 }
 
@@ -4551,6 +4569,7 @@ export function claudeEffectiveQueryPolicyKey(
   mcpOverrides: {
     readonly allowedTools?: ReadonlyArray<string>;
     readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
+    readonly portalOnly?: boolean;
     readonly sdkSettings?: ClaudeSdkSettings;
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
@@ -4565,6 +4584,7 @@ export function claudeEffectiveQueryPolicyKey(
         : { allowedTools: mcpOverrides.allowedTools }),
     }),
     mcpServers: mcpOverrides.mcpServers,
+    portalOnly: mcpOverrides.portalOnly,
     // Skill switches load at process start, so a change reopens the query.
     sdkSettings: mcpOverrides.sdkSettings,
   });
@@ -15625,6 +15645,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(mcpOverrides.mcpServers === undefined
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),
+            ...(mcpOverrides.portalOnly
+              ? {
+                  portalOnly: true,
+                  managedMcpConfig: yield* hasClaudeManagedMcpConfig().pipe(
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                    Effect.provideService(HostProcess.Platform, hostPlatform),
+                  ),
+                }
+              : {}),
             browserToolsAvailable: mcpSession?.capabilities?.has("preview") === true,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
             permissionMode: queryPolicy.permissionMode,

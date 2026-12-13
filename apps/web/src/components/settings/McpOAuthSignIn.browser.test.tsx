@@ -126,7 +126,7 @@ const portal = {
   },
 } as const;
 
-function settings(config?: McpServerConfig, canEdit = true) {
+function settings(config?: McpServerConfig, canEdit = true, portalOnly = false) {
   return (
     <AppAtomRegistryProvider>
       <GmackoPortalSettings
@@ -135,6 +135,8 @@ function settings(config?: McpServerConfig, canEdit = true) {
         canManage
         canEdit={canEdit}
         lockedReason={undefined}
+        portalOnly={portalOnly}
+        portalOnlyLockedReason={undefined}
       />
     </AppAtomRegistryProvider>
   );
@@ -202,6 +204,26 @@ it("authorizes a portal on the selected environment and keeps sign-out available
   expect(rpc.save).toHaveBeenLastCalledWith({
     environmentId,
     input: { patch: { mcpServers: { gmacko: null } } },
+  });
+});
+
+it("keeps portal-only access reversible after removing the portal without rewriting saved servers", async () => {
+  setup({ type: "authorize", authorizationUrl });
+  await using screen = await render(settings(portal));
+  const toggle = screen.getByRole("switch", { name: "Use only the portal and local T3 tools" });
+  await toggle.click();
+  expect(rpc.save).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { patch: { gmackoPortalOnly: true } },
+  });
+  await screen.rerender(settings(undefined, false, true));
+  await expect.element(toggle).toBeChecked();
+  await expect.element(toggle).toHaveAttribute("aria-disabled", "true");
+  await screen.rerender(settings(undefined, true, true));
+  await toggle.click();
+  expect(rpc.save).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { patch: { gmackoPortalOnly: false } },
   });
 });
 

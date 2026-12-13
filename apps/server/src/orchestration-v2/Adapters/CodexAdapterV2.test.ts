@@ -506,6 +506,38 @@ describe("CodexAdapterV2 user MCP servers", () => {
     assert.deepEqual(config.skills, { config: [{ name: "review", enabled: false }] });
   });
 
+  it("keeps only the portal active in Codex across native and dotted MCP names", () => {
+    const { config } = CodexAdapterV2.codexThreadRuntimeParams({
+      backgroundCompaction: false,
+      threadId: mcpSession.threadId,
+      mcpSession: {
+        ...mcpSession,
+        tools: { ...mcpSession.tools, portalOnly: true, disabledAgentMcpServers: ["missing"] },
+        cuaDriver: { command: "cua-driver", args: [], environment: [] },
+      },
+      mcpServerNames: {
+        stdio: ["local", "dotted.name"],
+        all: ["local", "remote", "dotted.name", "t3code-gmacko"],
+      },
+    });
+    assert.deepEqual(config.mcp_servers, {
+      local: { command: "", enabled: false },
+      remote: { url: "", enabled: false },
+      "dotted.name": { command: "", enabled: false },
+      "t3code-gmacko": {
+        enabled: true,
+        url: mcpSession.endpoint,
+        tool_timeout_sec: 3_900,
+        http_headers: { Authorization: mcpSession.authorizationHeader },
+        omit_tools_from: ["code_mode", "deferred"],
+      },
+    });
+    assert.isFalse(Object.keys(config).some((key) => key.startsWith("mcp_servers.")));
+    assert.isFalse(config["features.apps"]);
+    assert.isFalse(config["features.connectors"]);
+    assert.deepEqual(config.skills, { config: [{ name: "review", enabled: false }] });
+  });
+
   it.effect("redacts the portal credential from protocol logs", () =>
     Effect.gen(function* () {
       const events: Array<unknown> = [];
@@ -1287,6 +1319,51 @@ describe("CodexAdapterV2 session initialize", () => {
 
   const replayPreamble = (nativeThreadId: string) =>
     codexReplayPreamble({ nativeThreadId, nativeTurnId: "unused", prompt: "unused" });
+
+  it.effect("refuses to start a portal-only thread when native MCP discovery fails", () =>
+    Effect.gen(function* () {
+      const scenario = "unavailable-mcp-config";
+      const threadId = ThreadId.make(`thread-${scenario}`);
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-mcp"),
+        threadId,
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer t3-token",
+        browserToolsAvailable: false,
+        tools: { servers: [], disabledSkills: [], fingerprint: "only", portalOnly: true },
+      });
+      const preamble = replayPreamble(scenario);
+      const session = yield* openReplaySession(
+        makeCodexReplayTranscript({
+          scenario,
+          entries: [
+            ...preamble.slice(0, 3),
+            {
+              type: "expect_outbound",
+              label: "config/read",
+              frame: { id: 2, method: "config/read", params: { includeLayers: false } },
+            },
+            {
+              type: "emit_inbound",
+              label: "config/read",
+              frame: { id: 2, error: { code: -32603, message: "native config unavailable" } },
+            },
+            ...preamble.slice(3, 5).map((entry) => withReplayRequestId(entry, 3)),
+          ],
+        }),
+      );
+      const outcome = yield* session.ensureThread(threadId).pipe(Effect.result);
+      if (
+        outcome._tag !== "Failure" ||
+        outcome.failure._tag !== "ProviderAdapterEnsureThreadError"
+      ) {
+        return assert.fail("expected the thread to fail before startup");
+      }
+      assert.include(String(outcome.failure.cause), "native config unavailable");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
 
   it.effect("sends one initialize when two threads start on a fresh session at once", () =>
     Effect.gen(function* () {

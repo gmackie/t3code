@@ -206,7 +206,12 @@ const make = Effect.gen(function* () {
       // A changed or raced route ends the displaced binding's relays immediately.
       yield* Deferred.succeed(displaced.revoked, undefined);
     }
-    return agentTools(servers, input.tools.disabledSkills, input.tools.disabledAgentMcpServers);
+    return agentTools(
+      servers,
+      input.tools.disabledSkills,
+      input.tools.disabledAgentMcpServers,
+      input.tools.portalOnly,
+    );
   });
 
   const signInTarget = Effect.fn("McpGateway.signInTarget")(function* (

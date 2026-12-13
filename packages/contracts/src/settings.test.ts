@@ -14,6 +14,7 @@ import {
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -346,6 +347,7 @@ describe("Tools settings wire format", () => {
     };
     const input = {
       mcpServers: { docs: server },
+      gmackoPortalOnly: true,
       disabledSkills: ["review"],
       projectSettingsOverrides: {
         project: { mcpServers: { docs: { enabled: false } }, disabledSkills: { review: false } },
@@ -353,7 +355,15 @@ describe("Tools settings wire format", () => {
     };
     expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
     expect(decodeServerSettingsPatch(input)).toEqual(input);
-    expect(decodeServerSettings({})).toMatchObject({ mcpServers: {}, disabledSkills: [] });
+    expect(decodeServerSettings({})).toMatchObject({
+      mcpServers: {},
+      disabledSkills: [],
+      gmackoPortalOnly: false,
+    });
+    expect(requiredScopesForServerSettingsPatch({ gmackoPortalOnly: false })).toEqual([
+      "settings:write",
+      "providers:manage",
+    ]);
     expect(() => decodeServerSettingsPatch({ mcpServers: { "t3-code": server } })).toThrow();
     expect(() => decodeServerSettings({ mcpServers: { "t3-code": server } })).toThrow();
   });

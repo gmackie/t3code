@@ -94,6 +94,55 @@ describe("listAgentTools", () => {
 });
 
 describe("resolveAgentTools", () => {
+  it("restricts portal-only sessions to the environment portal even with project and thread overrides", () => {
+    const gmacko = {
+      enabled: true,
+      transport: {
+        type: "http",
+        url: "https://mcp.example.com/mcp",
+        headers: [],
+        auth: { type: "oauth", scopes: ["portal:read", "portal:call"] },
+      },
+    } satisfies ServerSettings["mcpServers"][string];
+    const only = {
+      ...settings,
+      gmackoPortalOnly: true,
+      mcpServers: { ...settings.mcpServers, gmacko },
+    };
+    const overrides = { mcpServers: { github: true, tracker: true, docs: true } };
+    const tools = resolveAgentTools(only, projectId, overrides);
+    expect(tools.servers).toEqual([{ name: "gmacko", transport: gmacko.transport }]);
+    expect(tools.portalOnly).toBe(true);
+    expect(tools.disabledSkills).toEqual(["grill-me"]);
+    const listed = listAgentTools({ settings: only, projectId, overrides, providers: [] });
+    expect(listed.mcpServers.map((server) => server.name)).toEqual(["gmacko"]);
+    const shadowed = {
+      ...only,
+      projectSettingsOverrides: {
+        [projectId]: { mcpServers: { gmacko: settings.mcpServers.docs } },
+      },
+    };
+    expect(resolveAgentTools(shadowed, projectId).servers).toEqual([]);
+    expect(
+      listAgentTools({ settings: shadowed, projectId, overrides, providers: [] }).mcpServers,
+    ).toEqual([]);
+    const disabled = { ...only, mcpServers: { gmacko: { ...gmacko, enabled: false } } };
+    expect(
+      resolveAgentTools(disabled, projectId, { mcpServers: { gmacko: true } }).servers,
+    ).toEqual([]);
+    expect(resolveAgentTools(only, projectId, { mcpServers: { gmacko: false } }).servers).toEqual(
+      [],
+    );
+    expect(resolveAgentTools({ ...only, mcpServers: settings.mcpServers }, null).servers).toEqual(
+      [],
+    );
+    const ordinary = resolveAgentTools({ ...only, gmackoPortalOnly: false }, projectId);
+    expect(ordinary.servers.map((server) => server.name)).toEqual(["docs", "gmacko", "tracker"]);
+    expect(tools.fingerprint).not.toEqual(
+      resolveAgentTools({ ...settings, mcpServers: { gmacko } }, null).fingerprint,
+    );
+  });
+
   it("turns off only the agents' own servers, never one T3 gives them", () => {
     const off = { ...settings, disabledAgentMcpServers: ["figma", "docs", "tracker", "figma"] };
     const tools = resolveAgentTools(off, projectId);

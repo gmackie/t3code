@@ -102,6 +102,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     serverEnvironment.mcpGatewaySignInStart.permissionAtom(environmentId),
   );
   const configs = settings?.mcpServers ?? {};
+  const portalOnly = settings?.gmackoPortalOnly ?? false;
   const names = new Set(Object.keys(configs));
   // A server just added at an address signs in as soon as its row shows it offers one.
   const [signInNext, setSignInNext] = useState<string | null>(null);
@@ -138,34 +139,40 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         canManage={canManage}
         canEdit={canEdit}
         lockedReason={lockedReason(GMACKO_SERVER)}
-      />
-      <SettingsSection
-        id="mcp-servers"
-        title={gt`MCP servers`}
-        headerAction={
-          canManage ? (
-            <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
-              <Button size="sm" variant="outline" disabled={!canEdit} onClick={servers.add}>
-                <PlusIcon aria-hidden />
-                <T>Add server</T>
-              </Button>
-            </EditControl>
-          ) : null
+        portalOnly={portalOnly}
+        portalOnlyLockedReason={
+          isManagedSettingPath(policy, "gmackoPortalOnly") ? managed : undefined
         }
-      >
-        <McpServerRows
-          environmentId={environmentId}
-          configs={configs}
-          canManage={canManage}
-          canEdit={canEdit}
-          editDisabledReason={editDisabledReason}
-          lockedReason={lockedReason}
-          onEdit={servers.edit}
-          signInNext={signInNext}
-          onSignInNextHandled={() => setSignInNext(null)}
-        />
-      </SettingsSection>
-      {canManage ? (
+      />
+      {!portalOnly ? (
+        <SettingsSection
+          id="mcp-servers"
+          title={gt`MCP servers`}
+          headerAction={
+            canManage ? (
+              <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
+                <Button size="sm" variant="outline" disabled={!canEdit} onClick={servers.add}>
+                  <PlusIcon aria-hidden />
+                  <T>Add server</T>
+                </Button>
+              </EditControl>
+            ) : null
+          }
+        >
+          <McpServerRows
+            environmentId={environmentId}
+            configs={configs}
+            canManage={canManage}
+            canEdit={canEdit}
+            editDisabledReason={editDisabledReason}
+            lockedReason={lockedReason}
+            onEdit={servers.edit}
+            signInNext={signInNext}
+            onSignInNextHandled={() => setSignInNext(null)}
+          />
+        </SettingsSection>
+      ) : null}
+      {!portalOnly && canManage ? (
         <AgentMcpServerRows
           environmentId={environmentId}
           configs={configs}
@@ -178,7 +185,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           onImport={servers.importServer}
         />
       ) : null}
-      {servers.dialog}
+      {portalOnly ? null : servers.dialog}
     </SettingsPageContainer>
   );
 }

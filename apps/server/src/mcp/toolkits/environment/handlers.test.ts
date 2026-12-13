@@ -176,6 +176,7 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
       oauth: { clientId: "lin-client", clientSecret: { value: "client-secret", sensitive: true } },
     });
     expect(result.at(-1)?.result).toEqual({
+      portalOnly: false,
       servers: {
         linear: {
           enabled: true,
@@ -261,6 +262,67 @@ it.effect(
     ),
 );
 
+it.effect("switches portal-only mode without rewriting saved servers or project settings", () => {
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    mcpServers: {
+      gmacko: {
+        enabled: true,
+        transport: {
+          type: "http" as const,
+          url: "https://portal.example.test/mcp",
+          headers: [],
+          auth: { type: "oauth" as const, scopes: ["portal:read", "portal:call"] },
+        },
+      },
+      docs: {
+        enabled: true,
+        transport: { type: "stdio" as const, command: "docs", args: [], env: [] },
+      },
+    },
+  };
+  const writes: ServerSettingsPatch[] = [];
+  return Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    for (const portalOnly of [true, false]) {
+      const result = yield* toolkit
+        .handle("t3_mcp_server_update", { name: "gmacko", server: { portalOnly } })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(result.at(-1)?.result).toMatchObject({
+        portalOnly,
+        servers: { docs: { enabled: true, command: "docs" } },
+      });
+    }
+    for (const args of [
+      { name: "docs", server: { portalOnly: true } },
+      { name: "gmacko", projectId, server: { portalOnly: true } },
+      { name: "gmacko", server: { portalOnly: true, enabled: false } },
+    ]) {
+      const invalid = yield* toolkit
+        .handle("t3_mcp_server_update", args)
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(invalid.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+    }
+    expect(writes).toEqual([{ gmackoPortalOnly: true }, { gmackoPortalOnly: false }]);
+  }).pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+        Layer.provideMerge(
+          layerEnvironment({
+            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+            settings,
+            updateSettings: (patch) =>
+              Effect.sync(() => {
+                writes.push(patch);
+                return { ...settings, gmackoPortalOnly: patch.gmackoPortalOnly ?? false };
+              }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("t3_mcp_server_update refuses to keep a secret across a change of transport", () =>
   Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
@@ -343,6 +405,7 @@ it.effect(
 
       expect(saved).toEqual([projectId, "docs", { enabled: false }]);
       expect(result.at(-1)?.result).toEqual({
+        portalOnly: false,
         servers: {
           linear: {
             enabled: true,
@@ -433,6 +496,10 @@ it.effect(
             .handle("t3_environment_update", { action: "check" })
             .pipe(Stream.unwrap, Stream.runCollect);
           expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+          const portal = yield* toolkit
+            .handle("t3_mcp_server_update", { name: "gmacko", server: { portalOnly: false } })
+            .pipe(Stream.unwrap, Stream.runCollect);
+          expect(portal.at(-1)?.result).toMatchObject({ code: "capability_denied" });
         }).pipe(
           Effect.provide(
             controls({

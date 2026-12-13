@@ -1531,9 +1531,11 @@ const layerMakeServer = Layer.unwrap(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
       Layer.provideMerge(
-        GmackoPortalAdmin.layer.pipe(Layer.provide([McpClientPool.layer, layerServerSettings])),
+        Layer.merge(GmackoPortalAdmin.layer, McpPortal.layer).pipe(
+          Layer.provide(McpClientPool.layer),
+          Layer.provide(layerServerSettings),
+        ),
       ),
-      Layer.provideMerge(McpPortal.layer.pipe(Layer.provide(McpClientPool.layer))),
       // One instance, so a sign-in started over the WebSocket completes at the callback
       // route, provided below the runtime so plugin panels can use its tokens too.
       Layer.provideMerge(

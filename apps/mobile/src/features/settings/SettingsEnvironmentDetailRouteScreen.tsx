@@ -365,13 +365,15 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     />
                   ) : null}
                 </SettingsSection>
-                {portal && connected && canRead ? (
+                {config && (portal || config.settings.gmackoPortalOnly) && connected && canRead ? (
                   <GmackoPortalSection
-                    key={portal.origin}
+                    key={portal?.origin}
                     environmentId={environmentId}
-                    origin={portal.origin}
-                    enabled={portal.enabled}
+                    origin={portal?.origin}
+                    enabled={portal?.enabled ?? false}
                     canManage={canManageProviders}
+                    portalOnly={config.settings.gmackoPortalOnly}
+                    policy={managedPolicy}
                   />
                 ) : null}
                 <SettingsSection title={gt`Providers`}>

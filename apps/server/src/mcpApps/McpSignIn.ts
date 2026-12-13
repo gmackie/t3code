@@ -450,7 +450,9 @@ const make = Effect.gen(function* () {
   );
 
   /** The environment's own servers, from current settings with secrets materialized. */
-  const environmentServers = Effect.gen(function* () {
+  const environmentServers = Effect.fn("McpSignIn.environmentServers")(function* (
+    signOut?: string,
+  ) {
     const none = {
       enabled: false,
       servers: [] as const,
@@ -460,11 +462,16 @@ const make = Effect.gen(function* () {
     if (Option.isNone(settings)) return none;
     // A failed read is reported: an empty list would look like no servers at all.
     const current = yield* settings.value.getSettings;
-    // Every configured server, switched off ones included, so a sign-in they hold can go.
     const switchedOn = new Set(
       resolveAgentTools(current, null).servers.map((server) => server.name),
     );
+    // Skip status and icon requests to paused servers while keeping explicit sign-out available.
     const saved = Object.entries(current.mcpServers)
+      .filter(([name]) =>
+        signOut !== undefined
+          ? name === signOut
+          : !current.gmackoPortalOnly || switchedOn.has(name),
+      )
       .map(([name, config]) => ({ name, transport: config.transport }))
       .toSorted((left, right) => left.name.localeCompare(right.name));
     const servers = yield* expanded(saved);
@@ -474,8 +481,8 @@ const make = Effect.gen(function* () {
     );
     return { enabled: current.mcpGatewayEnabled, servers, switchedOn, summaries };
   });
-  const serversFor = (server: string) =>
-    environmentServers.pipe(
+  const serversFor = (server: string, signOut = false) =>
+    environmentServers(signOut ? server : undefined).pipe(
       Effect.mapError(() => fail(server, "Couldn't read this environment's settings.")),
     );
 
@@ -520,7 +527,7 @@ const make = Effect.gen(function* () {
   });
 
   const serverIcons = Effect.gen(function* () {
-    const { servers } = yield* environmentServers;
+    const { servers } = yield* environmentServers();
     const found = yield* Effect.forEach(
       servers,
       (server) =>
@@ -538,7 +545,7 @@ const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan("McpSignIn.serverIcons"));
 
   const gatewayServers = Effect.gen(function* () {
-    const { enabled, servers, switchedOn, summaries } = yield* environmentServers;
+    const { enabled, servers, switchedOn, summaries } = yield* environmentServers();
     const listed = yield* Effect.forEach(
       servers,
       (server) =>
@@ -668,7 +675,7 @@ const make = Effect.gen(function* () {
   const gatewaySignOut = Effect.fn("McpSignIn.gatewaySignOut")(function* (
     input: McpGatewayServerInput,
   ) {
-    const { servers } = yield* serversFor(input.server);
+    const { servers } = yield* serversFor(input.server, true);
     const server = servers.find((candidate) => candidate.name === input.server);
     if (server === undefined || Option.isNone(oauth)) {
       return yield* fail(input.server, `${input.server} isn't one of this environment's servers.`);

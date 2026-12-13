@@ -8,6 +8,7 @@ import {
   type SecretRef,
   type ServerSettings,
 } from "@t3tools/contracts";
+import { GMACKO_SERVER, gmackoPortalConnection } from "@t3tools/shared/gmackoPortal";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Instance from "../../../environment/InstanceOperations.ts";
@@ -68,7 +69,11 @@ export function preferences(settings: ServerSettings) {
 type McpServerEntry = McpServerConfig | McpServerProjectOverride;
 
 /** MCP servers as `t3_mcp_servers_read` shows them: a secret only as `{ stored }`. */
-function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
+function mcpServersView(settings: ServerSettings, projectId?: ProjectId) {
+  const servers =
+    projectId === undefined
+      ? settings.mcpServers
+      : (settings.projectSettingsOverrides[projectId]?.mcpServers ?? {});
   const values = (variables: ReadonlyArray<McpServerVariable>) =>
     Object.fromEntries(
       variables.map((variable) => [
@@ -77,6 +82,7 @@ function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
       ]),
     );
   return {
+    portalOnly: settings.gmackoPortalOnly,
     servers: Object.fromEntries(
       Object.entries(servers).map(([name, { enabled, transport }]) => [
         name,
@@ -395,9 +401,8 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
     Effect.gen(function* () {
       const { settings } = yield* access;
       const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
-      if (projectId === undefined) return mcpServersView(current.mcpServers);
-      yield* requireProject(projectId);
-      return mcpServersView(current.projectSettingsOverrides[projectId]?.mcpServers ?? {});
+      if (projectId !== undefined) yield* requireProject(projectId);
+      return mcpServersView(current, projectId);
     }),
   ),
   t3_mcp_server_update: McpToolAccess.writesEnvironment(({ projectId, name, server }, check) =>
@@ -408,6 +413,30 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         const { caller } = yield* check;
         const { settings } = yield* access;
         const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        if (server?.portalOnly !== undefined) {
+          if (
+            name !== GMACKO_SERVER ||
+            projectId !== undefined ||
+            Object.keys(server).length !== 1
+          ) {
+            return yield* invalid("Use portalOnly alone on this environment's gmacko server.");
+          }
+          if (scope.thread === undefined && !scope.client?.linked) {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: "Change portal-only mode from a T3 session.",
+            });
+          }
+          if (server.portalOnly && !gmackoPortalConnection(current.mcpServers[name])?.enabled) {
+            return yield* invalid(
+              "Add and enable the gmacko portal before using portal-only mode.",
+            );
+          }
+          const saved = yield* settings
+            .updateSettings({ gmackoPortalOnly: server.portalOnly })
+            .pipe(Effect.mapError(unavailable));
+          return mcpServersView(saved);
+        }
         if (projectId !== undefined) {
           yield* requireProject(projectId);
           const entry =
@@ -422,7 +451,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
           const saved = yield* settings
             .updateProjectMcpServer(projectId, name, entry)
             .pipe(Effect.mapError(unavailable));
-          return mcpServersView(saved.projectSettingsOverrides[projectId]?.mcpServers ?? {});
+          return mcpServersView(saved, projectId);
         }
         const config =
           server === null
@@ -437,7 +466,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
                 : unavailable(),
             ),
           );
-        return mcpServersView(saved.mcpServers);
+        return mcpServersView(saved);
       });
       return yield* scope.thread === undefined
         ? update

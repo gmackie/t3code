@@ -19525,10 +19525,13 @@
   "11b484786eb15bbf": "Cofnięto",
   "2543655df54b5176": "Aktywny",
   "b493ac6c51e4c198": "Tools not saved",
+  "583495c7c1217493": "Używaj tylko portalu i lokalnych narzędzi T3",
   "338f4a10f586b454": "Połączenia w chmurze",
   "9a4a61a6389b1a4f": "Serwer o nazwie gmacko już istnieje. Zmień jego nazwę przed dodaniem portalu.",
   "e0ada05bf270b269": "Narzędzia w chmurze są dostępne nawet wtedy, gdy ten komputer jest offline. Lokalne narzędzia i dane logowania pozostają tutaj.",
   "ab1b16856e63684c": "Włącz Gmacko Portal MCP",
+  "5446c1cb8c11dbe9": "Dostępne są tylko lokalne narzędzia T3. Połącz portal, aby używać narzędzi w chmurze, lub wyłącz tę opcję, aby przywrócić pozostałe serwery.",
+  "1aa432dfc3bd9a6f": "Agenci używają jednego serwera MCP, t3code-gmacko. Pozostałe serwery i dane logowania pozostają zapisane.",
   "db9498b0dca22f38": "Otwórz portal",
   "111a44209dc6e701": "Usuń",
   "b20ca2df8dc67229": "Dodaj portal",
@@ -23430,6 +23433,14 @@
   "2d4a1aca2898edb6": "From plugin",
   "b35f3e01cce70c76": "Reset",
   "be53fcb88a74fd09": "Edit",
+  "d4a2be87621b33d3": "Dostępne są tylko portal i lokalne narzędzia T3",
+  "ee389f8f8961371d": "Pozostałe serwery są zapisane. Aby znów z nich korzystać, wyłącz tryb dostępu tylko przez portal w ustawieniach MCP każdego środowiska.",
+  "2ba93709460b4c92": "Niektóre środowiska używają tylko portalu i lokalnych narzędzi T3",
+  "0ba3d21b5158cfcc": [
+    "Zmiany są zapisywane, ale ich stosowanie jest wstrzymane dla agentów w środowiskach ",
+    ["environments"],
+    "."
+  ],
   "e0c6bf2e687a49b1": [
     [
       "count",

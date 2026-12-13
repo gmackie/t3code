@@ -126,33 +126,38 @@ const mcpShared = {
   ...shared,
   dependencies: [...shared.dependencies, SecretRequests.SecretRequests, Project.ProjectService],
 };
+const mcpServersResult = Schema.Struct({
+  portalOnly: Schema.Boolean,
+  servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
+});
 const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
   ...mcpShared,
   description:
-    "List the MCP servers this environment gives agents, or with `projectId` that project's own entries. A secret shows as `{ stored }`.",
+    "List saved MCP servers, or a project's own entries with `projectId`. When `portalOnly` is true, only the environment's gmacko portal and local T3 tools are active. A secret shows as `{ stored }`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
   }),
-  success: Schema.Struct({
-    servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
-  }),
+  success: mcpServersResult,
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
   ...mcpShared,
   description:
-    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Requires full access and default interaction mode. `command` (+ `args`, `env`) or `url` (+ `headers`). For scoped OAuth use `auth: {type:'oauth', scopes, clientId?}`. For a separately registered client with a secret use `oauth` alone. Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. Use only `{ enabled }` to toggle without replacing settings. With `projectId`, change just that project.",
+    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Requires full access and default interaction mode. `command` (+ `args`, `env`) or `url` (+ `headers`). For scoped OAuth use `auth: {type:'oauth', scopes, clientId?}`. For a separately registered client with a secret use `oauth` alone. Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. Use only `{ enabled }` to toggle without replacing settings. With `projectId`, change just that project. For an existing gmacko portal use `name: 'gmacko'` and only `server: {portalOnly: true}` to pause all other MCP servers for this environment and give agents one portal with local T3 tools. Use `{portalOnly: false}` to restore them.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
     name: McpServerName,
-    server: Schema.NullOr(mcpServerFields(McpValueWrite)),
+    server: Schema.NullOr(
+      Schema.Struct({
+        ...mcpServerFields(McpValueWrite).fields,
+        portalOnly: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
   }),
-  success: Schema.Struct({
-    servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
-  }),
+  success: mcpServersResult,
 }).annotate(Tool.Destructive, true);
 const instance = {
   ...shared,

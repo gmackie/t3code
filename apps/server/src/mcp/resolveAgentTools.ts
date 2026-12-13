@@ -17,12 +17,30 @@ import {
   isSkillDisabled,
   isT3McpServer,
 } from "@t3tools/shared/agentTools";
+import { GMACKO_SERVER, gmackoPortalConnection } from "@t3tools/shared/gmackoPortal";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import {
   T3_MCP_PORTAL_NAME,
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
+
+function projectTools(settings: ServerSettings, projectId: ProjectId | null): ServerSettings {
+  const project = resolveProjectSettings(settings, projectId).settings;
+  if (!settings.gmackoPortalOnly) return project;
+
+  const portal = settings.mcpServers[GMACKO_SERVER];
+  // A same-named project transport must never replace the environment's trusted endpoint.
+  const replacement =
+    projectId === null
+      ? undefined
+      : settings.projectSettingsOverrides[projectId]?.mcpServers?.[GMACKO_SERVER]?.transport;
+  const mcpServers =
+    !replacement && gmackoPortalConnection(portal)?.enabled
+      ? { [GMACKO_SERVER]: project.mcpServers[GMACKO_SERVER]! }
+      : {};
+  return { ...project, mcpServers };
+}
 
 /**
  * A thread's tools from secret-materialized settings: project overrides, then
@@ -35,10 +53,7 @@ export function resolveAgentTools(
   projectId: ProjectId | null,
   threadOverrides?: ThreadToolOverrides,
 ): McpProviderSessionTools {
-  const effective = applyThreadToolOverrides(
-    resolveProjectSettings(settings, projectId).settings,
-    threadOverrides,
-  );
+  const effective = applyThreadToolOverrides(projectTools(settings, projectId), threadOverrides);
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
     .filter(([name, server]) => server.enabled && name !== T3_MCP_PORTAL_NAME)
     .map(([name, server]) => ({ name, transport: server.transport }))
@@ -47,24 +62,29 @@ export function resolveAgentTools(
   const agentServersOff = settings.disabledAgentMcpServers.filter(
     (name) => name !== T3_MCP_PORTAL_NAME && !isT3McpServer(settings, name),
   );
-  return agentTools(servers, effective.disabledSkills, agentServersOff);
+  return agentTools(servers, effective.disabledSkills, agentServersOff, settings.gmackoPortalOnly);
 }
 
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
   agentServersOff: ReadonlyArray<string> = [],
+  portalOnly = false,
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
   const disabledAgentMcpServers = [...new Set(agentServersOff)].toSorted();
   const fingerprint =
-    servers.length === 0 && disabledSkills.length === 0 && disabledAgentMcpServers.length === 0
+    !portalOnly &&
+    servers.length === 0 &&
+    disabledSkills.length === 0 &&
+    disabledAgentMcpServers.length === 0
       ? ""
       : NodeCrypto.createHash("sha256")
-          .update(JSON.stringify({ servers, disabledSkills, disabledAgentMcpServers }))
+          .update(JSON.stringify({ servers, disabledSkills, disabledAgentMcpServers, portalOnly }))
           .digest("hex");
   return {
     servers,
+    ...(portalOnly ? { portalOnly } : {}),
     disabledSkills,
     ...(disabledAgentMcpServers.length === 0 ? {} : { disabledAgentMcpServers }),
     fingerprint,
@@ -87,7 +107,7 @@ export function listAgentTools(input: {
   /** The folder the thread's agents work in; its scanned skills replace the machine's, as in the composer. */
   readonly cwd?: string | undefined;
 }): AgentToolsList {
-  const project = resolveProjectSettings(input.settings, input.projectId).settings;
+  const project = projectTools(input.settings, input.projectId);
   const effective = applyThreadToolOverrides(project, input.overrides);
   const projectEntries =
     input.projectId === null

@@ -16,12 +16,16 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { ResolvedMcpServer } from "@t3tools/contracts";
-import { McpServerName, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, McpServerName, ThreadId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as McpClientPool from "./McpClientPool.ts";
 
 const FIXTURE = new URL("./testing/McpClientPool.fixture.mjs", import.meta.url);
@@ -198,6 +202,77 @@ it.effect("closeServer drops the server's connections", () =>
       expect(isAlive(first.pid)).toBe(false);
     }),
   ),
+);
+
+it.effect("only the configured gmacko transport can request OAuth in portal-only mode", () => {
+  const name = McpServerName.make("gmacko");
+  const transport = {
+    type: "http" as const,
+    url: "https://portal.example.test/mcp",
+    headers: [],
+    auth: { type: "oauth" as const, scopes: ["portal:read", "portal:call"] },
+  };
+  return Effect.gen(function* () {
+    const pool = yield* McpClientPool.McpClientPool;
+    expect(yield* Effect.flip(pool.listTools({ name, transport }))).toMatchObject({
+      _tag: "McpServerNeedsAuthError",
+    });
+    for (const other of [
+      fixtureServer().transport,
+      { ...transport, url: "https://other.example.test/mcp" },
+    ]) {
+      expect(yield* Effect.flip(pool.listTools({ name, transport: other }))).toMatchObject({
+        _tag: "McpClientPoolError",
+        operation: "connect",
+      });
+    }
+  }).pipe(
+    Effect.provide(
+      McpClientPool.layer.pipe(
+        Layer.provide(
+          ServerSettingsService.layerTest({
+            gmackoPortalOnly: true,
+            mcpServers: { gmacko: { enabled: true, transport } },
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+it.live(
+  "portal-only mode closes existing MCP processes and refuses stale connection requests",
+  () =>
+    Effect.gen(function* () {
+      const restrict = yield* Deferred.make<void>();
+      const applied = yield* Deferred.make<void>();
+      const changes = Stream.fromEffect(
+        Deferred.await(restrict).pipe(
+          Effect.as({ ...DEFAULT_SERVER_SETTINGS, gmackoPortalOnly: true }),
+        ),
+      ).pipe(
+        Stream.concat(Stream.fromEffect(Deferred.succeed(applied, undefined)).pipe(Stream.drain)),
+      );
+      const settings = Layer.effect(
+        ServerSettingsService,
+        Effect.gen(function* () {
+          const service = yield* ServerSettingsService;
+          return ServerSettingsService.of({
+            ...service,
+            subscribeChanges: Effect.succeed(changes),
+          });
+        }),
+      ).pipe(Layer.provide(ServerSettingsService.layerTest()));
+      yield* Effect.gen(function* () {
+        const server = fixtureServer();
+        const first = yield* whoami(server);
+        yield* Deferred.succeed(restrict, undefined);
+        yield* Deferred.await(applied);
+        expect(isAlive(first.pid)).toBe(false);
+        const stale = yield* Effect.flip(whoami(server));
+        expect(stale).toMatchObject({ _tag: "McpClientPoolError", operation: "connect" });
+      }).pipe(Effect.provide(McpClientPool.layer.pipe(Layer.provide(settings))));
+    }),
 );
 
 it.effect("reconnects after the server process dies", () =>

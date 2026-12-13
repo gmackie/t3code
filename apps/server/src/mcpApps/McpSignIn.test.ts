@@ -334,6 +334,7 @@ const toolsHarness = (
   enabled: boolean,
   options: {
     readonly signOutFails?: boolean;
+    readonly portalOnly?: boolean;
     readonly extraServers?: Readonly<Record<string, McpServerConfig>>;
     readonly projectSettingsOverrides?: NonNullable<
       Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0]
@@ -387,6 +388,7 @@ const toolsHarness = (
     Layer.provide(
       ServerSettings.ServerSettingsService.layerTest({
         mcpGatewayEnabled: enabled,
+        gmackoPortalOnly: options.portalOnly ?? false,
         ...(options.projectSettingsOverrides === undefined
           ? {}
           : { projectSettingsOverrides: options.projectSettingsOverrides }),
@@ -476,6 +478,9 @@ it.effect("lists the environment's servers for the gateway without a secret", ()
         },
       ],
     });
+    const restricted = yield* toolsHarness(true, { portalOnly: true }).signIn;
+    assert.deepStrictEqual((yield* restricted.gatewayServers).servers, []);
+    yield* restricted.gatewaySignOut({ server: McpServerName.make("old") });
     for (const secret of ["header-secret", "client-secret", "env-secret", "X-Api-Key"]) {
       assert.notInclude(JSON.stringify(listed), secret);
     }

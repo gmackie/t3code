@@ -1,7 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Connection keys use Node's synchronous digest.
 import * as NodeCrypto from "node:crypto";
 
-import { mcpServerVariableRecord, type ResolvedMcpServer, type ThreadId } from "@t3tools/contracts";
+import {
+  mcpServerVariableRecord,
+  type ResolvedMcpServer,
+  type ServerSettings,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { GMACKO_SERVER, gmackoPortalConnection } from "@t3tools/shared/gmackoPortal";
 import { MCP_APP_EXTENSION_ID, MCP_APP_MIME_TYPE } from "@t3tools/shared/mcpApp";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -17,8 +23,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 
 import * as PortScanner from "../preview/PortScanner.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as McpRemoteAuth from "./McpRemoteAuth.ts";
 
 export class McpClientPoolError extends Schema.TaggedError<McpClientPoolError>()(
@@ -133,6 +141,7 @@ const CLIENT_INFO = { name: "t3-code", version: "1.0.0" } as const;
 
 interface Entry {
   readonly name: string;
+  readonly portalKey: string | undefined;
   readonly credentialId: string | undefined;
   readonly client: Deferred.Deferred<Client, McpClientPoolFailure>;
   connected: Client | undefined;
@@ -262,6 +271,13 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
   const remoteAuth = yield* Effect.serviceOption(McpRemoteAuth.McpRemoteAuth);
   const idleTimeout = Duration.fromInputUnsafe(options.idleTimeout ?? DEFAULT_IDLE_TIMEOUT);
   const entries = new Map<string, Entry>();
+  let allowed = (_key: string | undefined) => true;
+  const paused = (name: string) =>
+    new McpClientPoolError({
+      server: name,
+      operation: "connect",
+      cause: "Paused in portal-only mode.",
+    });
   const lock = yield* Semaphore.make(1);
   const fibers = yield* Scope.make("sequential");
 
@@ -316,16 +332,22 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
       ),
     );
 
-  const acquire = Effect.fnUntraced(function* (server: ResolvedMcpServer, session?: SessionScope) {
+  const acquire = Effect.fnUntraced(function* (
+    server: ResolvedMcpServer,
+    session?: SessionScope,
+    portalKey?: string,
+  ) {
     const key = connectionKey(server, session);
     // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Session revocation cancels active SDK requests independently of their calling fibers.
     const request = new AbortController();
     const entry = yield* lock.withPermits(1)(
       Effect.gen(function* () {
+        if (!allowed(portalKey)) return yield* paused(server.name);
         let current = entries.get(key);
         if (!current) {
           current = {
             name: server.name,
+            portalKey,
             credentialId: session?.credentialId,
             client: yield* Deferred.make<Client, McpClientPoolFailure>(),
             connected: undefined,
@@ -372,9 +394,10 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
     operation: McpClientPoolError["operation"],
     use: (client: Client, signal: AbortSignal) => Promise<A>,
     session?: SessionScope,
+    portalKey?: string,
   ): Effect.Effect<A, McpClientPoolFailure> =>
     Effect.acquireUseRelease(
-      acquire(server, session),
+      acquire(server, session, portalKey),
       ({ key, entry, request }) =>
         Deferred.await(entry.client).pipe(
           Effect.flatMap((client) =>
@@ -401,12 +424,15 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
     session?: SessionScope,
   ) {
     const { name, transport } = server;
+    // Match the configured transport before adding a bearer token, and recheck after OAuth.
+    const portalKey = name === GMACKO_SERVER ? connectionKey({ name, transport }) : undefined;
+    if (!allowed(portalKey)) return yield* paused(name);
     if (
       transport.type !== "http" ||
       transport.auth === undefined ||
       options.authProvider !== undefined
     ) {
-      return yield* withResolvedClient(server, operation, use, session);
+      return yield* withResolvedClient(server, operation, use, session, portalKey);
     }
     if (Option.isNone(remoteAuth)) {
       return yield* new McpServerNeedsAuthError({
@@ -437,6 +463,7 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
         operation,
         use,
         session,
+        portalKey,
       );
     const token = yield* auth.accessToken(target).pipe(Effect.mapError(authFailure));
     return yield* send(token).pipe(
@@ -466,6 +493,26 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
         ),
       ),
     );
+
+  const settings = yield* Effect.serviceOption(ServerSettingsService);
+  if (Option.isSome(settings)) {
+    const changes = yield* settings.value.subscribeChanges;
+    const applyPolicy = Effect.fn("McpClientPool.applyPolicy")(function* (current: ServerSettings) {
+      if (!current.gmackoPortalOnly) {
+        allowed = () => true;
+        return;
+      }
+      const portal = current.mcpServers[GMACKO_SERVER];
+      const key =
+        portal && gmackoPortalConnection(portal)?.enabled
+          ? connectionKey({ name: GMACKO_SERVER, transport: portal.transport })
+          : undefined;
+      allowed = (candidate) => key !== undefined && candidate === key;
+      yield* closeWhere((entry) => !allowed(entry.portalKey));
+    });
+    yield* applyPolicy(yield* settings.value.getSettings.pipe(Effect.orDie));
+    yield* Stream.runForEach(changes, applyPolicy).pipe(Effect.forkScoped);
+  }
 
   return McpClientPool.of({
     listTools: Effect.fn("McpClientPool.listTools")(function* (server, session) {
