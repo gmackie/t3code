@@ -30,6 +30,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
+import { GmackoPortalManager } from "./GmackoPortalManager";
 import { McpOAuthSignIn } from "./McpOAuthSignIn";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
@@ -86,14 +87,23 @@ export function GmackoPortalSettings({
       icon={<CloudIcon aria-hidden className="size-4" />}
       headerAction={
         portal ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void ensureLocalApi().shell.openExternal(portal.origin + "/")}
-          >
-            <T>Open portal</T>
-            <ExternalLinkIcon aria-hidden />
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            {portal.enabled && canManage && grant?.status === "connected" ? (
+              <GmackoPortalManager
+                key={JSON.stringify([environmentId, portal.origin])}
+                environmentId={environmentId}
+                endpoint={portal.origin + "/mcp"}
+              />
+            ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void ensureLocalApi().shell.openExternal(portal.origin + "/")}
+            >
+              <T>Open portal</T>
+              <ExternalLinkIcon aria-hidden />
+            </Button>
+          </div>
         ) : null
       }
     >

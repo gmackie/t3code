@@ -18,6 +18,7 @@ const rpc = vi.hoisted(() => ({
   signIn: vi.fn(),
   signOut: vi.fn(),
   status: vi.fn(),
+  portal: Object.assign(vi.fn(), { permissionAtom: vi.fn() }),
   save: vi.fn(),
   openExternal: vi.fn(() => Promise.resolve()),
 }));
@@ -35,7 +36,10 @@ vi.mock("../../state/session", () => ({
   useEnvironmentsWithScope: () => new Set(),
 }));
 vi.mock("../../state/entities", () => ({ useServerConfigs: () => new Map() }));
-vi.mock("../../hooks/useSettings", () => ({ usePrimarySettingsAvailable: () => true }));
+vi.mock("../../hooks/useSettings", () => ({
+  usePrimarySettingsAvailable: () => true,
+  useClientSettings: () => "auto",
+}));
 vi.mock("./SettingsScopeContext", () => ({ useOptionalSettingsScope: () => null }));
 vi.mock("./SettingsScopeSentence", () => ({ SettingsScopeSentence: () => null }));
 vi.mock("./useScopedSettings", () => ({
@@ -47,6 +51,7 @@ vi.mock("../../state/server", () => ({
     mcpOAuthSignIn: rpc.signIn,
     mcpOAuthSignOut: rpc.signOut,
     mcpOAuthStatus: rpc.status,
+    gmackoPortal: rpc.portal,
     updateSettings: rpc.save,
   },
 }));
@@ -70,6 +75,8 @@ function setup(prompt: McpOAuthSignInEvent) {
     connected = false;
     return Promise.resolve({ _tag: "Success" });
   });
+  rpc.portal.mockReset();
+  rpc.portal.permissionAtom.mockReset().mockReturnValue(Atom.make(true));
   rpc.save.mockReset().mockResolvedValue({ _tag: "Success" });
   rpc.openExternal.mockClear();
   return () => {
@@ -196,4 +203,108 @@ it("authorizes a portal on the selected environment and keeps sign-out available
     environmentId,
     input: { patch: { mcpServers: { gmacko: null } } },
   });
+});
+
+it("loads portal data on demand and refreshes after an unconfirmed change without repeating it", async () => {
+  const signIn = setup({ type: "authorize", authorizationUrl });
+  const endpoint = portal.transport.url;
+  const status = {
+    endpoint,
+    connections: [{ id: "issues", label: "Issue tracker", enabled: false, tools: ["lookup"] }],
+    environments: [{ id: "mini", label: "Office Mac", enabled: false }],
+    grants: [{ id: "client-grant", clientId: "desktop", revoked: false }],
+    activity: [],
+    gatekeeper: { connected: true },
+    canManageConnections: true,
+    canManageEnvironments: false,
+    canRevoke: true,
+  };
+  rpc.portal.mockResolvedValue({ _tag: "Success", value: status });
+  signIn();
+  await using screen = await render(settings(portal));
+  const manage = screen.getByRole("button", { name: "Manage portal" });
+  await expect.element(manage).toBeVisible();
+  expect(rpc.portal).not.toHaveBeenCalled();
+  await manage.click();
+  const dialog = page.getByRole("dialog");
+  const toggle = dialog.getByRole("switch", { name: "Issue tracker" });
+  await expect.element(toggle).not.toBeChecked();
+  expect(rpc.portal).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { endpoint, action: "status" },
+  });
+  await toggle.click();
+  const confirm = page.getByRole("alertdialog");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  expect(rpc.portal).toHaveBeenCalledTimes(1);
+  await toggle.click();
+  rpc.portal.mockResolvedValueOnce({ _tag: "Failure" });
+  await confirm.getByRole("button", { name: "Enable" }).click();
+  await expect.element(dialog.getByRole("alert")).toBeVisible();
+  expect(rpc.portal).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { endpoint, action: "connection", id: "issues", enabled: true },
+  });
+  await dialog.getByRole("button", { name: "Refresh" }).click();
+  await expect.element(toggle).not.toBeChecked();
+  expect(rpc.portal).toHaveBeenCalledTimes(3);
+  expect(rpc.portal).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { endpoint, action: "status" },
+  });
+  await dialog.getByRole("button", { name: "Environments" }).click();
+  await expect.element(dialog.getByText("Office Mac")).toBeVisible();
+  await expect.element(dialog.getByRole("switch")).not.toBeInTheDocument();
+  await dialog.getByRole("button", { name: "Access" }).click();
+  await dialog.getByRole("button", { name: "Revoke" }).click();
+  rpc.portal.mockResolvedValueOnce({
+    _tag: "Success",
+    value: { ...status, grants: [{ ...status.grants[0], revoked: true }] },
+  });
+  await confirm.getByRole("button", { name: "Revoke" }).click();
+  await expect.element(dialog.getByText("Revoked")).toBeVisible();
+  expect(rpc.portal).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { endpoint, action: "revoke", id: "client-grant" },
+  });
+});
+
+it("keeps the portal manager closed without permission on the selected environment", async () => {
+  const signIn = setup({ type: "authorize", authorizationUrl });
+  rpc.portal.permissionAtom.mockReturnValue(Atom.make(false));
+  signIn();
+  await using screen = await render(settings(portal));
+  await expect.element(screen.getByText("Signed in")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Manage portal" }))
+    .not.toBeInTheDocument();
+  expect(rpc.portal).not.toHaveBeenCalled();
+});
+
+it("allows closing a slow portal read without showing stale results after reopening", async () => {
+  const signIn = setup({ type: "authorize", authorizationUrl });
+  const first = Promise.withResolvers<unknown>();
+  rpc.portal.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ _tag: "Failure" });
+  signIn();
+  await using screen = await render(settings(portal));
+  const manage = screen.getByRole("button", { name: "Manage portal" });
+  await manage.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await manage.click();
+  await expect.element(dialog.getByRole("alert")).toBeVisible();
+  await act(() =>
+    first.resolve({
+      _tag: "Success",
+      value: {
+        endpoint: portal.transport.url,
+        connections: [],
+        grants: [],
+        environments: [],
+        activity: [],
+      },
+    }),
+  );
+  await expect.element(dialog.getByRole("alert")).toBeVisible();
 });
