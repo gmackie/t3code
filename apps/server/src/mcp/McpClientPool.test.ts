@@ -9,6 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
   CancelledNotificationSchema,
@@ -232,6 +233,47 @@ it.effect("reports a server that can't start and retries on the next request", (
       });
       const again = yield* Effect.flip(pool.listTools(broken));
       expect(again).toMatchObject({ _tag: "McpClientPoolError", operation: "connect" });
+    }),
+  ),
+);
+
+it.effect("stops reconnecting to empty standalone streams while keeping pooled tools usable", () =>
+  withPool(
+    Effect.gen(function* () {
+      const pool = yield* McpClientPool.McpClientPool;
+      const server: ResolvedMcpServer = {
+        name: McpServerName.make("stateless"),
+        transport: { type: "http", url: "https://example.test/mcp", headers: [] },
+      };
+      let gets = 0;
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        const request = new Request(url, init);
+        if (request.method === "GET") gets++;
+        const mcp = new McpServer({ name: "stateless", version: "1.0.0" });
+        mcp.registerTool("whoami", {}, async () => ({
+          content: [{ type: "text", text: "signed in" }],
+        }));
+        const transport = new WebStandardStreamableHTTPServerTransport({
+          enableJsonResponse: true,
+        });
+        await mcp.connect(transport as Transport);
+        try {
+          return await transport.handleRequest(request);
+        } finally {
+          await mcp.close();
+        }
+      });
+
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      try {
+        yield* pool.listTools(server);
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(10_000));
+        expect(gets).toBe(2);
+        const reply = yield* pool.callTool(server, { name: "whoami", arguments: {} });
+        expect(reply.content).toEqual([{ type: "text", text: "signed in" }]);
+      } finally {
+        vi.useRealTimers();
+      }
     }),
   ),
 );
