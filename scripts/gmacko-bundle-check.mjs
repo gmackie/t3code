@@ -51,6 +51,9 @@ try {
               files: ["**/pcmWorklet-*.js"],
               env: { audioworklet: true },
             },
+            // speech-rule-engine probes page configuration and its dynamically loaded XPath polyfill.
+            { files: ["**/engine-*.js"], globals: { SREfeature: "readonly" } },
+            { files: ["**/system-*.js"], globals: { wgxpath: "readonly" } },
           ],
     }),
   );

@@ -417,7 +417,8 @@ jobs:
     name: Preflight (check, runtime tests, bundles)
     needs: sync
     if: ${{ needs.sync.outputs.should_release == 'true' }}
-    runs-on: forgegraph-ci
+    # Use the same memory class as the PR job for the workspace lint pass.
+    runs-on: [forgegraph-ci, heavy]
     timeout-minutes: 45
     steps:
       - name: Checkout lane
