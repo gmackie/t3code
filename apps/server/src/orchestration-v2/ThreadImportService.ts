@@ -59,7 +59,17 @@ export class ThreadImportOtherLinkError extends Schema.TaggedError<ThreadImportO
   }
 }
 
+export class ThreadImportMissingWorkspaceError extends Schema.TaggedError<ThreadImportMissingWorkspaceError>()(
+  "ThreadImportMissingWorkspaceError",
+  { threadId: ThreadId },
+) {
+  override get message(): string {
+    return "The other machine sent no checkout for this thread. Check the source repository and update T3 Code there before moving again.";
+  }
+}
+
 export type ThreadImportError =
+  | ThreadImportMissingWorkspaceError
   | ThreadImportWriteError
   | ThreadImportOtherLinkError
   | ThreadImportProjectMismatchError;
@@ -133,10 +143,14 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const existing = yield* threads
           .getThreadShell(threadId)
-          .pipe(Effect.orElseSucceed(() => null));
+          .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
         let landed = existing;
         if (existing === null) {
           const workspace = input.workspace === undefined ? undefined : yield* input.workspace;
+          const worktreePath = workspace?.worktreePath ?? input.worktreePath;
+          if (worktreePath === undefined) {
+            return yield* new ThreadImportMissingWorkspaceError({ threadId });
+          }
           const now = yield* DateTime.now;
           const thread: OrchestrationV2AppThread = {
             createdBy: "agent",
@@ -150,8 +164,7 @@ const make = Effect.gen(function* () {
             runtimeMode: input.runtimeMode,
             interactionMode: input.interactionMode,
             branch: workspace === undefined ? (input.branch ?? null) : workspace.branch,
-            worktreePath:
-              workspace === undefined ? (input.worktreePath ?? null) : workspace.worktreePath,
+            worktreePath,
             linkedPullRequest: null,
             branchPullRequest: null,
             activeProviderThreadId: null,

@@ -396,6 +396,12 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => undefined),
       );
       const cwd = thread.worktreePath ?? project?.workspaceRoot;
+      if (cwd === undefined) {
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message: "The source project could not be found. Restore it before moving the thread.",
+        });
+      }
       // The other repositories the thread works in: its task folder's worktrees, or the
       // project's folders when it runs in the project folder itself. A retry confirming an
       // import skips them: the attempt that sent it already found them clean.
@@ -435,24 +441,14 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-      const packed =
-        cwd === undefined
-          ? undefined
-          : yield* git
-              .pack({
-                cwd,
-                handoffId: handoff.handoffId,
-                outDir: tempDir,
-                trackedFolders,
-              })
-              .pipe(
-                // A folder outside git is refused too: moving only the conversation leaves its files behind.
-                Effect.mapError(
-                  (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
-                ),
-              );
-      const attachmentId =
-        packed === undefined ? undefined : yield* upload(scope, handoff.environmentId, packed);
+      const packed = yield* git
+        .pack({ cwd, handoffId: handoff.handoffId, outDir: tempDir, trackedFolders })
+        .pipe(
+          Effect.mapError(
+            (error) => new ThreadHandoffError({ reason: "refused", message: error.message }),
+          ),
+        );
+      const attachmentId = yield* upload(scope, handoff.environmentId, packed);
       const importArgs = {
         source: {
           environmentId: hereId,
@@ -465,21 +461,13 @@ const make = Effect.gen(function* () {
         runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
         interactionMode: thread.interactionMode,
         messages: yield* conversation(threadId),
-        continuationPrompt:
-          handoff.continuationPrompt ??
-          (packed === undefined
-            ? "This thread was moved here with its conversation. Continue where it left off."
-            : DEFAULT_CONTINUATION),
-        ...(packed === undefined || attachmentId === undefined
-          ? {}
-          : {
-              bundle: {
-                attachmentId,
-                branch: packed.branch,
-                tip: packed.tip,
-                snapshot: packed.snapshot,
-              },
-            }),
+        continuationPrompt: handoff.continuationPrompt ?? DEFAULT_CONTINUATION,
+        bundle: {
+          attachmentId,
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+        },
       };
       const importWith = (args: typeof importArgs & { readonly group?: ThreadGroup }) =>
         forwarding.call(scope, ProjectToolkit.tools.t3_thread_import, handoff.environmentId, args);

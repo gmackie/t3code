@@ -1,6 +1,6 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import { offersThreadHandoff } from "@t3tools/client-runtime/link-request";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import {
   formatWorkingDurationLabel,
@@ -1302,7 +1302,7 @@ function ThreadListRowView(props: ThreadRowData) {
       thread.archivedAt === null;
     const canContinueElsewhere =
       handoffPermitted &&
-      offersLinkedEnvironments(config) &&
+      offersThreadHandoff(config) &&
       thread.handoff?.state !== "departed" &&
       thread.handoff?.state !== "departing";
     const snoozeEntries = resolveSnoozeMenu(swipeActions, snoozeGateNow)?.entries ?? [];
