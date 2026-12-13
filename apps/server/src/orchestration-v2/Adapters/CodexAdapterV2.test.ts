@@ -5293,6 +5293,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             },
           },
         };
+        const resumedConfigs: Array<Record<string, unknown>> = [];
         const harness = yield* makeCodexReplayHarness(
           makeCodexReplayTranscript({
             scenario: name,
@@ -5343,14 +5344,42 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               },
             ],
           }),
+          () => Effect.void,
+          (method, input) =>
+            Effect.sync(() => {
+              if (method === "thread/resume") resumedConfigs.push((input as typeof params).config);
+            }),
         );
         yield* harness.runtime.unloadThread!({ providerThread: harness.providerThread });
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-codex-user-tools"),
+          threadId: ThreadId.make(`thread-${name}`),
+          providerSessionId: `provider-session-${name}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer fixture",
+          browserToolsAvailable: false,
+          tools: {
+            servers: [
+              {
+                name: "added",
+                transport: { type: "http", url: "https://example.com/mcp", headers: [] },
+              },
+            ],
+            disabledSkills: [],
+            fingerprint: "added",
+          },
+        });
         const resumed = yield* harness.runtime.resumeThread({
           providerThread: harness.providerThread,
           modelSelection: CODEX_TEST_MODEL_SELECTION,
           runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         });
         assert.equal(resumed.nativeThreadRef?.nativeId, nativeThreadId);
+        assert.deepEqual(resumedConfigs.at(-1)?.["mcp_servers.added"], {
+          url: "https://example.com/mcp",
+          http_headers: {},
+        });
         assert.equal(resumed.status, "idle");
       }).pipe(Effect.provide(layerAdapterTest)),
   );

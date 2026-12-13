@@ -48,6 +48,7 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as McpClientPool from "../mcp/McpClientPool.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -413,6 +414,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly capabilities?: OrchestrationV2ProviderCapabilities;
     readonly extensionStatuses?: OrchestrationV2ProviderSession["extensionStatuses"];
     readonly startupPhase?: string;
+    readonly mcpApps?: ProviderAdapter.ProviderAdapterV2McpApps;
     readonly mcpConfigs?: Ref.Ref<
       ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
     >;
@@ -560,12 +562,20 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
             : {
                 hasPendingBackgroundWorkForThread: () => options.hasPendingBackgroundWorkForThread!,
               }),
+          ...(options.mcpApps === undefined ? {} : { mcpApps: options.mcpApps }),
           ensureThread: () => unimplemented("ensureThread unused in test"),
           resumeThread: (threadInput) =>
-            Ref.update(state, (current) => ({
-              ...current,
-              resumeCount: current.resumeCount + 1,
-            })).pipe(Effect.as(threadInput.providerThread)),
+            Effect.gen(function* () {
+              if (options.mcpConfigs !== undefined && threadInput.threadId !== undefined) {
+                const config = yield* mcpSessions.read(threadInput.threadId);
+                yield* Ref.update(options.mcpConfigs, (configs) => [...configs, config]);
+              }
+              yield* Ref.update(state, (current) => ({
+                ...current,
+                resumeCount: current.resumeCount + 1,
+              }));
+              return threadInput.providerThread;
+            }),
           startTurn: () => options.startTurn ?? Effect.void,
           resumeTurn: () => options.startTurn ?? Effect.void,
           compactThread: () => options.startTurn ?? Effect.void,
@@ -651,6 +661,7 @@ function layerTest(input: {
     readonly paused: Deferred.Deferred<void>;
     readonly resume: Deferred.Deferred<void>;
   };
+  readonly mcpApps?: ProviderAdapter.ProviderAdapterV2McpApps;
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
@@ -684,6 +695,7 @@ function layerTest(input: {
         ? {}
         : { extensionStatuses: input.extensionStatuses }),
       ...(input.startupPhase === undefined ? {} : { startupPhase: input.startupPhase }),
+      ...(input.mcpApps === undefined ? {} : { mcpApps: input.mcpApps }),
       ...(input.mcpConfigs === undefined ? {} : { mcpConfigs: input.mcpConfigs }),
       ...(input.beforeOpen === undefined ? {} : { beforeOpen: input.beforeOpen }),
       ...(input.hasPendingBackgroundWork === undefined
@@ -2334,6 +2346,132 @@ it.effect("ProviderSessionManagerV2 terminal detach revokes the thread's MCP cre
   }),
 );
 
+it.live("refreshes a loaded thread's callable MCP tools and refuses stale access while busy", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const pending = yield* Ref.make(false);
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    const settings = yield* ServerSettings.ServerSettingsService.pipe(
+      Effect.provide(ServerSettings.layerTest()),
+    );
+    const pool = yield* McpClientPool.McpClientPool;
+    const loaded = Ref.get(mcpConfigs).pipe(Effect.map((configs) => configs.at(-1)!));
+    yield* Effect.gen(function* () {
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const projectId = ProjectId.make("project-mcp");
+      const threadId = ThreadId.make("thread-mcp");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      yield* sink.write({
+        events: [
+          yield* makeThreadCreatedEvent({
+            idAllocator,
+            now,
+            projectId,
+            threadId,
+            toolOverrides: { mcpServers: { hidden: false } },
+          }),
+        ],
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = makeProviderThread({ idAllocator, threadId, providerSessionId, now });
+      const resume = runtime.resumeThread({
+        threadId,
+        providerThread,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* resume;
+      const credential = (yield* loaded).providerSessionId;
+      const fixture = (token: string) => ({
+        enabled: true,
+        transport: {
+          type: "stdio" as const,
+          command: process.execPath,
+          args: [new URL("../mcp/testing/McpClientPool.fixture.mjs", import.meta.url).pathname],
+          env: [
+            { name: "FIXTURE_TOKEN", value: token, sensitive: true },
+            { name: "FIXTURE_DYNAMIC", value: "1", sensitive: false },
+          ],
+        },
+      });
+      yield* settings.updateSettings({ mcpServers: { hidden: fixture("hidden") } });
+      yield* settings.updateProjectMcpServer(
+        ProjectId.make("another"),
+        "fixture",
+        fixture("other"),
+      );
+      yield* resume;
+      assert.equal((yield* Ref.get(state)).resumeCount, 1);
+      yield* settings.updateSettings({ mcpServers: { fixture: fixture("first") } });
+      yield* resume;
+      const server = (yield* loaded).tools!.servers[0]!;
+      assert.equal(server.name, "fixture");
+      const call = (tool: string) =>
+        runtime.mcpApps!.callTool({ providerThread, server: "fixture", tool, arguments: {} });
+      assert.include((yield* call("whoami")).structuredContent, { token: "first" });
+      yield* call("publish");
+      yield* resume;
+      assert.equal((yield* Ref.get(state)).resumeCount, 3);
+      assert.deepEqual((yield* call("published")).content, [{ type: "text", text: "published" }]);
+      yield* settings.updateProjectMcpServer(projectId, "fixture", fixture("project"));
+      yield* resume;
+      assert.include((yield* call("whoami")).structuredContent, { token: "project" });
+      yield* settings.updateProjectMcpServer(projectId, "fixture", { enabled: false });
+      yield* Ref.set(pending, true);
+      assert.equal((yield* Effect.flip(call("whoami")))._tag, "ProviderAdapterSessionStoppedError");
+      assert.equal((yield* Effect.flip(resume))._tag, "ProviderAdapterThreadInUseError");
+      assert.lengthOf((yield* Ref.get(state)).unloadedNativeThreadIds, 3);
+      yield* Ref.set(pending, false);
+      yield* resume;
+      assert.isEmpty((yield* loaded).tools!.servers);
+      yield* settings.updateProjectMcpServer(projectId, "fixture", null);
+      yield* resume;
+      assert.include((yield* call("whoami")).structuredContent, { token: "first" });
+      yield* settings.updateSettings({ mcpServers: { fixture: null } });
+      yield* resume;
+      yield* resume;
+      assert.isEmpty((yield* loaded).tools!.servers);
+      assert.equal((yield* loaded).providerSessionId, credential);
+      const final = yield* Ref.get(state);
+      assert.equal(final.openCount, 1);
+      assert.equal(final.resumeCount, 7);
+      assert.deepEqual(final.unloadedNativeThreadIds, Array(6).fill("native-thread"));
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          mcpConfigs,
+          mcpApps: {
+            listTools: () => Effect.die("unused"),
+            readResource: () => Effect.die("unused"),
+            callTool: ({ tool, arguments: args }) =>
+              loaded.pipe(
+                Effect.flatMap((config) =>
+                  pool.callTool(config.tools!.servers[0]!, { name: tool, arguments: args }),
+                ),
+                Effect.orDie,
+              ),
+          },
+          hasPendingBackgroundWorkForThread: Ref.get(pending),
+          serverSettingsLayer: Layer.succeed(ServerSettings.ServerSettingsService, settings),
+        }),
+      ),
+    );
+  }).pipe(Effect.provide(McpClientPool.layer)),
+);
+
 it.effect.each([
   { name: "default load key", normalizeThreadLoadModelSelection: undefined },
   {
@@ -2614,10 +2752,13 @@ it.effect.each([
 );
 
 it.effect(
-  "ProviderSessionManagerV2 rejects a second thread when the provider runtime is exclusive",
+  "ProviderSessionManagerV2 rejects a second thread on an exclusive runtime and reopens once when MCP tools change",
   () =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
+      const settings = yield* ServerSettings.ServerSettingsService.pipe(
+        Effect.provide(ServerSettings.layerTest()),
+      );
       const effect = Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -2662,6 +2803,25 @@ it.effect(
 
         assert.equal(error._tag, "ProviderSessionHeldByOtherThreadError");
         assert.equal((yield* Ref.get(state)).openCount, 1);
+
+        yield* settings.updateSettings({
+          mcpServers: {
+            docs: {
+              enabled: true,
+              transport: { type: "http", url: "https://example.com/mcp", headers: [] },
+            },
+          },
+        });
+        const reopen = manager.open({
+          threadId: firstThreadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* reopen;
+        yield* reopen;
+        assert.equal((yield* Ref.get(state)).openCount, 2);
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
       });
 
       yield* effect.pipe(
@@ -2670,7 +2830,7 @@ it.effect(
             state,
             idleTimeoutMs: 1000,
             capabilities: ExclusiveCapabilities,
-            serverSettingsLayer: ServerSettings.layerTest(),
+            serverSettingsLayer: Layer.succeed(ServerSettings.ServerSettingsService, settings),
           }),
         ),
       );

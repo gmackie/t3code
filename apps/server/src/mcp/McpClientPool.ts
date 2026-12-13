@@ -96,6 +96,8 @@ export interface McpPoolCallToolResult {
 export class McpClientPool extends Context.Service<
   McpClientPool,
   {
+    /** A notification invalidates only sessions using that exact server configuration. */
+    readonly toolsRevision: (server: ResolvedMcpServer) => number;
     readonly listTools: (
       server: ResolvedMcpServer,
     ) => Effect.Effect<ReadonlyArray<McpPoolTool>, McpClientPoolFailure>;
@@ -223,6 +225,8 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
   const remoteAuth = yield* Effect.serviceOption(McpRemoteAuth.McpRemoteAuth);
   const idleTimeout = Duration.fromInputUnsafe(options.idleTimeout ?? DEFAULT_IDLE_TIMEOUT);
   const entries = new Map<string, Entry>();
+  const revisions = new Map<string, number>();
+  let revision = 0;
   const lock = yield* Semaphore.make(1);
   const fibers = yield* Scope.make("sequential");
 
@@ -236,11 +240,24 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
     if (entry.connected) yield* closeClient(entry.connected);
   });
 
-  const connect = (server: ResolvedMcpServer, key: string, entry: Entry) =>
+  const connect = (server: ResolvedMcpServer, key: string, entry: Entry, catalogKey: string) =>
     Effect.tryPromise({
       try: async () => {
         const loaded = await getSdk();
         const client = new loaded.Client(CLIENT_INFO, {
+          listChanged: {
+            tools: {
+              autoRefresh: false,
+              debounceMs: 0,
+              onChanged: () => {
+                if (entries.get(key) !== entry) return;
+                // Keep invalidations across idle disconnects without retaining old configurations.
+                revisions.delete(catalogKey);
+                revisions.set(catalogKey, ++revision);
+                if (revisions.size > 512) revisions.delete(revisions.keys().next().value!);
+              },
+            },
+          },
           capabilities: {
             extensions: { [MCP_APP_EXTENSION_ID]: { mimeTypes: [MCP_APP_MIME_TYPE] } },
           },
@@ -271,7 +288,10 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
       ),
     );
 
-  const acquire = Effect.fnUntraced(function* (server: ResolvedMcpServer) {
+  const acquire = Effect.fnUntraced(function* (
+    server: ResolvedMcpServer,
+    catalog: ResolvedMcpServer,
+  ) {
     const key = connectionKey(server);
     const entry = yield* lock.withPermits(1)(
       Effect.gen(function* () {
@@ -285,7 +305,12 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
             idle: undefined,
           };
           entries.set(key, current);
-          yield* connect(server, key, current).pipe(Effect.forkIn(fibers));
+          yield* connect(
+            server,
+            key,
+            current,
+            catalog === server ? key : connectionKey(catalog),
+          ).pipe(Effect.forkIn(fibers));
         }
         current.inFlight += 1;
         if (current.idle) {
@@ -322,9 +347,10 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
     server: ResolvedMcpServer,
     operation: McpClientPoolError["operation"],
     use: (client: Client) => Promise<A>,
+    catalog = server,
   ): Effect.Effect<A, McpClientPoolFailure> =>
     Effect.acquireUseRelease(
-      acquire(server),
+      acquire(server, catalog),
       ({ key, entry }) =>
         Deferred.await(entry.client).pipe(
           Effect.flatMap((client) =>
@@ -385,6 +411,7 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
         },
         operation,
         use,
+        server,
       );
     const token = yield* auth.accessToken(target).pipe(Effect.mapError(authFailure));
     return yield* send(token).pipe(
@@ -405,6 +432,8 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
   );
 
   return McpClientPool.of({
+    toolsRevision: (server) =>
+      revisions.size === 0 ? 0 : (revisions.get(connectionKey(server)) ?? 0),
     listTools: Effect.fn("McpClientPool.listTools")(function* (server) {
       const result = yield* withClient(server, "listTools", (client) => client.listTools());
       return result.tools;
