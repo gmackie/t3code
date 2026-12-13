@@ -108,7 +108,17 @@ to restore the saved servers. Start a fresh session to apply the change to an al
 
 You can also ask a local agent in Full Access and Default mode to turn portal-only mode on or
 off for this environment. It can check the current mode and list saved servers without changing
-their settings.
+their settings. To retain selected machine tools behind the single portal, include their saved names
+in the same update, for example `{"name":"gmacko","server":{"portalOnly":true,"machineServers":["docs","build"]}}`.
+Only enabled environment-level stdio and loopback servers without plugins or OAuth qualify. The
+tools run on their host and never appear in the cloud catalog. Linked calls still need explicit
+grants.
+
+For a saved HTTPS server that needs a local header, add `hostedServers` to the same update.
+Each entry needs its saved name and exact HTTPS URL. Include `projectId` inside the entry for
+a project-specific connection. For example, `{"name":"reports","url":"https://analytics.example.com/mcp","projectId":"project-reports"}`
+keeps that connection in its original project. Its credentials stay with T3. The cloud portal
+cannot use it. Each mode update clears any list you omit, including when you use the Settings switch.
 
 T3 also suppresses native MCP connections where the provider supports it. Providers that load
 their own plugins or enforce managed configuration can still expose tools independently.

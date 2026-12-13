@@ -1,6 +1,91 @@
-import type { McpServerConfig } from "@t3tools/contracts";
+import {
+  GmackoPortalHostedServer,
+  isValidMcpServerName,
+  type McpServerConfig,
+  type McpServerProjectOverride,
+  type ProjectId,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 
 export const GMACKO_SERVER = "gmacko";
+
+export function isGmackoMachineServer(
+  name: string,
+  server: McpServerConfig | undefined,
+): server is McpServerConfig {
+  if (!server?.enabled || server.plugin || name === GMACKO_SERVER || !isValidMcpServerName(name)) {
+    return false;
+  }
+  const { transport } = server;
+  if (transport.type === "stdio") return true;
+  if (transport.oauth || transport.auth || /[{}\\\s]/u.test(transport.url)) return false;
+  try {
+    const url = new URL(transport.url);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      !url.username &&
+      !url.password &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+const validHostedPin = Schema.is(GmackoPortalHostedServer);
+
+export function isGmackoHostedServer(
+  pin: GmackoPortalHostedServer,
+  server: McpServerConfig | McpServerProjectOverride | undefined,
+  portalOrigin?: string,
+): server is McpServerConfig {
+  if (!validHostedPin(pin) || !server?.enabled || ("plugin" in server && server.plugin))
+    return false;
+  const transport = server.transport;
+  return (
+    transport?.type === "http" &&
+    transport.url === pin.url &&
+    new URL(pin.url).origin !== portalOrigin &&
+    !transport.auth &&
+    !transport.oauth &&
+    transport.headers.some(({ value, sensitive }) =>
+      sensitive ? value.trim() !== "" : /\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*\}/u.test(value),
+    )
+  );
+}
+
+export function approvedGmackoServer(
+  settings: ServerSettings,
+  name: string,
+  projectId?: ProjectId,
+): McpServerConfig | undefined {
+  const local = settings.mcpServers[name];
+  const override =
+    projectId === undefined
+      ? undefined
+      : settings.projectSettingsOverrides[projectId]?.mcpServers?.[name];
+  if (override?.enabled === false || local?.plugin) return undefined;
+  if (name === GMACKO_SERVER) {
+    return !override?.transport && gmackoPortalConnection(local)?.enabled ? local : undefined;
+  }
+  if (
+    !override?.transport &&
+    settings.gmackoPortalMachineServers?.includes(name) &&
+    isGmackoMachineServer(name, local)
+  ) {
+    return local;
+  }
+  // A project transport has its own credentials, even when the environment uses the same URL.
+  const owner = override?.transport ? projectId : undefined;
+  const server = override?.transport ? override : local;
+  for (const pin of settings.gmackoPortalHostedServers ?? []) {
+    if (pin.name !== name || pin.projectId !== owner) continue;
+    const portal = gmackoPortalConnection(settings.mcpServers[GMACKO_SERVER]);
+    if (isGmackoHostedServer(pin, server, portal?.origin)) return server;
+  }
+  return undefined;
+}
 
 export function gmackoPortalOrigin(address: string): string | null {
   const value = address.trim();

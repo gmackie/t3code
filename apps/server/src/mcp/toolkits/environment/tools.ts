@@ -2,6 +2,7 @@ import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
+  GmackoPortalHostedServer,
   HostPressureLevel,
   McpOAuthSettings,
   McpServerName,
@@ -126,14 +127,18 @@ const mcpShared = {
   ...shared,
   dependencies: [...shared.dependencies, SecretRequests.SecretRequests, Project.ProjectService],
 };
+const instanceOnly = () =>
+  McpInvocationContext.hiddenFromOutsideClients() || McpInvocationContext.linkedCallersOnly();
 const mcpServersResult = Schema.Struct({
   portalOnly: Schema.Boolean,
+  machineServers: Schema.optionalKey(Schema.Array(McpServerName)),
+  hostedServers: Schema.optionalKey(Schema.Array(GmackoPortalHostedServer)),
   servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
 });
 const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
   ...mcpShared,
   description:
-    "List saved MCP servers, or a project's own entries with `projectId`. When `portalOnly` is true, only the environment's gmacko portal and local T3 tools are active. A secret shows as `{ stored }`.",
+    "List saved MCP servers, or a project's own entries with `projectId`. When `portalOnly` is true, T3 exposes one portal with local controls and explicitly selected machineServers and hostedServers. A secret shows as `{ stored }`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
@@ -141,11 +146,12 @@ const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
   success: mcpServersResult,
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, instanceOnly);
 const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
   ...mcpShared,
   description:
-    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Requires full access and default interaction mode. `command` (+ `args`, `env`) or `url` (+ `headers`). For scoped OAuth use `auth: {type:'oauth', scopes, clientId?}`. For a separately registered client with a secret use `oauth` alone. Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. Use only `{ enabled }` to toggle without replacing settings. With `projectId`, change just that project. For an existing gmacko portal use `name: 'gmacko'` and only `server: {portalOnly: true}` to pause all other MCP servers for this environment and give agents one portal with local T3 tools. Use `{portalOnly: false}` to restore them.",
+    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Requires full access and default interaction mode. `command` (+ `args`, `env`) or `url` (+ `headers`). For scoped OAuth use `auth: {type:'oauth', scopes, clientId?}`. For a separately registered client with a secret use `oauth` alone. Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. Use only `{ enabled }` to toggle without replacing settings. With `projectId`, change just that project. For an existing gmacko portal use `name: 'gmacko'` and `server: {portalOnly: true}` for just the portal and local T3 controls. To keep selected enabled local stdio or loopback servers inside that portal, include `machineServers` with their saved names in that same server object. For a saved HTTPS tool using a local header, include `hostedServers: [{name, url, projectId?}]` with its exact URL and the owning projectId only inside that entry. Never copy headers. This one call pauses all other servers. Never toggle individual saved servers for this mode. Omitted lists are cleared. Use `{portalOnly: false}` to restore saved servers.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
@@ -154,17 +160,19 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
       Schema.Struct({
         ...mcpServerFields(McpValueWrite).fields,
         portalOnly: Schema.optionalKey(Schema.Boolean),
+        machineServers: Schema.optionalKey(Schema.Array(McpServerName)),
+        hostedServers: Schema.optionalKey(Schema.Array(GmackoPortalHostedServer)),
       }),
     ),
   }),
   success: mcpServersResult,
-}).annotate(Tool.Destructive, true);
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, instanceOnly);
 const instance = {
   ...shared,
   dependencies: [...shared.dependencies, Instance.InstanceOperations],
 };
-const instanceOnly = () =>
-  McpInvocationContext.hiddenFromOutsideClients() || McpInvocationContext.linkedCallersOnly();
 const EnvironmentUpdateTool = Tool.make("t3_environment_update", {
   ...instance,
   description:

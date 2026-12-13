@@ -371,6 +371,17 @@ const assertInstanceCaller = Effect.fn("McpToolAccess.assertInstanceCaller")(fun
   }
 });
 
+export const readsInstance = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) => {
+  const authorized = readCaller().pipe(
+    Effect.tap(assertLiveCaller),
+    Effect.tap(assertInstanceCaller),
+  );
+  return declare(
+    (params: P) => authorized.pipe(Effect.flatMap(() => handle(params))),
+    () => authorized,
+  );
+};
+
 /** Recheck after waits before writing; caller modes may have changed. */
 export const writesEnvironment = <P, A, E, R>(
   handle: (

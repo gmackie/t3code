@@ -815,7 +815,7 @@ export const layerWithOptions = (
       const mcpGatewayEnabled = Option.isNone(serverSettings)
         ? Effect.succeed(false)
         : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.mcpGatewayEnabled),
+            Effect.map((settings) => settings.mcpGatewayEnabled && !settings.gmackoPortalOnly),
             Effect.orElseSucceed(() => false),
           );
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
@@ -850,7 +850,7 @@ export const layerWithOptions = (
         const route = Effect.gen(function* () {
           if (Option.isNone(mcpGateway)) return tools;
           return yield* mcpGateway.value.route({
-            enabled: yield* mcpGatewayEnabled,
+            enabled: !tools.portalOnly && (yield* mcpGatewayEnabled),
             providerInstanceId,
             threadId,
             credentialId: providerSessionId,
@@ -913,6 +913,7 @@ export const layerWithOptions = (
             const readOnly = shell.interactionMode === "plan";
             return {
               cwd,
+              projectId: shell.projectId,
               servers,
               requestSignIn,
               readOnly,

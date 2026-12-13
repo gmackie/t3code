@@ -1,4 +1,4 @@
-import type { ResolvedMcpServer, ThreadId } from "@t3tools/contracts";
+import type { ProjectId, ResolvedMcpServer, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -14,6 +14,7 @@ import type { SearchableTool } from "./McpToolExposure.ts";
 
 export interface PortalAccess {
   readonly cwd: string;
+  readonly projectId?: ProjectId;
   readonly servers: ReadonlyArray<ResolvedMcpServer>;
   readonly readOnly: boolean;
   readonly allowBatch: boolean;
@@ -103,6 +104,7 @@ const make = Effect.gen(function* () {
         threadId: binding.owner.threadId,
         credentialId: binding.owner.providerSessionId,
         cwd: access.cwd,
+        projectId: access.projectId,
       },
     };
   });
@@ -164,7 +166,13 @@ const make = Effect.gen(function* () {
         { concurrency: 4, discard: true },
       ).pipe(Effect.timeoutOption("5 seconds"), Effect.raceFirst(Deferred.await(binding.revoked)));
       const live = yield* current(scope);
-      if (!live || live.binding !== binding || live.session.cwd !== session.cwd) return empty;
+      if (
+        !live ||
+        live.binding !== binding ||
+        live.session.cwd !== session.cwd ||
+        live.session.projectId !== session.projectId
+      )
+        return empty;
       const tools: SearchableTool[] = [];
       const unavailableServers: string[] = [];
       for (const server of servers) {
@@ -227,6 +235,7 @@ const make = Effect.gen(function* () {
           !live ||
           live.binding !== binding ||
           live.session.cwd !== session.cwd ||
+          live.session.projectId !== session.projectId ||
           !tool ||
           !canList(tool, live.access) ||
           !live.access.servers.some(

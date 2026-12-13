@@ -1,14 +1,20 @@
 import * as NodeURL from "node:url";
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
   EnvironmentId,
+  ProjectId,
   ProviderInstanceId,
   ThreadId,
   type ResolvedMcpServer,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as McpClientPool from "./McpClientPool.ts";
+import { expandEnvironmentReferences } from "./mcpEnvironmentReferences.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import * as McpPortal from "./McpPortal.ts";
 
@@ -133,6 +139,90 @@ it.live("keeps app-only tools private and respects supervision and targeted sign
     ]);
   }).pipe(Effect.provide(McpPortal.layer.pipe(Layer.provide(McpClientPool.layer)))),
 );
+
+it.effect("uses only the live project's hosted credentials and drops them on revocation", () => {
+  const name = "reports";
+  const url = "https://data.test/mcp";
+  const projectId = ProjectId.make("project-a");
+  const other = ProjectId.make("project-b");
+  const server = {
+    name,
+    transport: {
+      type: "http" as const,
+      url,
+      headers: [{ name: "Authorization", value: "Bearer ${LOCAL_TOKEN}", sensitive: false }],
+    },
+  };
+  const [expanded] = expandEnvironmentReferences([server], () => "test-token").servers;
+  const settings = ServerSettingsService.layerTest({
+    gmackoPortalOnly: true,
+    gmackoPortalHostedServers: [{ name, url, projectId }],
+    projectSettingsOverrides: {
+      [projectId]: { mcpServers: { [name]: { enabled: true, transport: server.transport } } },
+    },
+  });
+  return Effect.gen(function* () {
+    const portal = yield* McpPortal.McpPortal;
+    const pool = yield* McpClientPool.McpClientPool;
+    const saved = yield* ServerSettingsService;
+    const requests: Request[] = [];
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      requests.push(request);
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const mcp = new McpServer({ name, version: "1.0.0" });
+      mcp.registerTool("summary", {}, async () => ({ content: [{ type: "text", text: "ok" }] }));
+      const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+      await mcp.connect(transport as Transport);
+      try {
+        return await transport.handleRequest(request);
+      } finally {
+        await mcp.close();
+      }
+    });
+    let active = other;
+    yield* portal.bind(
+      scope.thread,
+      Effect.sync(() => ({
+        projectId: active,
+        cwd: import.meta.dirname,
+        servers: [expanded!],
+        readOnly: false,
+        allowBatch: true,
+      })),
+    );
+    const call = portal.call(scope, "reports.summary", {}, false);
+    expect(yield* Effect.isFailure(call)).toBe(true);
+    expect(yield* Effect.isFailure(pool.listTools(expanded!))).toBe(true);
+    expect(
+      yield* Effect.isFailure(
+        pool.listTools(expanded!, { credentialId: "link", cwd: import.meta.dirname }),
+      ),
+    ).toBe(true);
+    expect(requests).toHaveLength(0);
+    active = projectId;
+    expect((yield* call).content).toMatchObject([{ text: "ok" }]);
+    expect(requests.length).toBeGreaterThan(0);
+    for (const request of requests) {
+      expect(request.url).toBe(url);
+      expect(request.redirect).toBe("error");
+      expect(request.headers.get("authorization")).toBe("Bearer test-token");
+    }
+    const count = requests.length;
+    active = other;
+    expect(yield* Effect.isFailure(call)).toBe(true);
+    active = projectId;
+    yield* saved.updateSettings({ gmackoPortalHostedServers: [] });
+    expect(yield* Effect.isFailure(call)).toBe(true);
+    expect(requests).toHaveLength(count);
+  }).pipe(
+    Effect.provide(
+      McpPortal.layer.pipe(
+        Layer.provideMerge(McpClientPool.layer.pipe(Layer.provideMerge(settings))),
+      ),
+    ),
+  );
+});
 
 it.effect("checks current T3 mode and OAuth permissions before authorizing a fleet operation", () =>
   Effect.gen(function* () {

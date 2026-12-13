@@ -17,7 +17,7 @@ import {
   isSkillDisabled,
   isT3McpServer,
 } from "@t3tools/shared/agentTools";
-import { GMACKO_SERVER, gmackoPortalConnection } from "@t3tools/shared/gmackoPortal";
+import { approvedGmackoServer } from "@t3tools/shared/gmackoPortal";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import {
@@ -29,16 +29,11 @@ function projectTools(settings: ServerSettings, projectId: ProjectId | null): Se
   const project = resolveProjectSettings(settings, projectId).settings;
   if (!settings.gmackoPortalOnly) return project;
 
-  const portal = settings.mcpServers[GMACKO_SERVER];
-  // A same-named project transport must never replace the environment's trusted endpoint.
-  const replacement =
-    projectId === null
-      ? undefined
-      : settings.projectSettingsOverrides[projectId]?.mcpServers?.[GMACKO_SERVER]?.transport;
-  const mcpServers =
-    !replacement && gmackoPortalConnection(portal)?.enabled
-      ? { [GMACKO_SERVER]: project.mcpServers[GMACKO_SERVER]! }
-      : {};
+  const mcpServers = Object.fromEntries(
+    Object.entries(project.mcpServers).filter(([name]) =>
+      approvedGmackoServer(settings, name, projectId ?? undefined),
+    ),
+  );
   return { ...project, mcpServers };
 }
 

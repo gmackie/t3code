@@ -263,8 +263,23 @@ it.effect(
 );
 
 it.effect("switches portal-only mode without rewriting saved servers or project settings", () => {
+  const reports = { name: "reports", url: "https://analytics.example.test/mcp", projectId };
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
+    projectSettingsOverrides: {
+      [projectId]: {
+        mcpServers: {
+          reports: {
+            enabled: true,
+            transport: {
+              type: "http" as const,
+              url: reports.url,
+              headers: [{ name: "Authorization", value: "${REPORTS_TOKEN}", sensitive: false }],
+            },
+          },
+        },
+      },
+    },
     mcpServers: {
       gmacko: {
         enabled: true,
@@ -284,6 +299,17 @@ it.effect("switches portal-only mode without rewriting saved servers or project 
   const writes: ServerSettingsPatch[] = [];
   return Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
+    const selected = yield* toolkit
+      .handle("t3_mcp_server_update", {
+        name: "gmacko",
+        server: { portalOnly: true, machineServers: ["docs"], hostedServers: [reports] },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(selected.at(-1)?.result).toMatchObject({
+      portalOnly: true,
+      machineServers: ["docs"],
+      hostedServers: [reports],
+    });
     for (const portalOnly of [true, false]) {
       const result = yield* toolkit
         .handle("t3_mcp_server_update", { name: "gmacko", server: { portalOnly } })
@@ -297,13 +323,38 @@ it.effect("switches portal-only mode without rewriting saved servers or project 
       { name: "docs", server: { portalOnly: true } },
       { name: "gmacko", projectId, server: { portalOnly: true } },
       { name: "gmacko", server: { portalOnly: true, enabled: false } },
+      { name: "gmacko", server: { hostedServers: [reports] } },
+      { name: "gmacko", server: { portalOnly: false, hostedServers: [reports] } },
+      {
+        name: "gmacko",
+        server: {
+          portalOnly: true,
+          hostedServers: [{ ...reports, url: "https://other.example.test/mcp" }],
+        },
+      },
+      {
+        name: "gmacko",
+        server: { portalOnly: true, hostedServers: [{ name: reports.name, url: reports.url }] },
+      },
+      { name: "gmacko", server: { machineServers: ["docs"] } },
+      { name: "gmacko", server: { portalOnly: false, machineServers: ["docs"] } },
+      { name: "gmacko", server: { portalOnly: true, machineServers: ["unknown"] } },
+      { name: "gmacko", server: { portalOnly: true, machineServers: ["gmacko"] } },
     ]) {
       const invalid = yield* toolkit
         .handle("t3_mcp_server_update", args)
         .pipe(Stream.unwrap, Stream.runCollect);
       expect(invalid.at(-1)?.result).toMatchObject({ code: "invalid_request" });
     }
-    expect(writes).toEqual([{ gmackoPortalOnly: true }, { gmackoPortalOnly: false }]);
+    expect(writes).toEqual([
+      {
+        gmackoPortalOnly: true,
+        gmackoPortalMachineServers: ["docs"],
+        gmackoPortalHostedServers: [reports],
+      },
+      { gmackoPortalOnly: true, gmackoPortalMachineServers: [], gmackoPortalHostedServers: [] },
+      { gmackoPortalOnly: false, gmackoPortalMachineServers: [], gmackoPortalHostedServers: [] },
+    ]);
   }).pipe(
     Effect.provide(
       McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
@@ -314,7 +365,12 @@ it.effect("switches portal-only mode without rewriting saved servers or project 
             updateSettings: (patch) =>
               Effect.sync(() => {
                 writes.push(patch);
-                return { ...settings, gmackoPortalOnly: patch.gmackoPortalOnly ?? false };
+                return {
+                  ...settings,
+                  gmackoPortalOnly: patch.gmackoPortalOnly ?? false,
+                  gmackoPortalMachineServers: patch.gmackoPortalMachineServers ?? [],
+                  gmackoPortalHostedServers: patch.gmackoPortalHostedServers ?? [],
+                };
               }),
           }),
         ),
@@ -496,6 +552,12 @@ it.effect(
             .handle("t3_environment_update", { action: "check" })
             .pipe(Stream.unwrap, Stream.runCollect);
           expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+          if (mode === "outside") {
+            const saved = yield* toolkit
+              .handle("t3_mcp_servers_read", {})
+              .pipe(Stream.unwrap, Stream.runCollect);
+            expect(saved.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+          }
           const portal = yield* toolkit
             .handle("t3_mcp_server_update", { name: "gmacko", server: { portalOnly: false } })
             .pipe(Stream.unwrap, Stream.runCollect);

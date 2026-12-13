@@ -26,6 +26,13 @@ const unavailable = () =>
   failure("Refresh the portal and check your permissions before trying again.");
 const sameTransport = Schema.toEquivalence(McpServerTransport);
 const decodeStatus = Schema.decodeUnknownEffect(GmackoPortalStatus);
+const supportsReadStart = Schema.is(
+  Schema.Struct({
+    properties: Schema.Struct({
+      startWithReads: Schema.Struct({ type: Schema.Literal("boolean") }),
+    }),
+  }),
+);
 const actions = {
   connection: "portal_connection_update",
   environment: "portal_environment_update",
@@ -57,6 +64,15 @@ const make = Effect.gen(function* () {
     };
     if (input.action !== "status") {
       if (!allowed[input.action]) return yield* unavailable();
+      const startWithReads = input.action === "connection" && input.enabled;
+      if (
+        startWithReads &&
+        !supportsReadStart(tools.find((tool) => tool.name === actions.connection)?.inputSchema)
+      ) {
+        return yield* failure(
+          "Update the portal to support read-only activation before enabling this connection.",
+        );
+      }
       const live = yield* resolve(input.endpoint);
       if (!sameTransport(live.server.transport, server.transport)) {
         return yield* unavailable();
@@ -64,8 +80,11 @@ const make = Effect.gen(function* () {
       const result = yield* pool
         .callTool(server, {
           name: actions[input.action],
-          arguments:
-            input.action === "revoke" ? { id: input.id } : { id: input.id, enabled: input.enabled },
+          arguments: {
+            id: input.id,
+            ...(input.action === "revoke" ? {} : { enabled: input.enabled }),
+            ...(startWithReads ? { startWithReads: true } : {}),
+          },
         })
         .pipe(Effect.mapError(unavailable));
       if (result.isError) return yield* unavailable();

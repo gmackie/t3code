@@ -32,7 +32,8 @@ it.effect(
             id: "inbox",
             label: "Inbox",
             enabled: false,
-            tools: ["read"],
+            tools: ["read", "send", "delete"],
+            effects: { read: "read", send: "write", delete: "destructive" },
             manageUrl: "https://unknown.invalid",
           },
         ],
@@ -42,6 +43,7 @@ it.effect(
         credential: "private",
         canManageConnections: true,
       };
+      let supportsReadStart = false;
       let writeFailed = false;
       let changeOnList = false;
       const deps = Layer.merge(
@@ -53,7 +55,16 @@ it.effect(
           listTools: () =>
             Effect.gen(function* () {
               if (changeOnList) yield* select(false).pipe(Effect.orDie);
-              return names.map((name) => ({ name, inputSchema: {} }));
+              return names.map((name) => ({
+                name,
+                inputSchema: {
+                  type: "object",
+                  properties:
+                    name === "portal_connection_update" && supportsReadStart
+                      ? { startWithReads: { type: "boolean" } }
+                      : {},
+                },
+              }));
             }),
           callTool: (_server, input) =>
             Effect.sync(() => {
@@ -88,23 +99,38 @@ it.effect(
         yield* select(true);
         expect(yield* Effect.isFailure(admin.manage(change))).toBe(true);
         names.push("portal_connection_update");
+        const unsupported = yield* Effect.flip(admin.manage(change));
+        expect(unsupported.detail).toContain("read-only");
+        expect(calls).toEqual([{ name: "portal_status", arguments: {} }]);
+        yield* admin.manage({ ...change, enabled: false });
+        supportsReadStart = true;
         expect(yield* admin.manage(change)).toMatchObject({
           canManageConnections: true,
           canRevoke: true,
         });
         expect(calls).toEqual([
           { name: "portal_status", arguments: {} },
-          { name: "portal_connection_update", arguments: { id: "inbox", enabled: true } },
+          { name: "portal_connection_update", arguments: { id: "inbox", enabled: false } },
+          { name: "portal_status", arguments: {} },
+          {
+            name: "portal_connection_update",
+            arguments: { id: "inbox", enabled: true, startWithReads: true },
+          },
           { name: "portal_status", arguments: {} },
         ]);
         writeFailed = true;
         expect(yield* Effect.isFailure(admin.manage(change))).toBe(true);
-        expect(calls).toHaveLength(4);
+        expect(calls.slice(5)).toEqual([
+          {
+            name: "portal_connection_update",
+            arguments: { id: "inbox", enabled: true, startWithReads: true },
+          },
+        ]);
         status.endpoint = "https://other.example/mcp";
         expect(yield* Effect.isFailure(read)).toBe(true);
         changeOnList = true;
         expect(yield* Effect.isFailure(admin.manage(change))).toBe(true);
-        expect(calls).toHaveLength(5);
+        expect(calls).toHaveLength(7);
       }).pipe(Effect.provide(GmackoPortalAdmin.layer.pipe(Layer.provide(deps))));
     }).pipe(Effect.provide(Settings.layerTest())),
 );

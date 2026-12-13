@@ -94,6 +94,67 @@ describe("listAgentTools", () => {
 });
 
 describe("resolveAgentTools", () => {
+  it("keeps hosted credentials within the selected project and endpoint", () => {
+    const other = ProjectId.make("project-b");
+    const name = "reports";
+    const url = "https://data.test/mcp";
+    const server = {
+      enabled: true,
+      transport: {
+        type: "http" as const,
+        url,
+        headers: [{ name: "Authorization", value: "Bearer ${TOKEN}", sensitive: false }],
+      },
+    };
+    const pin = { name, url, projectId };
+    const overrides = { mcpServers: { [name]: server } };
+    const local = {
+      ...settings,
+      gmackoPortalOnly: true,
+      gmackoPortalMachineServers: [name],
+      gmackoPortalHostedServers: [pin],
+      projectSettingsOverrides: { [projectId]: overrides, [other]: overrides },
+    } satisfies ServerSettings;
+    const resolve = (input: ServerSettings, id: ProjectId | null) =>
+      resolveAgentTools(input, id, { mcpServers: { [name]: true } }).servers;
+    expect(resolve(local, projectId)).toEqual([{ name, transport: server.transport }]);
+    expect(resolve(local, other)).toEqual([]);
+    expect(resolve(local, null)).toEqual([]);
+    expect(resolve({ ...local, gmackoPortalHostedServers: [] }, projectId)).toEqual([]);
+    expect(
+      resolve(
+        { ...local, gmackoPortalHostedServers: [{ ...pin, url: url + "/other" }] },
+        projectId,
+      ),
+    ).toEqual([]);
+    expect(resolveAgentTools(local, projectId, { mcpServers: { [name]: false } }).servers).toEqual(
+      [],
+    );
+    const global = {
+      ...local,
+      gmackoPortalHostedServers: [{ name, url }],
+      mcpServers: { [name]: server },
+    };
+    expect(resolve(global, null)).toEqual([{ name, transport: server.transport }]);
+    expect(resolve(global, projectId)).toEqual([]);
+    expect(resolve({ ...global, gmackoPortalHostedServers: [] }, null)).toEqual([]);
+    expect(
+      resolve(
+        { ...global, gmackoPortalHostedServers: [pin], projectSettingsOverrides: {} },
+        projectId,
+      ),
+    ).toEqual([]);
+    expect(
+      resolve(
+        {
+          ...global,
+          projectSettingsOverrides: { [projectId]: { mcpServers: { [name]: { enabled: false } } } },
+        },
+        projectId,
+      ),
+    ).toEqual([]);
+  });
+
   it("restricts portal-only sessions to the environment portal even with project and thread overrides", () => {
     const gmacko = {
       enabled: true,
@@ -116,6 +177,42 @@ describe("resolveAgentTools", () => {
     expect(tools.disabledSkills).toEqual(["grill-me"]);
     const listed = listAgentTools({ settings: only, projectId, overrides, providers: [] });
     expect(listed.mcpServers.map((server) => server.name)).toEqual(["gmacko"]);
+    const local = {
+      ...only,
+      gmackoPortalMachineServers: ["docs", "tracker", "github", "bob", "remote"],
+      mcpServers: {
+        ...only.mcpServers,
+        bob: {
+          enabled: true,
+          transport: { type: "http", url: "http://127.0.0.1:5178/mcp", headers: [] },
+        },
+        remote: { ...settings.mcpServers.github, enabled: true },
+      },
+    } satisfies ServerSettings;
+    const selected = resolveAgentTools(local, projectId, overrides);
+    expect(selected.servers.map((server) => server.name)).toEqual(["bob", "docs", "gmacko"]);
+    expect(selected.portalOnly).toBe(true);
+    expect(
+      listAgentTools({ settings: local, projectId, overrides, providers: [] }).mcpServers.map(
+        (server) => server.name,
+      ),
+    ).toEqual(["bob", "docs", "gmacko"]);
+    const changed = {
+      ...local,
+      projectSettingsOverrides: {
+        [projectId]: { mcpServers: { docs: local.mcpServers.bob, bob: { enabled: false } } },
+      },
+    };
+    expect(
+      resolveAgentTools(changed, projectId, {
+        mcpServers: { docs: true, bob: true },
+      }).servers,
+    ).toEqual([{ name: "gmacko", transport: gmacko.transport }]);
+    expect(
+      resolveAgentTools(local, projectId, {
+        mcpServers: { docs: false, bob: false },
+      }).servers,
+    ).toEqual([{ name: "gmacko", transport: gmacko.transport }]);
     const shadowed = {
       ...only,
       projectSettingsOverrides: {

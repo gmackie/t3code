@@ -111,11 +111,8 @@ export const gatewayStillAllows = (
   } | null,
   upstream: McpGatewayUpstream,
 ): boolean => {
-  if (!settings.mcpGatewayEnabled || thread === null) return false;
-  const server = resolveAgentTools(settings, thread.projectId, thread.toolOverrides).servers.find(
-    (candidate) => candidate.name === upstream.name,
-  );
-  if (server?.transport.type !== "http") return false;
+  const server = gatewayCandidate(settings, thread, upstream.name);
+  if (!server) return false;
   // The whole effective configuration, secrets included: a rotated or removed header or client
   // secret ends the route just as a new address does, so a route never outlives its credentials.
   // Routes hold the expanded config sessions use; settings keep the `${NAME}` references.
@@ -132,7 +129,7 @@ export const gatewayCandidate = (
   thread: Parameters<typeof gatewayStillAllows>[1],
   name: string,
 ): McpGatewayUpstream | undefined => {
-  if (!settings.mcpGatewayEnabled || thread === null) return undefined;
+  if (!settings.mcpGatewayEnabled || settings.gmackoPortalOnly || thread === null) return undefined;
   const server = resolveAgentTools(settings, thread.projectId, thread.toolOverrides).servers.find(
     (candidate) => candidate.name === name,
   );

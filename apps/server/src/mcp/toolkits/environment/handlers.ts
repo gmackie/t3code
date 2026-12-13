@@ -8,7 +8,12 @@ import {
   type SecretRef,
   type ServerSettings,
 } from "@t3tools/contracts";
-import { GMACKO_SERVER, gmackoPortalConnection } from "@t3tools/shared/gmackoPortal";
+import {
+  GMACKO_SERVER,
+  gmackoPortalConnection,
+  isGmackoHostedServer,
+  isGmackoMachineServer,
+} from "@t3tools/shared/gmackoPortal";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Instance from "../../../environment/InstanceOperations.ts";
@@ -83,6 +88,12 @@ function mcpServersView(settings: ServerSettings, projectId?: ProjectId) {
     );
   return {
     portalOnly: settings.gmackoPortalOnly,
+    ...(settings.gmackoPortalMachineServers.length
+      ? { machineServers: settings.gmackoPortalMachineServers }
+      : {}),
+    ...(settings.gmackoPortalHostedServers.length
+      ? { hostedServers: settings.gmackoPortalHostedServers }
+      : {}),
     servers: Object.fromEntries(
       Object.entries(servers).map(([name, { enabled, transport }]) => [
         name,
@@ -397,7 +408,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         : executor.withLock(scope.thread.threadId, update);
     }),
   ),
-  t3_mcp_servers_read: McpToolAccess.reads(({ projectId }) =>
+  t3_mcp_servers_read: McpToolAccess.readsInstance(({ projectId }) =>
     Effect.gen(function* () {
       const { settings } = yield* access;
       const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
@@ -405,72 +416,110 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       return mcpServersView(current, projectId);
     }),
   ),
-  t3_mcp_server_update: McpToolAccess.writesEnvironment(({ projectId, name, server }, check) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-      const update = Effect.gen(function* () {
-        const { caller } = yield* check;
-        const { settings } = yield* access;
-        const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
-        if (server?.portalOnly !== undefined) {
+  t3_mcp_server_update: McpToolAccess.writesEnvironment(
+    ({ projectId, name, server }, check) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+        const update = Effect.gen(function* () {
+          const { caller } = yield* check;
+          const { settings } = yield* access;
+          const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
           if (
-            name !== GMACKO_SERVER ||
-            projectId !== undefined ||
-            Object.keys(server).length !== 1
+            server?.portalOnly !== undefined ||
+            server?.machineServers !== undefined ||
+            server?.hostedServers !== undefined
           ) {
-            return yield* invalid("Use portalOnly alone on this environment's gmacko server.");
+            if (
+              name !== GMACKO_SERVER ||
+              projectId !== undefined ||
+              server.portalOnly === undefined ||
+              (!server.portalOnly &&
+                (server.machineServers !== undefined || server.hostedServers !== undefined)) ||
+              Object.keys(server).some(
+                (key) =>
+                  key !== "portalOnly" && key !== "machineServers" && key !== "hostedServers",
+              )
+            ) {
+              return yield* invalid(
+                "Use portalOnly on the environment's gmacko server. Select servers only when enabling it.",
+              );
+            }
+            const portal = gmackoPortalConnection(current.mcpServers[name]);
+            if (server.portalOnly && !portal?.enabled) {
+              return yield* invalid(
+                "Add and enable the gmacko portal before using portal-only mode.",
+              );
+            }
+            const machineServers = [...new Set(server.machineServers ?? [])];
+            for (const local of machineServers) {
+              if (!isGmackoMachineServer(local, current.mcpServers[local])) {
+                return yield* invalid(
+                  "Select only enabled environment stdio or loopback servers without plugins or OAuth.",
+                );
+              }
+            }
+            const hostedServers = server.hostedServers ?? [];
+            for (const pin of hostedServers) {
+              if (pin.projectId !== undefined) yield* requireProject(pin.projectId);
+              const local = current.mcpServers[pin.name];
+              const entry =
+                pin.projectId === undefined
+                  ? local
+                  : current.projectSettingsOverrides[pin.projectId]?.mcpServers?.[pin.name];
+              if (local?.plugin || !isGmackoHostedServer(pin, entry, portal?.origin)) {
+                return yield* invalid(
+                  "Select an enabled HTTPS server with its exact saved URL, project and local header.",
+                );
+              }
+            }
+            const saved = yield* settings
+              .updateSettings({
+                gmackoPortalOnly: server.portalOnly,
+                gmackoPortalMachineServers: machineServers,
+                gmackoPortalHostedServers: hostedServers,
+              })
+              .pipe(Effect.mapError(unavailable));
+            return mcpServersView(saved);
           }
-          if (scope.thread === undefined && !scope.client?.linked) {
-            return yield* new OrchestratorMcpFailure({
-              code: "capability_denied",
-              message: "Change portal-only mode from a T3 session.",
-            });
+          if (projectId !== undefined) {
+            yield* requireProject(projectId);
+            const entry =
+              server === null
+                ? null
+                : yield* projectServerEntry(
+                    server,
+                    current.projectSettingsOverrides[projectId]?.mcpServers?.[name],
+                    current.mcpServers[name],
+                    caller?.projectId,
+                  );
+            const saved = yield* settings
+              .updateProjectMcpServer(projectId, name, entry)
+              .pipe(Effect.mapError(unavailable));
+            return mcpServersView(saved, projectId);
           }
-          if (server.portalOnly && !gmackoPortalConnection(current.mcpServers[name])?.enabled) {
-            return yield* invalid(
-              "Add and enable the gmacko portal before using portal-only mode.",
-            );
-          }
-          const saved = yield* settings
-            .updateSettings({ gmackoPortalOnly: server.portalOnly })
-            .pipe(Effect.mapError(unavailable));
-          return mcpServersView(saved);
-        }
-        if (projectId !== undefined) {
-          yield* requireProject(projectId);
-          const entry =
+          const config =
             server === null
               ? null
-              : yield* projectServerEntry(
-                  server,
-                  current.projectSettingsOverrides[projectId]?.mcpServers?.[name],
-                  current.mcpServers[name],
-                  caller?.projectId,
-                );
-          const saved = yield* settings
-            .updateProjectMcpServer(projectId, name, entry)
-            .pipe(Effect.mapError(unavailable));
-          return mcpServersView(saved, projectId);
-        }
-        const config =
-          server === null
-            ? null
-            : yield* mcpServerConfig(server, current.mcpServers[name], caller?.projectId);
-        const saved = yield* (yield* McpSignIn.McpSignIn)
-          .saveServer({ threadId: scope.thread?.threadId, name, config })
-          .pipe(
-            Effect.mapError((error) =>
-              error._tag === "ProviderMcpSignInError"
-                ? new OrchestratorMcpFailure({ code: "orchestration_error", message: error.detail })
-                : unavailable(),
-            ),
-          );
-        return mcpServersView(saved);
-      });
-      return yield* scope.thread === undefined
-        ? update
-        : executor.withLock(scope.thread.threadId, update);
-    }),
+              : yield* mcpServerConfig(server, current.mcpServers[name], caller?.projectId);
+          const saved = yield* (yield* McpSignIn.McpSignIn)
+            .saveServer({ threadId: scope.thread?.threadId, name, config })
+            .pipe(
+              Effect.mapError((error) =>
+                error._tag === "ProviderMcpSignInError"
+                  ? new OrchestratorMcpFailure({
+                      code: "orchestration_error",
+                      message: error.detail,
+                    })
+                  : unavailable(),
+              ),
+            );
+          return mcpServersView(saved);
+        });
+        return yield* scope.thread === undefined
+          ? update
+          : executor.withLock(scope.thread.threadId, update);
+      }),
+    { instanceOnly: true },
   ),
 });

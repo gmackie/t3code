@@ -27,6 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as McpClientPool from "./McpClientPool.ts";
+import { expandEnvironmentReferences } from "./mcpEnvironmentReferences.ts";
 
 const FIXTURE = new URL("./testing/McpClientPool.fixture.mjs", import.meta.url);
 
@@ -241,17 +242,36 @@ it.effect("only the configured gmacko transport can request OAuth in portal-only
 });
 
 it.live(
-  "portal-only mode closes existing MCP processes and refuses stale connection requests",
+  "portal-only mode revokes unapproved processes and limits machine tools to T3 sessions",
   () =>
     Effect.gen(function* () {
+      const configured = fixtureServer("${FIXTURE_TOKEN}");
+      const [local] = expandEnvironmentReferences([configured], () => "local").servers;
+      const session = {
+        credentialId: "thread-credential",
+        cwd: import.meta.dirname,
+        threadId: ThreadId.make("thread"),
+      };
+      const settingsNow = {
+        ...DEFAULT_SERVER_SETTINGS,
+        gmackoPortalOnly: true,
+        gmackoPortalMachineServers: [configured.name],
+        mcpServers: { fixture: { enabled: true, transport: configured.transport } },
+      };
+      const revoke = yield* Deferred.make<void>();
+      const revoked = yield* Deferred.make<void>();
       const restrict = yield* Deferred.make<void>();
       const applied = yield* Deferred.make<void>();
-      const changes = Stream.fromEffect(
-        Deferred.await(restrict).pipe(
-          Effect.as({ ...DEFAULT_SERVER_SETTINGS, gmackoPortalOnly: true }),
-        ),
-      ).pipe(
+      const changes = Stream.fromEffect(Deferred.await(restrict).pipe(Effect.as(settingsNow))).pipe(
         Stream.concat(Stream.fromEffect(Deferred.succeed(applied, undefined)).pipe(Stream.drain)),
+        Stream.concat(
+          Stream.fromEffect(
+            Deferred.await(revoke).pipe(
+              Effect.as({ ...settingsNow, gmackoPortalMachineServers: [] }),
+            ),
+          ),
+        ),
+        Stream.concat(Stream.fromEffect(Deferred.succeed(revoked, undefined)).pipe(Stream.drain)),
       );
       const settings = Layer.effect(
         ServerSettingsService,
@@ -271,6 +291,20 @@ it.live(
         expect(isAlive(first.pid)).toBe(false);
         const stale = yield* Effect.flip(whoami(server));
         expect(stale).toMatchObject({ _tag: "McpClientPoolError", operation: "connect" });
+        expect(yield* Effect.isFailure(whoami(local!))).toBe(true);
+        expect(yield* Effect.isFailure(whoami(fixtureServer("changed"), session))).toBe(true);
+        const live = yield* whoami(local!, session);
+        expect(live.token).toBe("local");
+        const linked = yield* whoami(local!, {
+          credentialId: "linked-mcp:2",
+          cwd: import.meta.dirname,
+        });
+        expect(linked.pid).not.toBe(live.pid);
+        yield* Deferred.succeed(revoke, undefined);
+        yield* Deferred.await(revoked);
+        expect(isAlive(live.pid)).toBe(false);
+        expect(isAlive(linked.pid)).toBe(false);
+        expect(yield* Effect.isFailure(whoami(local!, session))).toBe(true);
       }).pipe(Effect.provide(McpClientPool.layer.pipe(Layer.provide(settings))));
     }),
 );
@@ -358,6 +392,10 @@ const makeBearerServer = (configure?: (mcp: McpServer) => void) =>
   Effect.acquireRelease(
     Effect.promise(async () => {
       const http = NodeHttp.createServer((request, response) => {
+        if (request.url === "/redirect") {
+          response.writeHead(307, { location: "/mcp" }).end();
+          return;
+        }
         if (request.headers.authorization !== "Bearer good-token") {
           response.writeHead(request.url?.startsWith("/mcp") ? 401 : 404).end();
           return;
@@ -408,6 +446,58 @@ const authProvider = (
 const authorizedPool = McpClientPool.layerWith({
   authProvider: () => authProvider("good-token", []),
 });
+
+it.live("machine loopback requests stay on the approved destination", () =>
+  Effect.gen(function* () {
+    const { transport } = yield* bearerServer;
+    if (transport.type !== "http") throw new Error("Expected HTTP fixture");
+    const local = {
+      name: McpServerName.make("local"),
+      transport: {
+        ...transport,
+        headers: [{ name: "Authorization", value: "Bearer good-token", sensitive: true }],
+      },
+    };
+    const redirect = {
+      name: McpServerName.make("redirect"),
+      transport: { ...local.transport, url: new URL("/redirect", transport.url).href },
+    };
+    const session = {
+      credentialId: "local-session",
+      threadId: ThreadId.make("thread"),
+      cwd: import.meta.dirname,
+    };
+    yield* Effect.gen(function* () {
+      const pool = yield* McpClientPool.McpClientPool;
+      expect(yield* Effect.isFailure(pool.listTools(local))).toBe(true);
+      expect((yield* pool.listTools(local, session)).map((tool) => tool.name)).toEqual(["whoami"]);
+      expect(yield* Effect.isFailure(pool.listTools(redirect, session))).toBe(true);
+      expect(
+        yield* Effect.isFailure(
+          pool.listTools({ ...local, transport: redirect.transport }, session),
+        ),
+      ).toBe(true);
+      const settings = yield* ServerSettingsService;
+      yield* settings.updateSettings({ gmackoPortalMachineServers: [] });
+      expect(yield* Effect.isFailure(pool.listTools(local, session))).toBe(true);
+    }).pipe(
+      Effect.provide(
+        McpClientPool.layer.pipe(
+          Layer.provideMerge(
+            ServerSettingsService.layerTest({
+              gmackoPortalOnly: true,
+              gmackoPortalMachineServers: [local.name, redirect.name],
+              mcpServers: {
+                local: { enabled: true, transport: local.transport },
+                redirect: { enabled: true, transport: redirect.transport },
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+  }),
+);
 
 it.live("lists every tool page with descriptions and rejects repeated cursors", () =>
   Effect.gen(function* () {

@@ -1779,8 +1779,21 @@ it.live(
           env: [{ name: "FIXTURE_TOKEN", value: "portal-secret", sensitive: true }],
         },
       } satisfies ServerSettingsType["mcpServers"][string];
-      const serverSettingsLayer = ServerSettings.layerTest({ mcpServers: { fixture } });
-      const portalLayer = McpPortal.layer.pipe(Layer.provide(McpClientPool.layer));
+      const serverSettingsLayer = ServerSettings.layerTest({
+        mcpServers: { fixture },
+        gmackoPortalOnly: true,
+        mcpGatewayEnabled: true,
+        gmackoPortalMachineServers: ["fixture"],
+      });
+      const portalLayer = McpPortal.layer.pipe(
+        Layer.provide(McpClientPool.layer.pipe(Layer.provide(serverSettingsLayer))),
+      );
+      const gatewayLayer = Layer.mock(McpGateway.McpGateway)({
+        route: (input) =>
+          Effect.succeed(input.enabled ? { ...input.tools, servers: [] } : input.tools),
+        forgetThread: () => Effect.void,
+        revokeCredential: () => Effect.void,
+      });
 
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
@@ -1806,6 +1819,7 @@ it.live(
         const captured = (yield* Ref.get(mcpConfigs))[0];
         assert.isDefined(captured);
         assert.deepEqual(captured!.tools?.servers, []);
+        assert.isTrue(captured!.tools?.portalOnly);
         assert.notInclude(JSON.stringify(captured), "portal-secret");
         const token = captured!.authorizationHeader.replace(/^Bearer\s+/, "");
         const scope = yield* registry.resolve(token);
@@ -1852,10 +1866,10 @@ it.live(
           "fixture.whoami",
         );
         assert.deepInclude((yield* call).structuredContent, { token: "portal-secret" });
-        yield* settings.updateSettings({ gmackoPortalOnly: true });
+        yield* settings.updateSettings({ gmackoPortalMachineServers: [] });
         assert.deepEqual((yield* discover).tools, []);
         assert.isTrue(yield* Effect.isFailure(call));
-        yield* settings.updateSettings({ gmackoPortalOnly: false });
+        yield* settings.updateSettings({ gmackoPortalMachineServers: ["fixture"] });
         assert.deepInclude((yield* call).structuredContent, { token: "portal-secret" });
 
         yield* settings.updateSettings({ mcpServers: { fixture: { ...fixture, enabled: false } } });
@@ -1871,7 +1885,7 @@ it.live(
       }).pipe(
         Effect.provide(
           layerTest({ state, idleTimeoutMs: 60_000, mcpConfigs, serverSettingsLayer }).pipe(
-            Layer.provideMerge(Layer.merge(serverSettingsLayer, portalLayer)),
+            Layer.provideMerge(Layer.mergeAll(serverSettingsLayer, portalLayer, gatewayLayer)),
           ),
         ),
       );

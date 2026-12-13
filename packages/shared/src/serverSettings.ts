@@ -508,6 +508,16 @@ export function applyServerSettingsPatch(
   const next = deepMerge(current, patchForMerge);
   const nextWithReplacementsBase = {
     ...next,
+    ...(patch.gmackoPortalOnly === undefined
+      ? {}
+      : {
+          gmackoPortalMachineServers: patch.gmackoPortalOnly
+            ? (patch.gmackoPortalMachineServers ?? [])
+            : [],
+          gmackoPortalHostedServers: patch.gmackoPortalOnly
+            ? (patch.gmackoPortalHostedServers ?? [])
+            : [],
+        }),
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined
