@@ -53,6 +53,7 @@ vi.mock("react-native-webview", () => ({
   },
 }));
 vi.mock("@react-navigation/native", () => ({
+  useRoute: () => ({ name: "PluginPanel" }),
   useNavigation: () => ({ isFocused: () => true, canGoBack: () => true, goBack: vi.fn() }),
 }));
 vi.mock("@react-navigation/elements", async () => {
@@ -118,7 +119,11 @@ vi.mock("../../state/query", () => ({
 }));
 vi.mock("../tools/mcpOAuthSignIn", () => ({ useMcpOAuthSignIn: () => mocks.signIn }));
 vi.mock("../../state/assets", () => ({
-  useAssetUrlState: () => ({ _tag: "Success", url: "https://t3.example/view" }),
+  useAssetUrlState: () => ({
+    _tag: "Success",
+    url: "https://t3.example/view",
+    mcpAppDocumentProof: "test-document-proof",
+  }),
 }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { subscribe: vi.fn() } }));
 vi.mock("../../state/entities", () => ({ useThreadShell: () => null }));
@@ -179,9 +184,9 @@ afterEach(async () => {
 });
 
 async function render(environmentId = "remote") {
-  await act(() =>
-    root.render(<PluginPanelScreen route={{ params: { ...params, environmentId } }} />),
-  );
+  await act(async () => {
+    root.render(<PluginPanelScreen route={{ params: { ...params, environmentId } }} />);
+  });
 }
 
 function send(message: object) {
@@ -211,7 +216,9 @@ describe("server-installed mobile plugin panels", () => {
     );
     expect(container.textContent).toContain("Sign in to board-server");
     expect(container.querySelector('[aria-label="Plugin app"]')).toBeNull();
-    await act(() => container.querySelector<HTMLButtonElement>("button")!.click());
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("button")!.click();
+    });
     expect(container.querySelector('[aria-label="Plugin app"]')).not.toBeNull();
     expect(mocks.signIn.mock.calls[0]?.slice(0, 2)).toEqual(["board-server", "project"]);
     expect(mocks.openPanel).toHaveBeenCalledTimes(2);
