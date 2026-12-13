@@ -44,7 +44,8 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   baseEnv: NodeJS.ProcessEnv = process.env,
 ) {
   // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
-  const hostEnv = stripAppImageRuntimeEnv(baseEnv);
+  // Provider processes and the commands they run don't need the server's ranking token.
+  const { T3CODE_CLEF_API_TOKEN: _, ...hostEnv } = stripAppImageRuntimeEnv(baseEnv);
   if (!environment || environment.length === 0) {
     return hostEnv;
   }

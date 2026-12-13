@@ -4,6 +4,8 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import { beforeEach, vi } from "vite-plus/test";
 
@@ -4130,7 +4132,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     readonly forkSession?: ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerShape["forkSession"];
     readonly allocateSessionId?: Effect.Effect<string>;
     readonly offer?: (message: SDKUserMessage) => Effect.Effect<void>;
-    readonly promptSuggestions?: boolean;
+    readonly promptSuggestions?: "off" | "single" | "clef";
+    readonly generatePromptAlternatives?: ClaudeAdapterV2.ClaudeAdapterV2Options["generatePromptAlternatives"];
     readonly routeModelCatalog?: ClaudeAdapterV2.ClaudeAdapterV2Options["routeModelCatalog"];
   }) =>
     Effect.gen(function* () {
@@ -4196,6 +4199,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         path: yield* Path.Path,
         random: yield* SecureRandom.SecureRandom,
         idAllocator,
+        ...(options?.generatePromptAlternatives
+          ? { generatePromptAlternatives: options.generatePromptAlternatives }
+          : {}),
         ...(options?.onSessionInit ? { onSessionInit: options.onSessionInit } : {}),
         ...(options?.routeModelCatalog ? { routeModelCatalog: options.routeModelCatalog } : {}),
         continuationRequests: {
@@ -4325,7 +4331,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         providerSessionId: ProviderSessionId.make("provider-session-claude-wake"),
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
         runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
-        promptSuggestions: Effect.succeed(options?.promptSuggestions === true),
+        promptSuggestions: Effect.succeed(options?.promptSuggestions ?? "off"),
       });
       const providerThread = yield* runtime.ensureThread({
         threadId,
@@ -9551,11 +9557,153 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  const rankingLayer = Layer.merge(
+    ConfigProvider.layer(
+      ConfigProvider.fromEnv({
+        env: { T3CODE_CLEF_ACCOUNT_ID: "a".repeat(32), T3CODE_CLEF_API_TOKEN: "test-token" },
+      }),
+    ),
+    layerAdapterTest,
+  );
+
+  it.effect.each(["result", "stream"] as const)(
+    "ranks Claude’s suggestion with four alternatives, using the %s without the handoff",
+    (source) =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({
+          promptSuggestions: "clef",
+          generatePromptAlternatives: ({ user, assistant }) =>
+            Effect.succeed(
+              user === "Add subtract." && assistant === "Done."
+                ? ["Test it", "Show changes", "Explain it", "Commit it"]
+                : [],
+            ),
+        });
+        const prefix = "Private handoff\n";
+        const turn = makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("claude-ranked"),
+          text: prefix + "Add subtract.",
+          attachments: [],
+        });
+        yield* harness.runtime.startTurn({ ...turn, inlineContextLength: prefix.length });
+        if (source === "stream") {
+          for (const frame of [
+            { type: "message_start", message: { id: "streamed-reply" } },
+            {
+              type: "content_block_start",
+              index: 0,
+              content_block: { type: "text", text: "Done." },
+            },
+            { type: "content_block_stop", index: 0 },
+          ]) {
+            yield* harness.offerAndWait(usageStreamFrame(frame));
+          }
+        }
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({
+            uuid: "00000000-0000-4000-8000-000000000690",
+            result: source === "result" ? "Done." : "",
+          }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        yield* Queue.offer(
+          harness.sdkMessages,
+          claudeSdkFrame({
+            type: "prompt_suggestion",
+            suggestion: "Add multiply",
+            uuid: "00000000-0000-4000-8000-000000000691",
+            session_id: WAKE_NATIVE_SESSION,
+          }),
+        );
+        yield* harness.until(() =>
+          harness.events.some((event) => event.type === "prompt_suggestion.updated"),
+        );
+        assert.deepEqual(
+          harness.events.flatMap((event) =>
+            event.type === "prompt_suggestion.updated" ? [event.text] : [],
+          ),
+          ["Test it"],
+        );
+      }).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, async (_, init) => {
+          const body = JSON.parse(String(init?.body));
+          return Response.json({
+            success:
+              body.state.user === "Add subtract." &&
+              body.questions.next.criteria.s1 === "Add multiply",
+            result: {
+              answers: {
+                next: {
+                  type: "choice",
+                  choice: "s2",
+                  probabilities: { s1: 0.1, s2: 0.6, s3: 0.1, s4: 0.1, s5: 0.1 },
+                },
+              },
+            },
+          });
+        }),
+        Effect.provide(rankingLayer),
+      ),
+  );
+
+  it.effect("a new Claude turn cancels unfinished prompt alternatives", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const interrupted = yield* Deferred.make<void>();
+      const harness = yield* makeWakeHarnessWithOptions({
+        promptSuggestions: "clef",
+        generatePromptAlternatives: () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined)),
+          ),
+      });
+      const now = yield* DateTime.now;
+      const start = (ordinal: number) =>
+        harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make("rank-cancel-" + ordinal),
+            providerTurnOrdinal: ordinal,
+            text: ordinal === 1 ? "Add subtract." : "Run the tests.",
+            attachments: [],
+          }),
+        );
+      yield* start(1);
+      yield* Queue.offer(harness.sdkMessages, turnOneResult);
+      yield* harness.awaitTerminal(1);
+      yield* Queue.offer(
+        harness.sdkMessages,
+        claudeSdkFrame({
+          type: "prompt_suggestion",
+          suggestion: "Add multiply",
+          uuid: "00000000-0000-4000-8000-000000000692",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* Deferred.await(started);
+      yield* start(2);
+      yield* Deferred.await(interrupted);
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({ uuid: "second-result", result: "Tests passed." }),
+      );
+      yield* harness.awaitTerminal(2);
+      assert.isFalse(harness.events.some((event) => event.type === "prompt_suggestion.updated"));
+    }).pipe(Effect.provide(rankingLayer)),
+  );
+
   it.effect.each(["root", "mcp", "subagent", "remote"] as const)(
     "asks Claude for suggestions only on threads a person drives (%s)",
     (lineage) =>
       Effect.gen(function* () {
-        const harness = yield* makeWakeHarnessWithOptions({ promptSuggestions: true });
+        const harness = yield* makeWakeHarnessWithOptions({ promptSuggestions: "single" });
         const base = makeClaudeTestTurnInput({
           threadId: harness.threadId,
           providerThread: harness.providerThread,
@@ -14852,6 +15000,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const settingsPath = NodePath.join(directory, "settings.json");
       yield* fileSystem.writeFileString(settingsPath, "{}");
       const harness = yield* makeWakeHarnessWithOptions({
+        promptSuggestions: "single",
         settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs: `--settings "${settingsPath}"` },
       });
       const now = yield* DateTime.now;

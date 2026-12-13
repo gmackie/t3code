@@ -916,7 +916,7 @@ export const make = Effect.gen(function* () {
     });
     window.webContents.on("did-create-window", (popout, { frameName }) => {
       threadPopouts.set(frameName, popout);
-      runFork(electronWindow.applyCurrentOpacity(popout).pipe(Effect.ignore));
+      runFork(electronWindow.applyCurrentOpacity(popout).pipe(Effect.ignoreCause));
       // The app runs in this window's page. A covered or minimized page stops its frames,
       // timers and resize observers, which would freeze every pop-out it draws.
       holdBackgroundThrottlingOff(window.webContents, "thread-popouts", true);

@@ -826,6 +826,21 @@ describe("sparse ServerSettings wire encoding", () => {
     expect(sparseBytes).toBeLessThan(legacyBytes * 0.1);
   });
 
+  it("keeps Clef ranking opt-in when receiving old settings or resetting an override", () => {
+    const { clefRankingEnabled: _, ...oldServerWire } = encodeServerSettingsJson(
+      DEFAULT_SERVER_SETTINGS,
+    ) as Record<string, unknown>;
+    expect(decodeServerSettingsUpdateResult(oldServerWire).clefRankingEnabled).toBe(false);
+    const defaults = decodeSparseServerSettings({});
+    expect(defaults.clefRankingEnabled).toBe(false);
+    const ranked = { ...defaults, clefRankingEnabled: true };
+    expect(decodeSparseServerSettings(encodeSparseServerSettings(ranked)).clefRankingEnabled).toBe(
+      true,
+    );
+    const reset = diffServerSettingsWire(ranked, defaults);
+    expect(applyServerSettingsWirePatch(ranked, reset).clefRankingEnabled).toBe(false);
+  });
+
   it("keeps prompt suggestions off for full settings from servers that predate them", () => {
     const { promptSuggestionsEnabled: _, ...oldServerWire } = encodeServerSettingsJson(
       DEFAULT_SERVER_SETTINGS,
