@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-06T09:00:00Z",
+  "updatedAt": "2026-12-12T06:30:43Z",
   "compatibility": [
     {
       "driver": "codex",
@@ -127,6 +127,9 @@
       "gpt-6.2-astra",
       "gpt-6.2-sol",
       "gpt-6.1-terra",
+      "gpt-6.3-astra",
+      "gpt-6-astra",
+      "gpt-6.1-sol",
       "gpt-6-luna",
       "gpt-daybreak-blue-latest",
       "gpt-daybreak-red-latest"
@@ -143,7 +146,9 @@
   },
   "providers": {
     "codex": {
-      "defaults": { "chat": "gpt-6.2-astra" },
+      "defaults": {
+        "chat": "gpt-6.3-astra"
+      },
       "profiles": {},
       "models": [
         {
@@ -163,6 +168,12 @@
           "name": "GPT-6.1 Terra",
           "status": "current",
           "adapter": { "codex": { "minVersion": "0.167.0" } }
+        },
+        {
+          "slug": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
+          "status": "current",
+          "adapter": { "codex": { "minVersion": "0.177.3" } }
         },
         {
           "slug": "gpt-6.1-sol",

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - serial devices are host TTYs opened directly.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- serial devices are host TTYs opened directly.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

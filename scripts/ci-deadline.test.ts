@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - This test exercises a dependency-free CI wrapper script.
+// oxlint-disable effecttsgo/node-builtin-import -- This test exercises a dependency-free CI wrapper script.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";

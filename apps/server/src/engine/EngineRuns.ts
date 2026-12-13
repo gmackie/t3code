@@ -23,7 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- run ids are synchronous sha256 digests of (tenant, idempotency key).
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- run ids are synchronous sha256 digests of (tenant, idempotency key).
 import * as NodeCrypto from "node:crypto";
 
 import type { PersistenceSqlError } from "../persistence/Errors.ts";

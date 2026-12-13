@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - CDP relay callbacks run outside the Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- CDP relay callbacks run outside the Effect runtime.
 import { DESKTOP_PREVIEW_CAPTURE_ACTIVITY } from "@t3tools/contracts";
 
 /** Captures a desktop guest only while its renderer keeps it compositing behind the app. */

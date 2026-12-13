@@ -1,5 +1,5 @@
-// @effect-diagnostics processEnvInEffect:off -- This test deliberately verifies inheritance of the real subprocess environment.
-// @effect-diagnostics nodeBuiltinImport:off - The http fixture server uses node:http.
+// oxlint-disable effecttsgo/process-env-in-effect -- This test deliberately verifies inheritance of the real subprocess environment.
+// oxlint-disable effecttsgo/node-builtin-import -- The http fixture server uses node:http.
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 

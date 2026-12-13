@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { mapGameError } from "./gameErrors.ts";
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -102,13 +103,10 @@ const make = Effect.gen(function* () {
   ) {
     const bytes = yield* request(bridge, input);
     const result = yield* decodeJson(new TextDecoder().decode(bytes)).pipe(
-      Effect.mapError(
-        () =>
-          new UnityHookError({
-            code: "invalid_response",
-            reason: "Unity returned an invalid bridge response.",
-          }),
-      ),
+      mapGameError({
+        code: "invalid_response",
+        reason: "Unity returned an invalid bridge response.",
+      }),
     );
     return yield* Effect.try({
       try: () => {

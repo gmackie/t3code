@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Exercises the release checker against emitted assets.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercises the release checker against emitted assets.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -53,11 +53,13 @@ it("does not allow AudioWorklet globals in ordinary application chunks", () => {
   expect(result.stdout + result.stderr).toContain("AudioWorkletProcessor");
 });
 
-it("limits speech globals to their own chunks and still checks application imports", () => {
-  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-speech-bundle-test-"));
+it("limits vendor references to their own web chunks and still checks those chunks", () => {
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-vendor-bundle-test-"));
   try {
     const assets = NodePath.join(directory, "apps/web/dist/assets");
     NodeFS.mkdirSync(assets, { recursive: true });
+    const shell = NodePath.join(assets, "ElectronManagedAuthShell-fixture.js");
+    NodeFS.writeFileSync(shell, "function encode(value) { return intToBuffer(value); }");
     const engine = NodePath.join(assets, "engine-fixture.js");
     const system = NodePath.join(assets, "system-fixture.js");
     NodeFS.writeFileSync(engine, "Object.entries(SREfeature);");
@@ -70,11 +72,22 @@ it("limits speech globals to their own chunks and still checks application impor
       });
     const vendor = run();
     expect(vendor.status, vendor.stdout + vendor.stderr).toBe(0);
+    NodeFS.appendFileSync(shell, "missingAuthImport();");
+    NodeFS.writeFileSync(
+      NodePath.join(assets, "main.js"),
+      "intToBuffer(SREfeature); wgxpath.install();",
+    );
     NodeFS.appendFileSync(engine, "missingSpeechImport(); wgxpath.install();");
     NodeFS.appendFileSync(system, "Object.entries(SREfeature);");
     const missing = run();
     expect(missing.status).not.toBe(0);
-    for (const name of ["missingSpeechImport", "SREfeature", "wgxpath"]) {
+    for (const name of [
+      "missingAuthImport",
+      "missingSpeechImport",
+      "intToBuffer",
+      "SREfeature",
+      "wgxpath",
+    ]) {
       expect(missing.stdout + missing.stderr).toContain(name);
     }
   } finally {

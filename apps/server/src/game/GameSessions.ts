@@ -22,6 +22,7 @@ import * as UnityHooks from "./UnityHooks.ts";
 import * as GameTransport from "./GameTransport.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import { gameReport } from "./gameReport.ts";
+import { mapGameError } from "./gameErrors.ts";
 
 interface Viewer {
   readonly cwd: string;
@@ -205,9 +206,7 @@ const make = Effect.gen(function* () {
   const request = Effect.fn("GameSessions.request")(function* (token: string, raw: GameRequest) {
     const caller = yield* viewer(token);
     const input = yield* decodeRequest(raw).pipe(
-      Effect.mapError(
-        () => new UnityHookError({ code: "invalid_request", reason: "Invalid game request." }),
-      ),
+      mapGameError({ code: "invalid_request", reason: "Invalid game request." }),
     );
     if (input.action !== "state" && input.action !== "close" && !caller.canOperate)
       return yield* new UnityHookError({
@@ -260,13 +259,10 @@ const make = Effect.gen(function* () {
           localImages: false,
         })
         .pipe(
-          Effect.mapError(
-            () =>
-              new UnityHookError({
-                code: "report_failed",
-                reason: "Could not publish the gameplay report.",
-              }),
-          ),
+          mapGameError({
+            code: "report_failed",
+            reason: "Could not publish the gameplay report.",
+          }),
         );
       return { htmlRender: reference, html: document };
     }

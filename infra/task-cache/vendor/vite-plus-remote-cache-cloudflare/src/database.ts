@@ -1,7 +1,7 @@
-// @effect-diagnostics cryptoRandomUUID:off globalConsole:off - vendored upstream protocol, not an Effect service.
-import { HttpError, unavailable } from "./errors.ts";
-import { GRACE_SECONDS, LEASE_SECONDS } from "./limits.ts";
-import { measured, type Observations } from "./observations.ts";
+// oxlint-disable effecttsgo/crypto-random-uuid, effecttsgo/global-console -- vendored upstream protocol, not an Effect service.
+import { HttpError, unavailable } from './errors.ts';
+import { GRACE_SECONDS, LEASE_SECONDS } from './limits.ts';
+import { measured, type Observations } from './observations.ts';
 
 export interface Scope {
   scope_id: string;

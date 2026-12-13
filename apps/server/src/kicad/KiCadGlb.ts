@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeBuffer from "node:buffer";
 
 /** Preserve KiCad's board-layer mesh names through GLTFLoader's node renaming. */

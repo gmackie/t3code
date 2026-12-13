@@ -91,7 +91,9 @@ class MiniStorageTest(unittest.TestCase):
         if pnpm is None:
             self.skipTest('pnpm is not installed')
         variables = storage.prepare(self.root, self.workspace, minimum_free=0)
+        # Match the live probe: a fresh COREPACK_HOME must not trigger a project pnpm download.
         completed = subprocess.run([pnpm, 'config', 'get', 'store-dir'],
+                                   cwd=self.workspace, timeout=20,
                                    env={**os.environ, **variables}, capture_output=True,
                                    text=True, check=True)
         self.assertEqual(completed.stdout.strip(), variables['pnpm_config_store_dir'])
@@ -120,9 +122,11 @@ class MiniStorageTest(unittest.TestCase):
         variables = storage.prepare(self.root, self.workspace, minimum_free=0)
         env = {**os.environ, **variables}
         temporary = subprocess.run([node, '-e', 'process.stdout.write(require("os").tmpdir())'],
-                                   env=env, capture_output=True, text=True, check=True)
+                                   cwd=self.workspace, timeout=20, env=env,
+                                   capture_output=True, text=True, check=True)
         cache = subprocess.run([npm, 'config', 'get', 'cache'], env=env,
-                               capture_output=True, text=True, check=True)
+                               cwd=self.workspace, timeout=20, capture_output=True,
+                               text=True, check=True)
         self.assertEqual(temporary.stdout, variables['TMPDIR'])
         self.assertEqual(cache.stdout.strip(), variables['npm_config_cache'])
 

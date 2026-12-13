@@ -1,7 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off - Native HTTP server fixture tests the bridge transport.
 import { it } from "@effect/vitest";
 import { expect } from "vite-plus/test";
 import * as Effect from "effect/Effect";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Native HTTP server fixture tests the bridge transport.
 import * as NodeHttp from "node:http";
 import * as GameTransport from "./GameTransport.ts";
 const server = (handler: NodeHttp.RequestListener) =>

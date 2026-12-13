@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - Playwright resource ownership and request journal.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- Playwright resource ownership and request journal.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

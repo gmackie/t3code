@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Used by Playwright's promise-based resource pool.
+// oxlint-disable effecttsgo/node-builtin-import -- Used by Playwright's promise-based resource pool.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";

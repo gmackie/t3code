@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - This test validates repository workflow policy.
+// oxlint-disable effecttsgo/node-builtin-import -- This test validates repository workflow policy.
 import * as NodeFS from "node:fs";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
@@ -218,7 +218,7 @@ describe("ForgeGraph GMACKO release workflow", () => {
     );
 
     expect(preflightJob).toContain("runs-on: [forgegraph-ci, heavy]");
-    expect(preflightJob).toContain("pnpm vp check");
+    expect(preflightJob).toContain("node scripts/run-pr-lanes.ts --lanes lane-check");
     expect(preflightJob).toContain("node scripts/gmacko-bundle-check.mjs");
     expect(preflightJob).toContain("rm -rf /var/lib/apt/lists/*");
     const linuxPackaging = workflow.slice(

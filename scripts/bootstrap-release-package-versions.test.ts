@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - This test exercises a dependency-free release bootstrap script.
+// oxlint-disable effecttsgo/node-builtin-import -- This test exercises a dependency-free release bootstrap script.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

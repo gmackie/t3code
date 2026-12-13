@@ -97,7 +97,12 @@ export function signInToMcpServer(input: {
           void WebBrowser.openBrowserAsync(event.authorizationUrl).then(
             (browser) => {
               // Device grants settle on a server poll, which can follow browser dismissal.
-              if (done || browser.type === "opened" || event.userCode !== undefined) return;
+              if (
+                done ||
+                browser.type === WebBrowser.WebBrowserResultType.OPENED ||
+                event.userCode !== undefined
+              )
+                return;
               browserClosed();
             },
             (error: unknown) =>

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import -- The CAD file adapter uses host filesystem APIs and synchronous caches.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -82,7 +82,7 @@ export class VeritasBridge {
       return decodeVeritasCadLink(JSON.parse(await NodeFSP.readFile(this.linkPath(cwd), "utf8")));
     } catch (error) {
       if (object(error).code === "ENOENT") return { ...emptyLink };
-      throw new Error("The saved Veritas connection could not be read.");
+      throw new Error("The saved Veritas connection could not be read.", { cause: error });
     }
   }
   private async saveLink(cwd: string, link: VeritasCadLink) {

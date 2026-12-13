@@ -1,5 +1,5 @@
 /* eslint-disable t3code/namespace-node-imports -- `Dirent` is a type-only named import from node:fs */
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- The CAD file adapter uses host filesystem APIs and synchronous caches.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import type { Dirent } from "node:fs";

@@ -11,12 +11,15 @@ const invoke = Effect.fn("MetaMaskToolkit.invoke")(function* <A>(
   ) => Effect.Effect<A, MetaMaskError>,
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
-    Effect.mapError(
-      () =>
+    Effect.mapError((cause) =>
+      Object.defineProperty(
         new MetaMaskError({
           code: "permission_denied",
           detail: "Wallet tools require browser access and a T3 thread credential.",
         }),
+        "cause",
+        { value: cause },
+      ),
     ),
   );
   return yield* action(yield* ServerBrowser.ServerBrowser, scope.thread.threadId);

@@ -3,7 +3,7 @@ import * as SchemaForRoute from "effect/Schema";
 class KiCadRouteError extends SchemaForRoute.TaggedError<KiCadRouteError>()("KiCadRouteError", {
   cause: SchemaForRoute.Defect(),
 }) {}
-// @effect-diagnostics globalDate:off globalDateInEffect:off globalErrorInEffectCatch:off globalErrorInEffectFailure:off
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-date-in-effect, effecttsgo/global-error-in-effect-catch, effecttsgo/global-error-in-effect-failure -- Viewer sessions use wall-clock expiry across requests.
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { kiCadLibraryCache } from "./KiCadLibrary.ts";
 import { kiCadBomCache } from "./KiCadBom.ts";
@@ -148,10 +148,15 @@ export const kicadGerberRouteLayer = HttpRouter.add(
       return HttpServerResponse.text("Missing cwd or path", { status: 400 });
     if (requestedPaths.length > 32)
       return HttpServerResponse.text("Too many Gerber layers selected", { status: 400 });
-    const assets = yield* Effect.tryPromise({
-      try: () => Promise.all(requestedPaths.map((path) => resolveKiCadProjectFile(cwd, path))),
-      catch: (cause) => new KiCadRouteError({ cause }),
-    });
+    const assets = yield* Effect.forEach(
+      requestedPaths,
+      (path) =>
+        Effect.tryPromise({
+          try: () => resolveKiCadProjectFile(cwd, path),
+          catch: (cause) => new KiCadRouteError({ cause }),
+        }),
+      { concurrency: 8 },
+    );
     if (
       assets.some(
         (asset, index) =>

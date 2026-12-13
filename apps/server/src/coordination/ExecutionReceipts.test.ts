@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- the test recomputes the receipt digest the same way.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the test recomputes the receipt digest the same way.
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";

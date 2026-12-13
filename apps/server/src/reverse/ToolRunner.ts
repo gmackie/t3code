@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - native tools are an explicit host boundary.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- native tools are an explicit host boundary.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 export interface ToolResult {

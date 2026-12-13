@@ -17,6 +17,7 @@ if (!(minutes > 0) || separator !== "--" || !command) {
 const child = NodeChildProcess.spawn(command, args, { detached: true, stdio: "inherit" });
 
 const signalGroup = (signal) => {
+  if (child.pid === undefined) return;
   try {
     process.kill(-child.pid, signal);
   } catch {

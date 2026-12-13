@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - inspects host paths for the native toolchain.
+// oxlint-disable effecttsgo/node-builtin-import -- inspects host paths for the native toolchain.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

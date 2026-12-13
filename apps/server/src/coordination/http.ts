@@ -12,8 +12,15 @@ import { BobCoordinationError } from "@t3tools/contracts/bobCoordination";
 import * as Schema from "effect/Schema";
 import { requireEnvironmentScope } from "../auth/http.ts";
 import * as ExecutionAdmission from "./ExecutionAdmission.ts";
+import * as BobCoordination from "./BobCoordination.ts";
 
 const isBobCoordinationError = Schema.is(BobCoordinationError);
+const invalidJson = BobCoordination.mapBobError({
+  code: "InvalidRequest",
+  status: 400,
+  message: "Invalid JSON body.",
+});
+
 const isEnvironmentScopeRequiredError = Schema.is(EnvironmentScopeRequiredError);
 const decodeCapabilitiesInput = Schema.decodeEffect(
   bobOperationSchemas.get("GetCapabilities")!.input,
@@ -62,23 +69,15 @@ export const layer = HttpApiBuilder.group(
           requireEnvironmentScope(AuthOrchestrationReadScope).pipe(
             Effect.flatMap(() =>
               args.request.json.pipe(
-                Effect.mapError(
-                  () =>
-                    new BobCoordinationError({
-                      code: "InvalidRequest",
-                      status: 400,
-                      message: "Invalid JSON body.",
-                    }),
-                ),
+                Effect.mapError(invalidJson),
                 Effect.flatMap((payload) =>
                   decodeCapabilitiesInput(payload).pipe(
                     Effect.mapError(
-                      () =>
-                        new BobCoordinationError({
-                          code: "InvalidRequest",
-                          status: 400,
-                          message: "Invalid capabilities request.",
-                        }),
+                      BobCoordination.mapBobError({
+                        code: "InvalidRequest",
+                        status: 400,
+                        message: "Invalid capabilities request.",
+                      }),
                     ),
                   ),
                 ),
@@ -93,14 +92,7 @@ export const layer = HttpApiBuilder.group(
           requireEnvironmentScope(AuthOrchestrationOperateScope).pipe(
             Effect.flatMap((principal) =>
               args.request.json.pipe(
-                Effect.mapError(
-                  () =>
-                    new BobCoordinationError({
-                      code: "InvalidRequest",
-                      status: 400,
-                      message: "Invalid JSON body.",
-                    }),
-                ),
+                Effect.mapError(invalidJson),
                 Effect.flatMap((payload) =>
                   admission.submit(
                     principal.subject,
@@ -118,14 +110,7 @@ export const layer = HttpApiBuilder.group(
           requireEnvironmentScope(AuthOrchestrationOperateScope).pipe(
             Effect.flatMap((principal) =>
               args.request.json.pipe(
-                Effect.mapError(
-                  () =>
-                    new BobCoordinationError({
-                      code: "InvalidRequest",
-                      status: 400,
-                      message: "Invalid JSON body.",
-                    }),
-                ),
+                Effect.mapError(invalidJson),
                 Effect.flatMap((payload) => admission.find(principal.subject, payload)),
               ),
             ),

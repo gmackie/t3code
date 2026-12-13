@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - The needs-auth test serves a 401 with node:http.
+// oxlint-disable effecttsgo/node-builtin-import -- The needs-auth test serves a 401 with node:http.
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 

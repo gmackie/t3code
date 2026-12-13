@@ -10,6 +10,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -293,12 +294,373 @@ it.effect("rejects unavailable agent access before booting or opening a device",
   );
 });
 
-(Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
-  describe("device targeting across hosts", () => {
-    const macHost = {
-      id: "mac-mini",
-      kind: "ssh" as const,
-      label: "Mac Mini",
+describe("device targeting across hosts", () => {
+  const macHost = {
+    id: "mac-mini",
+    kind: "ssh" as const,
+    label: "Mac Mini",
+    platforms: [
+      { platform: "ios" as const, available: true },
+      { platform: "android" as const, available: true },
+    ],
+    hubInstalled: true,
+    agentDeviceInstalled: true,
+  };
+  const macIphone = { ...device, hostId: "mac-mini", id: "MAC-UDID" };
+  const localPixel = {
+    hostId: "local",
+    id: "Pixel_10",
+    platform: "android" as const,
+    name: "Pixel 10",
+    version: "Android 16",
+    booted: false,
+    physical: false,
+  };
+  const macPixel = { ...localPixel, hostId: "mac-mini" };
+  const multiHostState = {
+    ...state,
+    hosts: [...state.hosts, macHost],
+    hostStatuses: {
+      local: { status: "ready" as const },
+      "mac-mini": { status: "ready" as const },
+    },
+    devices: [device, macIphone, localPixel, macPixel],
+  };
+  const session = (hostId: string, deviceId: string, platform: "ios" | "android") => ({
+    threadId,
+    hostId,
+    deviceId: DeviceId.make(deviceId),
+    platform,
+    openedAt: "2026-09-08T00:00:00.000Z",
+  });
+
+  const run = <A, E>(
+    sessions: ReadonlyArray<ReturnType<typeof session>>,
+    program: (calls: {
+      readonly opened: Array<{ hostId: string; deviceId: string }>;
+      readonly closed: Array<{ hostId?: string | undefined; deviceId?: string | undefined }>;
+      readonly call: (
+        name: string,
+        args: Record<string, unknown>,
+      ) => Effect.Effect<McpSchema.CallToolResult, McpSchema.McpErrorBase, McpServer.McpServer>;
+    }) => Effect.Effect<A, E, McpServer.McpServer>,
+    overrides: Partial<DeviceService.DeviceService["Service"]> = {},
+    settings: { agentDevicesAvoidLocal?: boolean } = {},
+    shell: (
+      id: ThreadId,
+    ) => OrchestrationV2ThreadShell | null = McpToolAccessTestkit.liveThreadShell,
+  ) => {
+    const opened: Array<{ hostId: string; deviceId: string }> = [];
+    const closed: Array<{ hostId?: string | undefined; deviceId?: string | undefined }> = [];
+    const layerDevices = Layer.mock(DeviceService.DeviceService)({
+      state: Effect.succeed(multiHostState),
+      list: Effect.succeed({ ...multiHostState, sessions }),
+      agentReadinessIfSupported: () => Effect.succeed(readiness),
+      open: (input) =>
+        Effect.sync(() => {
+          opened.push({ hostId: input.hostId ?? "local", deviceId: input.deviceId });
+          return session(input.hostId ?? "local", input.deviceId, input.platform);
+        }),
+      sessionsForThread: () => Effect.succeed(sessions),
+      agentClaims: () => Effect.succeed([]),
+      locateDevice: (input) =>
+        Effect.succeed(
+          Option.fromUndefinedOr(
+            multiHostState.devices.find(
+              (candidate) =>
+                candidate.id === input.deviceId &&
+                (input.hostId === undefined || candidate.hostId === input.hostId),
+            ),
+          ),
+        ),
+      locateSession: (input) =>
+        Effect.succeed(
+          Option.fromUndefinedOr(
+            sessions.find(
+              (candidate) =>
+                candidate.deviceId === input.deviceId &&
+                (input.hostId === undefined || candidate.hostId === input.hostId),
+            ),
+          ),
+        ),
+      screenshot: (target) =>
+        Effect.succeed({
+          device:
+            multiHostState.devices.find(
+              (candidate) => candidate.hostId === target.hostId && candidate.id === target.deviceId,
+            ) ?? device,
+          png,
+        }),
+      close: (input) =>
+        Effect.sync(() => {
+          closed.push({ hostId: input.hostId, deviceId: input.deviceId });
+        }),
+      agentTarget: () =>
+        Effect.succeed({
+          agentDeviceId: "MAC-UDID",
+          session: "thread-device",
+          args: ["--config", "/mac.json", "--session", "thread-device"],
+        }),
+      agentLauncher: () => Effect.succeedSome("/state/device/targets/thread-device/agent-device"),
+      ...overrides,
+    });
+    const call = (name: string, args: Record<string, unknown>) =>
+      McpServer.McpServer.pipe(
+        Effect.flatMap((server) => server.callTool({ name, arguments: args })),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(["device"])),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    return program({ opened, closed, call }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        McpHttpServer.layerDeviceToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadShell: (id) => Effect.succeed(shell(id)),
+            }),
+          ),
+          Layer.provide(layerDevices),
+          Layer.provide(layerProjectsMock),
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest(settings)),
+          Layer.provide(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-device-toolkit-test-" }),
+          ),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+  };
+  const text = (result: McpSchema.CallToolResult) =>
+    result.content.flatMap((entry) => (entry.type === "text" ? [entry.text] : [])).join("\n");
+
+  const localOpen = { hostId: device.hostId, deviceId: device.id };
+  const macOpen = { hostId: macIphone.hostId, deviceId: macIphone.id };
+
+  it.effect.each([{ selection: "without a host filter", args: {}, open: [localOpen, macOpen] }])(
+    "lists open devices for the current thread $selection",
+    ({ args, open }) =>
+      run(
+        [
+          openSession,
+          session(macIphone.hostId, macIphone.id, macIphone.platform),
+          {
+            ...session(macPixel.hostId, macPixel.id, macPixel.platform),
+            threadId: ThreadId.make("other-thread"),
+          },
+        ],
+        ({ call }) =>
+          Effect.gen(function* () {
+            const result = yield* call("device_list", args);
+            expect(result.structuredContent).toHaveProperty("open", open);
+          }),
+      ),
+  );
+
+  it.effect("opens a device id that exists only on another host", () =>
+    run([], ({ opened, call }) =>
+      Effect.gen(function* () {
+        const result = yield* call("device_open", { deviceId: "MAC-UDID" });
+        const byLabel = yield* call("device_open", { platform: "ios", hostId: "MAC MINI" });
+        expect(byLabel.isError).toBe(false);
+        expect(text(result)).not.toContain("No device");
+        expect(result.isError).toBe(false);
+        expect(opened).toEqual([
+          { hostId: "mac-mini", deviceId: "MAC-UDID" },
+          { hostId: "mac-mini", deviceId: "MAC-UDID" },
+        ]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "frees a device from a thread that stopped running and names one that is still running",
+    () => {
+      const idle = ThreadId.make("thread-idle");
+      const gone = ThreadId.make("thread-deleted");
+      const running = ThreadId.make("thread-running");
+      const waking = ThreadId.make("thread-waking");
+      const released: Array<string> = [];
+      return run(
+        [],
+        ({ call }) =>
+          Effect.gen(function* () {
+            const result = yield* call("device_open", { deviceId: "MAC-UDID" });
+            expect(result.isError).toBe(false);
+            expect(released).toEqual([idle, gone]);
+            const { quickStart } = result.structuredContent as { quickStart: string };
+            expect(quickStart.split("\n")[0]).toBe(
+              "Threads 'Fix login' (thread-running), 'Nightly check' (thread-waking) also have this device open and may be driving it. If a command fails with DEVICE_IN_USE, open another device from device_list or wait for those threads.",
+            );
+          }),
+        {
+          agentClaims: (opened) =>
+            Effect.succeed(
+              [idle, gone, running, waking].map((holder) => ({
+                ...session(opened.hostId, opened.deviceId, "ios"),
+                threadId: holder,
+              })),
+            ),
+          releaseIdleClaim: (claim, idle) =>
+            idle.pipe(
+              Effect.tap((isIdle) =>
+                Effect.sync(() => {
+                  if (isIdle) released.push(claim.threadId);
+                }),
+              ),
+            ),
+        },
+        {},
+        (id) =>
+          id === gone
+            ? null
+            : id === idle
+              ? {
+                  ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
+                  status: "idle" as const,
+                  // A dev server left running does not keep the device.
+                  pendingBackgroundTasks: [
+                    { kind: "command" as const, taskId: "task-1", description: "vp run dev" },
+                  ],
+                }
+              : id === waking
+                ? {
+                    ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
+                    status: "idle" as const,
+                    title: "Nightly check",
+                    // A scheduled wakeup resumes the thread, so it keeps the device.
+                    pendingBackgroundTasks: [
+                      { kind: "background_task" as const, taskId: "claude-scheduled-wakeup" },
+                    ],
+                  }
+                : { ...McpToolAccessTestkit.liveThreadShell(id), title: "Fix login" },
+      );
+    },
+  );
+
+  it.effect("writes a Windows launcher path as a PowerShell command", () =>
+    run(
+      [],
+      ({ call }) =>
+        Effect.gen(function* () {
+          const result = yield* call("device_open", { platform: "android", hostId: "local" });
+          const { quickStart } = result.structuredContent as { quickStart: string };
+          expect(quickStart).toContain(
+            "  & 'C:\\Users\\O''Neil\\T3 Code\\agent-device.cmd' snapshot -i  #",
+          );
+        }),
+      {
+        agentLauncher: () => Effect.succeedSome("C:\\Users\\O'Neil\\T3 Code\\agent-device.cmd"),
+      },
+    ).pipe(Effect.provideService(HostProcess.Platform, "win32")),
+  );
+
+  it.effect("binds the launcher to the id the device booted with", () => {
+    const targets: Array<string> = [];
+    return run(
+      [],
+      ({ call }) =>
+        Effect.gen(function* () {
+          const result = yield* call("device_open", { deviceId: "Pixel_10", hostId: "mac-mini" });
+          expect(result.isError).toBe(false);
+          expect(targets).toEqual(["emulator-5554", "emulator-5554"]);
+        }),
+      {
+        open: (input) =>
+          Effect.succeed(session(input.hostId ?? "local", "emulator-5554", "android")),
+        agentTarget: (target) =>
+          Effect.sync(() => {
+            targets.push(target.deviceId);
+            return { agentDeviceId: target.deviceId, session: "thread-device", args: [] };
+          }),
+        agentLauncher: (target) =>
+          Effect.sync(() => {
+            targets.push(target.deviceId);
+            return Option.some("/state/device/targets/thread-device/agent-device");
+          }),
+      },
+    );
+  });
+
+  it.effect("advises calling device_list when locateDevice or open reports a listing failure", () =>
+    Effect.gen(function* () {
+      const listFailure = new DeviceService.DeviceListFailedError({
+        deviceId: DeviceId.make("Medium_Phone"),
+        hosts: [{ id: "local", label: "This machine", detail: "hub unreachable" }],
+      });
+      const expected =
+        "Device Medium_Phone is not in the last device list, and listing devices failed on This machine (hub unreachable). Call device_list to retry.";
+      yield* run(
+        [],
+        ({ opened, call }) =>
+          Effect.gen(function* () {
+            const result = yield* call("device_open", { deviceId: "Medium_Phone" });
+            expect(result.isError).toBe(true);
+            expect(text(result)).toBe(expected);
+            expect(opened).toEqual([]);
+          }),
+        { locateDevice: () => Effect.fail(listFailure) },
+      );
+      yield* run(
+        [],
+        ({ call }) =>
+          Effect.gen(function* () {
+            const result = yield* call("device_open", {
+              deviceId: "Pixel_10",
+              hostId: "local",
+            });
+            expect(result.isError).toBe(true);
+            expect(text(result)).toBe(expected);
+          }),
+        {
+          open: () =>
+            Effect.fail(
+              new DeviceOperationError({
+                operation: "list",
+                reason: "request_failed",
+                cause: listFailure,
+              }),
+            ),
+        },
+      );
+    }),
+  );
+  it.effect("screenshots an open device by id on whichever host it is on", () =>
+    run([session("mac-mini", "MAC-UDID", "ios")], ({ call }) =>
+      Effect.gen(function* () {
+        const result = yield* call("device_screenshot", { deviceId: "MAC-UDID" });
+        expect(result.isError).toBe(false);
+        expect(result.structuredContent).toMatchObject({ device: { hostId: "mac-mini" } });
+        const byLabel = yield* call("device_screenshot", { hostId: "MAC MINI" });
+        expect(byLabel.isError).toBe(false);
+        expect(byLabel.structuredContent).toMatchObject({ device: { hostId: "mac-mini" } });
+      }),
+    ),
+  );
+
+  it.effect("closes an open device on its host and treats an unopened one as closed", () =>
+    run([session("mac-mini", "MAC-UDID", "ios")], ({ closed, call }) =>
+      Effect.gen(function* () {
+        expect((yield* call("device_close", { deviceId: "MAC-UDID" })).isError).toBe(false);
+        expect((yield* call("device_close", { deviceId: "Pixel_9" })).isError).toBe(false);
+        expect((yield* call("device_close", { hostId: "MAC MINI" })).isError).toBe(false);
+        const unknown = yield* call("device_close", { hostId: "unknown-host" });
+        expect(unknown.isError).toBe(true);
+        expect(text(unknown)).toContain("No device host unknown-host.");
+        expect(closed).toEqual([
+          { hostId: "mac-mini", deviceId: "MAC-UDID" },
+          { hostId: undefined, deviceId: "Pixel_9" },
+          { hostId: "mac-mini", deviceId: undefined },
+        ]);
+      }),
+    ),
+  );
+
+  describe("with a Simlock pool", () => {
+    const simlockHost = {
+      id: "simlock-fleet",
+      kind: "simlock" as const,
+      label: "Simlock",
       platforms: [
         { platform: "ios" as const, available: true },
         { platform: "android" as const, available: true },
@@ -306,541 +668,193 @@ it.effect("rejects unavailable agent access before booting or opening a device",
       hubInstalled: true,
       agentDeviceInstalled: true,
     };
-    const macIphone = { ...device, hostId: "mac-mini", id: "MAC-UDID" };
-    const localPixel = {
-      hostId: "local",
-      id: "Pixel_10",
-      platform: "android" as const,
-      name: "Pixel 10",
-      version: "Android 16",
-      booted: false,
-      physical: false,
-    };
-    const macPixel = { ...localPixel, hostId: "mac-mini" };
-    const multiHostState = {
-      ...state,
-      hosts: [...state.hosts, macHost],
+    const pooledIphone = { ...device, hostId: "simlock-fleet", id: "simlock:ios:iPhone 17" };
+    const pooledState = {
+      ...multiHostState,
+      // Listed local-first, as DeviceService does.
+      hosts: [...multiHostState.hosts, simlockHost],
       hostStatuses: {
-        local: { status: "ready" as const },
-        "mac-mini": { status: "ready" as const },
-      },
-      devices: [device, macIphone, localPixel, macPixel],
+        ...multiHostState.hostStatuses,
+        "simlock-fleet": { status: "ready" },
+      } as DeviceServiceState["hostStatuses"],
+      devices: [device, macIphone, pooledIphone],
     };
-    const session = (hostId: string, deviceId: string, platform: "ios" | "android") => ({
-      threadId,
-      hostId,
-      deviceId: DeviceId.make(deviceId),
-      platform,
-      openedAt: "2026-09-08T00:00:00.000Z",
-    });
-
-    const run = <A, E>(
-      sessions: ReadonlyArray<ReturnType<typeof session>>,
-      program: (calls: {
-        readonly opened: Array<{ hostId: string; deviceId: string }>;
-        readonly closed: Array<{ hostId?: string | undefined; deviceId?: string | undefined }>;
-        readonly call: (
-          name: string,
-          args: Record<string, unknown>,
-        ) => Effect.Effect<McpSchema.CallToolResult, McpSchema.McpErrorBase, McpServer.McpServer>;
-      }) => Effect.Effect<A, E, McpServer.McpServer>,
-      overrides: Partial<DeviceService.DeviceService["Service"]> = {},
-      settings: { agentDevicesAvoidLocal?: boolean } = {},
-      shell: (
-        id: ThreadId,
-      ) => OrchestrationV2ThreadShell | null = McpToolAccessTestkit.liveThreadShell,
-    ) => {
-      const opened: Array<{ hostId: string; deviceId: string }> = [];
-      const closed: Array<{ hostId?: string | undefined; deviceId?: string | undefined }> = [];
-      const layerDevices = Layer.mock(DeviceService.DeviceService)({
-        state: Effect.succeed(multiHostState),
-        list: Effect.succeed({ ...multiHostState, sessions }),
-        agentReadinessIfSupported: () => Effect.succeed(readiness),
-        open: (input) =>
-          Effect.sync(() => {
-            opened.push({ hostId: input.hostId ?? "local", deviceId: input.deviceId });
-            return session(input.hostId ?? "local", input.deviceId, input.platform);
-          }),
-        sessionsForThread: () => Effect.succeed(sessions),
-        agentClaims: () => Effect.succeed([]),
+    const pooled = (
+      failOn: ReadonlyArray<string> = [],
+      statePatch: Partial<typeof pooledState> = {},
+    ): Partial<DeviceService.DeviceService["Service"]> => {
+      const current = { ...pooledState, ...statePatch };
+      return {
+        state: Effect.succeed(current),
+        list: Effect.succeed(current),
         locateDevice: (input) =>
           Effect.succeed(
             Option.fromUndefinedOr(
-              multiHostState.devices.find(
+              current.devices.find(
                 (candidate) =>
                   candidate.id === input.deviceId &&
                   (input.hostId === undefined || candidate.hostId === input.hostId),
               ),
             ),
           ),
-        locateSession: (input) =>
-          Effect.succeed(
-            Option.fromUndefinedOr(
-              sessions.find(
-                (candidate) =>
-                  candidate.deviceId === input.deviceId &&
-                  (input.hostId === undefined || candidate.hostId === input.hostId),
-              ),
-            ),
-          ),
-        screenshot: (target) =>
-          Effect.succeed({
-            device:
-              multiHostState.devices.find(
-                (candidate) =>
-                  candidate.hostId === target.hostId && candidate.id === target.deviceId,
-              ) ?? device,
-            png,
-          }),
-        close: (input) =>
-          Effect.sync(() => {
-            closed.push({ hostId: input.hostId, deviceId: input.deviceId });
-          }),
-        agentTarget: () =>
-          Effect.succeed({
-            agentDeviceId: "MAC-UDID",
-            session: "thread-device",
-            args: ["--config", "/mac.json", "--session", "thread-device"],
-          }),
-        agentLauncher: () => Effect.succeedSome("/state/device/targets/thread-device/agent-device"),
-        ...overrides,
-      });
-      const call = (name: string, args: Record<string, unknown>) =>
-        McpServer.McpServer.pipe(
-          Effect.flatMap((server) => server.callTool({ name, arguments: args })),
-          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(["device"])),
-          Effect.provideService(McpSchema.McpServerClient, client),
-        );
-      return program({ opened, closed, call }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          McpHttpServer.layerDeviceToolkit.pipe(
-            Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-            Layer.provideMerge(
-              Layer.mock(ThreadManagementService.ThreadManagementService)({
-                getThreadShell: (id) => Effect.succeed(shell(id)),
-              }),
-            ),
-            Layer.provide(layerDevices),
-            Layer.provide(layerProjectsMock),
-            Layer.provide(ServerSettings.ServerSettingsService.layerTest(settings)),
-            Layer.provide(
-              ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-device-toolkit-test-" }),
-            ),
-            Layer.provide(NodeServices.layer),
-          ),
-        ),
-      );
+        ...(failOn.length === 0
+          ? {}
+          : {
+              open: (input) =>
+                failOn.includes(input.hostId ?? "local")
+                  ? Effect.fail(
+                      new DeviceHostUnavailableError({
+                        hostId: input.hostId ?? "local",
+                        reason: "it is down.",
+                      }),
+                    )
+                  : Effect.succeed(
+                      session(input.hostId ?? "local", input.deviceId, input.platform),
+                    ),
+            }),
+      };
     };
-    const text = (result: McpSchema.CallToolResult) =>
-      result.content.flatMap((entry) => (entry.type === "text" ? [entry.text] : [])).join("\n");
 
-    const localOpen = { hostId: device.hostId, deviceId: device.id };
-    const macOpen = { hostId: macIphone.hostId, deviceId: macIphone.id };
-
-    it.effect.each([{ selection: "without a host filter", args: {}, open: [localOpen, macOpen] }])(
-      "lists open devices for the current thread $selection",
-      ({ args, open }) =>
-        run(
-          [
-            openSession,
-            session(macIphone.hostId, macIphone.id, macIphone.platform),
-            {
-              ...session(macPixel.hostId, macPixel.id, macPixel.platform),
-              threadId: ThreadId.make("other-thread"),
-            },
-          ],
-          ({ call }) =>
-            Effect.gen(function* () {
-              const result = yield* call("device_list", args);
-              expect(result.structuredContent).toHaveProperty("open", open);
-            }),
-        ),
-    );
-
-    it.effect("opens a device id that exists only on another host", () =>
-      run([], ({ opened, call }) =>
-        Effect.gen(function* () {
-          const result = yield* call("device_open", { deviceId: "MAC-UDID" });
-          const byLabel = yield* call("device_open", { platform: "ios", hostId: "MAC MINI" });
-          expect(byLabel.isError).toBe(false);
-          expect(text(result)).not.toContain("No device");
-          expect(result.isError).toBe(false);
-          expect(opened).toEqual([
-            { hostId: "mac-mini", deviceId: "MAC-UDID" },
-            { hostId: "mac-mini", deviceId: "MAC-UDID" },
-          ]);
-        }),
-      ),
-    );
-
-    it.effect(
-      "frees a device from a thread that stopped running and names one that is still running",
-      () => {
-        const idle = ThreadId.make("thread-idle");
-        const gone = ThreadId.make("thread-deleted");
-        const running = ThreadId.make("thread-running");
-        const waking = ThreadId.make("thread-waking");
-        const released: Array<string> = [];
-        return run(
-          [],
-          ({ call }) =>
-            Effect.gen(function* () {
-              const result = yield* call("device_open", { deviceId: "MAC-UDID" });
-              expect(result.isError).toBe(false);
-              expect(released).toEqual([idle, gone]);
-              const { quickStart } = result.structuredContent as { quickStart: string };
-              expect(quickStart.split("\n")[0]).toBe(
-                "Threads 'Fix login' (thread-running), 'Nightly check' (thread-waking) also have this device open and may be driving it. If a command fails with DEVICE_IN_USE, open another device from device_list or wait for those threads.",
-              );
-            }),
-          {
-            agentClaims: (opened) =>
-              Effect.succeed(
-                [idle, gone, running, waking].map((holder) => ({
-                  ...session(opened.hostId, opened.deviceId, "ios"),
-                  threadId: holder,
-                })),
-              ),
-            releaseIdleClaim: (claim, idle) =>
-              idle.pipe(
-                Effect.tap((isIdle) =>
-                  Effect.sync(() => {
-                    if (isIdle) released.push(claim.threadId);
-                  }),
-                ),
-              ),
-          },
-          {},
-          (id) =>
-            id === gone
-              ? null
-              : id === idle
-                ? {
-                    ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
-                    status: "idle" as const,
-                    // A dev server left running does not keep the device.
-                    pendingBackgroundTasks: [
-                      { kind: "command" as const, taskId: "task-1", description: "vp run dev" },
-                    ],
-                  }
-                : id === waking
-                  ? {
-                      ...McpToolAccessTestkit.liveThreadShell(id, { activeRunId: null }),
-                      status: "idle" as const,
-                      title: "Nightly check",
-                      // A scheduled wakeup resumes the thread, so it keeps the device.
-                      pendingBackgroundTasks: [
-                        { kind: "background_task" as const, taskId: "claude-scheduled-wakeup" },
-                      ],
-                    }
-                  : { ...McpToolAccessTestkit.liveThreadShell(id), title: "Fix login" },
-        );
-      },
-    );
-
-    it.effect("binds the launcher to the id the device booted with", () => {
-      const targets: Array<string> = [];
-      return run(
+    it.effect("lists Simlock first and says to use it before this machine", () =>
+      run(
         [],
         ({ call }) =>
           Effect.gen(function* () {
-            const result = yield* call("device_open", { deviceId: "Pixel_10", hostId: "mac-mini" });
+            const result = yield* call("device_list", {});
+            const listed = result.structuredContent as {
+              hosts: ReadonlyArray<{ id: string }>;
+              devices: ReadonlyArray<{ hostId: string }>;
+              guidance?: string;
+            };
+            expect(listed.hosts.map((host) => host.id)).toEqual([
+              "simlock-fleet",
+              "mac-mini",
+              "local",
+            ]);
+            expect(listed.devices.map((entry) => entry.hostId)).toEqual([
+              "simlock-fleet",
+              "mac-mini",
+              "local",
+            ]);
+            expect(listed.guidance).toBe(
+              "Use device hosts in this order: Simlock (hostId simlock-fleet), then Mac Mini (hostId mac-mini). If device_open fails on one, try the next. Use This machine (hostId local) only when the user names one of its devices or every host above failed; pass useLocal: true to device_open then.",
+            );
+          }),
+        pooled(),
+      ),
+    );
+
+    it.effect("leaves the host order alone when the setting is off", () =>
+      run(
+        [],
+        ({ call }) =>
+          Effect.gen(function* () {
+            const listed = (yield* call("device_list", {})).structuredContent as {
+              hosts: ReadonlyArray<{ id: string }>;
+              guidance?: string;
+            };
+            expect(listed.hosts.map((host) => host.id)).toEqual([
+              "local",
+              "mac-mini",
+              "simlock-fleet",
+            ]);
+            expect(listed.guidance).toBeUndefined();
+          }),
+        pooled(),
+        { agentDevicesAvoidLocal: false },
+      ),
+    );
+
+    it.effect("refuses this machine's device unless the agent passes useLocal", () =>
+      run(
+        [],
+        ({ opened, call }) =>
+          Effect.gen(function* () {
+            const refused = yield* call("device_open", { deviceId: "UDID-1", hostId: "local" });
+            expect(refused.isError).toBe(true);
+            expect(text(refused)).toContain(
+              "Open a device on Simlock (hostId simlock-fleet), then Mac Mini (hostId mac-mini) instead.",
+            );
+            expect(opened).toEqual([]);
+            const allowed = yield* call("device_open", { deviceId: "UDID-1", useLocal: true });
+            expect(allowed.isError).toBe(false);
+            expect(opened).toEqual([{ hostId: "local", deviceId: "UDID-1" }]);
+          }),
+        pooled(),
+      ),
+    );
+
+    it.effect("allows this machine's device once every pooled host has failed", () =>
+      run(
+        [],
+        ({ opened, call }) =>
+          Effect.gen(function* () {
+            const result = yield* call("device_open", { deviceId: "UDID-1" });
             expect(result.isError).toBe(false);
-            expect(targets).toEqual(["emulator-5554", "emulator-5554"]);
+            expect(opened).toEqual([{ hostId: "local", deviceId: "UDID-1" }]);
           }),
-        {
-          open: (input) =>
-            Effect.succeed(session(input.hostId ?? "local", "emulator-5554", "android")),
-          agentTarget: (target) =>
-            Effect.sync(() => {
-              targets.push(target.deviceId);
-              return { agentDeviceId: target.deviceId, session: "thread-device", args: [] };
-            }),
-          agentLauncher: (target) =>
-            Effect.sync(() => {
-              targets.push(target.deviceId);
-              return Option.some("/state/device/targets/thread-device/agent-device");
-            }),
-        },
-      );
-    });
-
-    it.effect(
-      "advises calling device_list when locateDevice or open reports a listing failure",
-      () =>
-        Effect.gen(function* () {
-          const listFailure = new DeviceService.DeviceListFailedError({
-            deviceId: DeviceId.make("Medium_Phone"),
-            hosts: [{ id: "local", label: "This machine", detail: "hub unreachable" }],
-          });
-          const expected =
-            "Device Medium_Phone is not in the last device list, and listing devices failed on This machine (hub unreachable). Call device_list to retry.";
-          yield* run(
-            [],
-            ({ opened, call }) =>
-              Effect.gen(function* () {
-                const result = yield* call("device_open", { deviceId: "Medium_Phone" });
-                expect(result.isError).toBe(true);
-                expect(text(result)).toBe(expected);
-                expect(opened).toEqual([]);
-              }),
-            { locateDevice: () => Effect.fail(listFailure) },
-          );
-          yield* run(
-            [],
-            ({ call }) =>
-              Effect.gen(function* () {
-                const result = yield* call("device_open", {
-                  deviceId: "Pixel_10",
-                  hostId: "local",
-                });
-                expect(result.isError).toBe(true);
-                expect(text(result)).toBe(expected);
-              }),
-            {
-              open: () =>
-                Effect.fail(
-                  new DeviceOperationError({
-                    operation: "list",
-                    reason: "request_failed",
-                    cause: listFailure,
-                  }),
-                ),
-            },
-          );
-        }),
-    );
-    it.effect("screenshots an open device by id on whichever host it is on", () =>
-      run([session("mac-mini", "MAC-UDID", "ios")], ({ call }) =>
-        Effect.gen(function* () {
-          const result = yield* call("device_screenshot", { deviceId: "MAC-UDID" });
-          expect(result.isError).toBe(false);
-          expect(result.structuredContent).toMatchObject({ device: { hostId: "mac-mini" } });
-          const byLabel = yield* call("device_screenshot", { hostId: "MAC MINI" });
-          expect(byLabel.isError).toBe(false);
-          expect(byLabel.structuredContent).toMatchObject({ device: { hostId: "mac-mini" } });
+        pooled([], {
+          hostStatuses: {
+            local: { status: "ready" },
+            "mac-mini": { status: "failed" },
+            "simlock-fleet": { status: "failed" },
+          },
         }),
       ),
     );
 
-    it.effect("closes an open device on its host and treats an unopened one as closed", () =>
-      run([session("mac-mini", "MAC-UDID", "ios")], ({ closed, call }) =>
-        Effect.gen(function* () {
-          expect((yield* call("device_close", { deviceId: "MAC-UDID" })).isError).toBe(false);
-          expect((yield* call("device_close", { deviceId: "Pixel_9" })).isError).toBe(false);
-          expect((yield* call("device_close", { hostId: "MAC MINI" })).isError).toBe(false);
-          const unknown = yield* call("device_close", { hostId: "unknown-host" });
-          expect(unknown.isError).toBe(true);
-          expect(text(unknown)).toContain("No device host unknown-host.");
-          expect(closed).toEqual([
-            { hostId: "mac-mini", deviceId: "MAC-UDID" },
-            { hostId: undefined, deviceId: "Pixel_9" },
-            { hostId: "mac-mini", deviceId: undefined },
-          ]);
-        }),
-      ),
-    );
-
-    describe("with a Simlock pool", () => {
-      const simlockHost = {
-        id: "simlock-fleet",
-        kind: "simlock" as const,
-        label: "Simlock",
-        platforms: [
-          { platform: "ios" as const, available: true },
-          { platform: "android" as const, available: true },
-        ],
-        hubInstalled: true,
-        agentDeviceInstalled: true,
-      };
-      const pooledIphone = { ...device, hostId: "simlock-fleet", id: "simlock:ios:iPhone 17" };
-      const pooledState = {
-        ...multiHostState,
-        // Listed local-first, as DeviceService does.
-        hosts: [...multiHostState.hosts, simlockHost],
-        hostStatuses: {
-          ...multiHostState.hostStatuses,
-          "simlock-fleet": { status: "ready" },
-        } as DeviceServiceState["hostStatuses"],
-        devices: [device, macIphone, pooledIphone],
-      };
-      const pooled = (
-        failOn: ReadonlyArray<string> = [],
-        statePatch: Partial<typeof pooledState> = {},
-      ): Partial<DeviceService.DeviceService["Service"]> => {
-        const current = { ...pooledState, ...statePatch };
-        return {
-          state: Effect.succeed(current),
-          list: Effect.succeed(current),
-          locateDevice: (input) =>
-            Effect.succeed(
-              Option.fromUndefinedOr(
-                current.devices.find(
-                  (candidate) =>
-                    candidate.id === input.deviceId &&
-                    (input.hostId === undefined || candidate.hostId === input.hostId),
-                ),
-              ),
-            ),
-          ...(failOn.length === 0
-            ? {}
-            : {
-                open: (input) =>
-                  failOn.includes(input.hostId ?? "local")
-                    ? Effect.fail(
-                        new DeviceHostUnavailableError({
-                          hostId: input.hostId ?? "local",
-                          reason: "it is down.",
-                        }),
-                      )
-                    : Effect.succeed(
-                        session(input.hostId ?? "local", input.deviceId, input.platform),
-                      ),
-              }),
-        };
-      };
-
-      it.effect("lists Simlock first and says to use it before this machine", () =>
-        run(
-          [],
-          ({ call }) =>
-            Effect.gen(function* () {
-              const result = yield* call("device_list", {});
-              const listed = result.structuredContent as {
-                hosts: ReadonlyArray<{ id: string }>;
-                devices: ReadonlyArray<{ hostId: string }>;
-                guidance?: string;
-              };
-              expect(listed.hosts.map((host) => host.id)).toEqual([
-                "simlock-fleet",
-                "mac-mini",
-                "local",
-              ]);
-              expect(listed.devices.map((entry) => entry.hostId)).toEqual([
-                "simlock-fleet",
-                "mac-mini",
-                "local",
-              ]);
-              expect(listed.guidance).toBe(
-                "Use device hosts in this order: Simlock (hostId simlock-fleet), then Mac Mini (hostId mac-mini). If device_open fails on one, try the next. Use This machine (hostId local) only when the user names one of its devices or every host above failed; pass useLocal: true to device_open then.",
-              );
-            }),
-          pooled(),
-        ),
-      );
-
-      it.effect("leaves the host order alone when the setting is off", () =>
-        run(
-          [],
-          ({ call }) =>
-            Effect.gen(function* () {
-              const listed = (yield* call("device_list", {})).structuredContent as {
-                hosts: ReadonlyArray<{ id: string }>;
-                guidance?: string;
-              };
-              expect(listed.hosts.map((host) => host.id)).toEqual([
-                "local",
-                "mac-mini",
-                "simlock-fleet",
-              ]);
-              expect(listed.guidance).toBeUndefined();
-            }),
-          pooled(),
-          { agentDevicesAvoidLocal: false },
-        ),
-      );
-
-      it.effect("refuses this machine's device unless the agent passes useLocal", () =>
-        run(
+    it.effect("opens on Simlock by default and falls back host by host", () =>
+      Effect.gen(function* () {
+        yield* run(
           [],
           ({ opened, call }) =>
             Effect.gen(function* () {
-              const refused = yield* call("device_open", { deviceId: "UDID-1", hostId: "local" });
-              expect(refused.isError).toBe(true);
-              expect(text(refused)).toContain(
-                "Open a device on Simlock (hostId simlock-fleet), then Mac Mini (hostId mac-mini) instead.",
-              );
-              expect(opened).toEqual([]);
-              const allowed = yield* call("device_open", { deviceId: "UDID-1", useLocal: true });
-              expect(allowed.isError).toBe(false);
-              expect(opened).toEqual([{ hostId: "local", deviceId: "UDID-1" }]);
+              expect((yield* call("device_open", { platform: "ios" })).isError).toBe(false);
+              expect(opened).toEqual([
+                { hostId: "simlock-fleet", deviceId: "simlock:ios:iPhone 17" },
+              ]);
             }),
           pooled(),
-        ),
-      );
-
-      it.effect("allows this machine's device once every pooled host has failed", () =>
-        run(
+        );
+        yield* run(
           [],
-          ({ opened, call }) =>
+          ({ call }) =>
             Effect.gen(function* () {
-              const result = yield* call("device_open", { deviceId: "UDID-1" });
+              const result = yield* call("device_open", { platform: "ios" });
               expect(result.isError).toBe(false);
-              expect(opened).toEqual([{ hostId: "local", deviceId: "UDID-1" }]);
-            }),
-          pooled([], {
-            hostStatuses: {
-              local: { status: "ready" },
-              "mac-mini": { status: "failed" },
-              "simlock-fleet": { status: "failed" },
-            },
-          }),
-        ),
-      );
-
-      it.effect("opens on Simlock by default and falls back host by host", () =>
-        Effect.gen(function* () {
-          yield* run(
-            [],
-            ({ opened, call }) =>
-              Effect.gen(function* () {
-                expect((yield* call("device_open", { platform: "ios" })).isError).toBe(false);
-                expect(opened).toEqual([
-                  { hostId: "simlock-fleet", deviceId: "simlock:ios:iPhone 17" },
-                ]);
-              }),
-            pooled(),
-          );
-          yield* run(
-            [],
-            ({ call }) =>
-              Effect.gen(function* () {
-                const result = yield* call("device_open", { platform: "ios" });
-                expect(result.isError).toBe(false);
-                expect(result.structuredContent).toMatchObject({ device: { hostId: "mac-mini" } });
-              }),
-            pooled(["simlock-fleet"]),
-          );
-          yield* run(
-            [],
-            ({ call }) =>
-              Effect.gen(function* () {
-                const result = yield* call("device_open", { platform: "ios" });
-                expect(result.isError).toBe(false);
-                expect(result.structuredContent).toMatchObject({ device: { hostId: "local" } });
-              }),
-            pooled(["simlock-fleet", "mac-mini"]),
-          );
-        }),
-      );
-
-      it.effect("names the next host when an explicit Simlock open fails", () =>
-        run(
-          [],
-          ({ call }) =>
-            Effect.gen(function* () {
-              const result = yield* call("device_open", {
-                deviceId: "simlock:ios:iPhone 17",
-                hostId: "simlock-fleet",
-              });
-              expect(result.isError).toBe(true);
-              expect(text(result)).toContain(
-                "Device host simlock-fleet is unavailable: it is down. Next, call device_open with hostId mac-mini and platform ios.",
-              );
+              expect(result.structuredContent).toMatchObject({ device: { hostId: "mac-mini" } });
             }),
           pooled(["simlock-fleet"]),
-        ),
-      );
-    });
-  }));
+        );
+        yield* run(
+          [],
+          ({ call }) =>
+            Effect.gen(function* () {
+              const result = yield* call("device_open", { platform: "ios" });
+              expect(result.isError).toBe(false);
+              expect(result.structuredContent).toMatchObject({ device: { hostId: "local" } });
+            }),
+          pooled(["simlock-fleet", "mac-mini"]),
+        );
+      }),
+    );
+
+    it.effect("names the next host when an explicit Simlock open fails", () =>
+      run(
+        [],
+        ({ call }) =>
+          Effect.gen(function* () {
+            const result = yield* call("device_open", {
+              deviceId: "simlock:ios:iPhone 17",
+              hostId: "simlock-fleet",
+            });
+            expect(result.isError).toBe(true);
+            expect(text(result)).toContain(
+              "Device host simlock-fleet is unavailable: it is down. Next, call device_open with hostId mac-mini and platform ios.",
+            );
+          }),
+        pooled(["simlock-fleet"]),
+      ),
+    );
+  });
+});

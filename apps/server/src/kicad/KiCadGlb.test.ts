@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeBuffer from "node:buffer";
 import { expect, it } from "vite-plus/test";
 import { nameKiCadGlbLayers } from "./KiCadGlb.ts";

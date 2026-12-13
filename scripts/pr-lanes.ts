@@ -7,7 +7,7 @@ export interface LaneCommand {
   readonly run: string;
   /** Relative to the repository root. Commands with the same cwd and text run once. */
   readonly cwd?: string;
-  /** Runs with nothing else beside it, for timing gates. */
+  /** Runs with nothing else beside it, for memory-intensive checks and timing gates. */
   readonly exclusive?: boolean;
 }
 
@@ -227,17 +227,36 @@ const systemsPackages =
 const systemsIntegrationLintFiles =
   "apps/server/src/systems apps/server/src/systems-worker.ts apps/server/src/mcp/toolkits/systems apps/web/src/components/systems apps/mobile/src/features/systems apps/mobile/src/state/systems.ts packages/contracts/src/systems.ts packages/client-runtime/src/state/systems.ts packages/client-runtime/src/systemsPresentation.ts packages/client-runtime/src/systemsPresentation.test.ts packages/client-runtime/src/systemsParameters.ts packages/client-runtime/src/systemsParameters.test.ts";
 
-const typecheck = (cwd: string): LaneCommand => ({ cwd, run: "pnpm exec vp run typecheck" });
+const typecheck = (cwd: string): LaneCommand => ({
+  cwd,
+  run: "pnpm exec effect-tsgo tsrs --noEmit",
+});
+
+// A single type-aware pass exhausts the CI container even when it runs alone.
+// Release each project's memory before starting the next, then cover the rest
+// of the tree (including root files and any new workspaces).
+const checkDirectories = [
+  "apps/web",
+  "apps/server",
+  "apps/mobile",
+  "apps/mobile-nitro",
+  "packages",
+  "scripts",
+];
+const remainingFiles = checkDirectories.map((dir) => `--ignore-pattern '${dir}/**'`).join(" ");
 
 export const lanes: ReadonlyArray<Lane> = [
-  // The nightly preflight runs `vp check` after merge, so a pull request that
-  // breaks lint or formatting stops every release until someone repairs the
-  // lane. This runs the same check before merge, on every pull request.
+  // Nightly preflight runs this same lane before building the release.
   {
     id: "lane-check",
     commands: [
       { run: "node --test scripts/nightly-conflict-session.test.mjs" },
-      { run: "pnpm vp check" },
+      { run: "pnpm exec vp run --filter @t3tools/marketing typecheck" },
+      { run: "pnpm exec vp fmt --check" },
+      ...[...checkDirectories, `${remainingFiles} .`].map((paths) => ({
+        run: `GOMAXPROCS=2 pnpm exec effect-tsgo vp lint --threads=2 --type-aware --type-check ${paths}`,
+        exclusive: true,
+      })),
     ],
   },
   // The lane runner itself. Changing it runs every lane as well.
@@ -299,7 +318,7 @@ export const lanes: ReadonlyArray<Lane> = [
       typecheck("packages/client-runtime"),
       // Lint from the root: oxlint resolves the repo's local plugin relative to it.
       {
-        run: "pnpm exec vp lint apps/web/src/components/settings/ToolsSettings.tsx apps/web/src/components/settings/McpServerDialog.tsx apps/web/src/components/settings/McpOAuthSignIn.tsx apps/web/src/components/settings/toolsSettings.logic.ts",
+        run: "pnpm exec effect-tsgo vp lint apps/web/src/components/settings/ToolsSettings.tsx apps/web/src/components/settings/McpServerDialog.tsx apps/web/src/components/settings/McpOAuthSignIn.tsx apps/web/src/components/settings/toolsSettings.logic.ts",
       },
       {
         run: "pnpm exec vp fmt --check apps/web/src/components/settings/ToolsSettings.tsx apps/web/src/components/settings/McpServerDialog.tsx apps/web/src/components/settings/McpOAuthSignIn.tsx apps/web/src/components/settings/toolsSettings.logic.ts",
@@ -320,7 +339,7 @@ export const lanes: ReadonlyArray<Lane> = [
         run: "pnpm exec vp test run packages/shared/src/agentAwareness.test.ts apps/server/src/orchestration-v2/ThreadSettlementService.test.ts apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
       },
       {
-        run: "pnpm exec vp lint packages/contracts/src/orchestrationV2.ts packages/shared/src/agentAwareness.ts apps/server/src/orchestration-v2/ThreadSettlementService.ts apps/server/src/orchestration-v2/ThreadLaunchService.ts apps/server/src/orchestration-v2/ProjectionStore.ts apps/server/src/orchestration-v2/Orchestrator.ts apps/server/src/ws.ts apps/web/src/components/ThreadNotificationCoordinator.tsx",
+        run: "pnpm exec effect-tsgo vp lint packages/contracts/src/orchestrationV2.ts packages/shared/src/agentAwareness.ts apps/server/src/orchestration-v2/ThreadSettlementService.ts apps/server/src/orchestration-v2/ThreadLaunchService.ts apps/server/src/orchestration-v2/ProjectionStore.ts apps/server/src/orchestration-v2/Orchestrator.ts apps/server/src/ws.ts apps/web/src/components/ThreadNotificationCoordinator.tsx",
       },
       { run: "pnpm --filter t3 exec vp pack" },
     ],
@@ -355,10 +374,10 @@ export const lanes: ReadonlyArray<Lane> = [
       // The Work panel store.
       { cwd: "apps/web", run: "pnpm exec vp test run src/rightPanelStore.test.ts --project unit" },
       {
-        run: "pnpm --filter t3 --filter @t3tools/web --filter @t3tools/mobile --filter @t3tools/contracts exec vp run typecheck",
+        run: "pnpm --filter t3 --filter @t3tools/web --filter @t3tools/mobile --filter @t3tools/contracts exec effect-tsgo tsrs --noEmit",
       },
       {
-        run: "pnpm exec vp lint apps/server/src/coordination apps/server/src/mcp/toolkits/coordination apps/web/src/components/coordination apps/mobile/src/features/work",
+        run: "pnpm exec effect-tsgo vp lint apps/server/src/coordination apps/server/src/mcp/toolkits/coordination apps/web/src/components/coordination apps/mobile/src/features/work",
       },
       {
         run: "pnpm exec vp fmt --check apps/server/src/coordination apps/server/src/mcp/toolkits/coordination apps/web/src/components/coordination apps/mobile/src/features/work packages/contracts/src/bob packages/contracts/src/bobContract.ts packages/contracts/src/bobCoordination.ts",
@@ -377,7 +396,7 @@ export const lanes: ReadonlyArray<Lane> = [
       typecheck("apps/web"),
       {
         cwd: "apps/web",
-        run: "pnpm exec vp lint src/previewStateStore.ts src/previewRevealHydration.test.ts src/components/preview/useServerPreviewReveal.ts src/components/preview/useServerPreviewReveal.browser.test.tsx",
+        run: "pnpm exec effect-tsgo vp lint src/previewStateStore.ts src/previewRevealHydration.test.ts src/components/preview/useServerPreviewReveal.ts src/components/preview/useServerPreviewReveal.browser.test.tsx",
       },
       {
         cwd: "apps/web",
@@ -396,7 +415,7 @@ export const lanes: ReadonlyArray<Lane> = [
       typecheck("apps/desktop"),
       {
         cwd: "apps/desktop",
-        run: "pnpm exec vp lint src/app/DesktopConfig.ts src/app/DesktopEnvironment.ts src/app/DesktopUserData.ts",
+        run: "pnpm exec effect-tsgo vp lint src/app/DesktopConfig.ts src/app/DesktopEnvironment.ts src/app/DesktopUserData.ts",
       },
       {
         cwd: "apps/desktop",
@@ -446,11 +465,11 @@ export const lanes: ReadonlyArray<Lane> = [
     ],
     commands: [
       { run: "pnpm exec vp test run packages/engine apps/server/src/engine" },
-      { run: "pnpm --filter @t3tools/engine exec vp run typecheck" },
-      { run: "pnpm --filter t3 exec vp run typecheck" },
-      { run: "pnpm --filter @t3tools/contracts exec vp run typecheck" },
+      { run: "pnpm --filter @t3tools/engine exec effect-tsgo tsrs --noEmit" },
+      { run: "pnpm --filter t3 exec effect-tsgo tsrs --noEmit" },
+      { run: "pnpm --filter @t3tools/contracts exec effect-tsgo tsrs --noEmit" },
       {
-        run: "pnpm exec vp lint packages/engine apps/server/src/engine apps/server/scripts/engine-contention-bench.ts vite.config.ts",
+        run: "pnpm exec effect-tsgo vp lint packages/engine apps/server/src/engine apps/server/scripts/engine-contention-bench.ts vite.config.ts",
       },
       // Contention gate (engine writes vs V2 commits). The gate allows no excess
       // latency, so it runs alone; a real regression fails every attempt.
@@ -535,7 +554,7 @@ exit 1`,
     branches: forgeGraphProviderBranches,
     paths: forgeGraphProviderPaths,
     commands: [
-      { run: `FILES="${forgeGraphProviderLintFiles}"\npnpm exec vp lint $FILES` },
+      { run: `FILES="${forgeGraphProviderLintFiles}"\npnpm exec effect-tsgo vp lint $FILES` },
       { run: `FILES="${forgeGraphProviderLintFiles}"\npnpm exec vp fmt --check $FILES` },
     ],
   },
@@ -557,7 +576,7 @@ exit 1`,
       { cwd: "apps/web", run: "pnpm exec vp test run src/components/chat --project unit" },
       typecheck("apps/web"),
       {
-        run: "pnpm exec vp lint apps/web/src/components/chat/ChatHeader.tsx apps/web/src/components/plugins/PluginQuickNav.tsx",
+        run: "pnpm exec effect-tsgo vp lint apps/web/src/components/chat/ChatHeader.tsx apps/web/src/components/plugins/PluginQuickNav.tsx",
       },
       {
         run: "pnpm exec vp fmt --check knip.jsonc apps/web/src/components/chat/ChatHeader.tsx apps/web/src/components/plugins/PluginQuickNav.tsx",
@@ -599,7 +618,7 @@ exit 1`,
       },
       typecheck("apps/mobile"),
       {
-        run: "pnpm exec vp lint apps/web/src/components/plugins apps/web/src/components/settings/McpPluginsSettings.tsx apps/web/src/components/chat/McpAppFrame.tsx apps/server/src/mcp/McpClientPool.ts apps/server/src/plugins/McpPlugins.ts apps/server/src/mcpApps",
+        run: "pnpm exec effect-tsgo vp lint apps/web/src/components/plugins apps/web/src/components/settings/McpPluginsSettings.tsx apps/web/src/components/chat/McpAppFrame.tsx apps/server/src/mcp/McpClientPool.ts apps/server/src/plugins/McpPlugins.ts apps/server/src/mcpApps",
       },
       {
         run: "pnpm exec vp fmt --check apps/web/src/components/plugins apps/web/src/components/settings/McpPluginsSettings.tsx apps/web/src/components/chat/McpAppFrame.tsx apps/server/src/mcp/McpClientPool.ts apps/server/src/plugins/McpPlugins.ts apps/server/src/mcpApps",
@@ -624,7 +643,7 @@ exit 1`,
       },
       typecheck("apps/server"),
       {
-        run: "pnpm exec vp lint apps/server/src/persistence/Migrations.ts apps/server/src/persistence/Migrations.test.ts apps/server/scripts/migrate-dev-db.ts apps/server/scripts/migrate-dev-db.test.ts",
+        run: "pnpm exec effect-tsgo vp lint apps/server/src/persistence/Migrations.ts apps/server/src/persistence/Migrations.test.ts apps/server/scripts/migrate-dev-db.ts apps/server/scripts/migrate-dev-db.test.ts",
       },
       {
         run: "pnpm exec vp fmt --check apps/server/src/persistence/Migrations.ts apps/server/src/persistence/Migrations.test.ts apps/server/scripts/migrate-dev-db.ts apps/server/scripts/migrate-dev-db.test.ts",
@@ -647,7 +666,7 @@ exit 1`,
       },
       typecheck("apps/server"),
       {
-        run: "pnpm exec vp lint apps/server/src/networkFamilyAutoselection.ts apps/server/src/networkFamilyAutoselection.test.ts apps/server/src/cli/server.ts",
+        run: "pnpm exec effect-tsgo vp lint apps/server/src/networkFamilyAutoselection.ts apps/server/src/networkFamilyAutoselection.test.ts apps/server/src/cli/server.ts",
       },
       {
         run: "pnpm exec vp fmt --check apps/server/src/networkFamilyAutoselection.ts apps/server/src/networkFamilyAutoselection.test.ts apps/server/src/cli/server.ts",
@@ -667,7 +686,7 @@ exit 1`,
       { cwd: "apps/server", run: "pnpm exec vp test run src/cli/pair.test.ts" },
       typecheck("apps/server"),
       {
-        run: "pnpm exec vp lint apps/server/src/cli/pair.ts apps/server/src/cli/pair.test.ts",
+        run: "pnpm exec effect-tsgo vp lint apps/server/src/cli/pair.ts apps/server/src/cli/pair.test.ts",
       },
       {
         run: "pnpm exec vp fmt --check apps/server/src/cli/pair.ts apps/server/src/cli/pair.test.ts",
@@ -681,7 +700,7 @@ exit 1`,
     commands: [
       { cwd: "apps/server", run: "pnpm exec vp test run src/routing" },
       typecheck("apps/server"),
-      { run: "pnpm exec vp lint apps/server/src/routing" },
+      { run: "pnpm exec effect-tsgo vp lint apps/server/src/routing" },
       { run: "pnpm exec vp fmt --check apps/server/src/routing" },
     ],
   },
@@ -695,7 +714,7 @@ exit 1`,
       },
       typecheck("apps/web"),
       {
-        run: "pnpm exec vp lint apps/web/src/components/chat/RoutingBadge.tsx apps/web/src/components/chat/RoutingBadge.logic.ts apps/web/src/components/chat/MessagesTimeline.logic.ts",
+        run: "pnpm exec effect-tsgo vp lint apps/web/src/components/chat/RoutingBadge.tsx apps/web/src/components/chat/RoutingBadge.logic.ts apps/web/src/components/chat/MessagesTimeline.logic.ts",
       },
       {
         run: "pnpm exec vp fmt --check apps/web/src/state/routing.ts apps/web/src/components/chat/RoutingBadge.tsx apps/web/src/components/chat/RoutingBadge.logic.ts apps/web/src/components/chat/RoutingBadge.logic.test.ts apps/web/src/components/chat/MessagesTimeline.tsx apps/web/src/components/chat/MessagesTimeline.logic.ts",
@@ -714,8 +733,8 @@ exit 1`,
         cwd: "packages/provider-opencode",
         run: "pnpm exec vp test run --config ../../vite.config.ts --dir . src/server/adapter.test.ts",
       },
-      { cwd: "packages/provider-opencode", run: "pnpm typecheck" },
-      { run: "pnpm exec vp lint packages/provider-opencode/src/server" },
+      typecheck("packages/provider-opencode"),
+      { run: "pnpm exec effect-tsgo vp lint packages/provider-opencode/src/server" },
       { run: "pnpm exec vp fmt --check packages/provider-opencode/src/server" },
     ],
   },
@@ -731,7 +750,7 @@ exit 1`,
       typecheck("apps/desktop"),
       {
         cwd: "apps/desktop",
-        run: "pnpm exec vp lint src/preview-pick-preload.ts src/preview/GuestProtocol.ts src/preview/Manager.ts src/preview/Passkeys.ts src/preview/SecurityKeyNotice.ts src/window/DesktopWindow.ts",
+        run: "pnpm exec effect-tsgo vp lint src/preview-pick-preload.ts src/preview/GuestProtocol.ts src/preview/Manager.ts src/preview/Passkeys.ts src/preview/SecurityKeyNotice.ts src/window/DesktopWindow.ts",
       },
     ],
   },
@@ -746,7 +765,7 @@ exit 1`,
       typecheck("apps/web"),
       {
         cwd: "apps/web",
-        run: "pnpm exec vp lint src/components/preview/SecurityKeyNotice.tsx src/components/preview/PreviewView.tsx src/components/preview/usePreviewBridge.ts src/previewStateStore.ts",
+        run: "pnpm exec effect-tsgo vp lint src/components/preview/SecurityKeyNotice.tsx src/components/preview/PreviewView.tsx src/components/preview/usePreviewBridge.ts src/previewStateStore.ts",
       },
     ],
   },
@@ -768,7 +787,7 @@ exit 1`,
       },
       typecheck("apps/server"),
       {
-        run: "pnpm exec vp lint apps/server/src/preview apps/server/src/cli/browser.ts apps/server/src/htmlRender/headlessChrome.ts",
+        run: "pnpm exec effect-tsgo vp lint apps/server/src/preview apps/server/src/cli/browser.ts apps/server/src/htmlRender/headlessChrome.ts",
       },
       {
         run: "pnpm exec vp fmt --check apps/server/src/preview apps/server/src/cli/browser.ts apps/server/src/htmlRender/headlessChrome.ts",
@@ -782,17 +801,17 @@ exit 1`,
     commands: [
       // Model schemas against the conformance fixtures.
       { run: "pnpm exec vp test run packages/systems-model" },
-      { run: "pnpm --filter @t3tools/systems-model exec vp run typecheck" },
+      { run: "pnpm --filter @t3tools/systems-model exec effect-tsgo tsrs --noEmit" },
       // Compile and digest the conformance fixtures.
       { run: "pnpm exec vp test run packages/systems-compiler" },
-      { run: "pnpm --filter @t3tools/systems-compiler exec vp run typecheck" },
+      { run: "pnpm --filter @t3tools/systems-compiler exec effect-tsgo tsrs --noEmit" },
       // Execute the statechart conformance fixtures.
       { run: "pnpm exec vp test run packages/systems-statechart" },
-      { run: "pnpm --filter @t3tools/systems-statechart exec vp run typecheck" },
+      { run: "pnpm --filter @t3tools/systems-statechart exec effect-tsgo tsrs --noEmit" },
       // Simulate the conformance fixtures.
       { run: "pnpm exec vp test run packages/systems-runtime" },
-      { run: "pnpm --filter @t3tools/systems-runtime exec vp run typecheck" },
-      { run: `pnpm exec vp lint ${systemsPackages}` },
+      { run: "pnpm --filter @t3tools/systems-runtime exec effect-tsgo tsrs --noEmit" },
+      { run: `pnpm exec effect-tsgo vp lint ${systemsPackages}` },
       { run: `pnpm exec vp fmt --check ${systemsPackages}` },
     ],
   },
@@ -808,12 +827,12 @@ exit 1`,
         run: "pnpm exec vp test run packages/client-runtime/src/systemsPresentation.test.ts packages/client-runtime/src/systemsParameters.test.ts apps/server/src/auth/RpcAuthorization.test.ts apps/web/src/rightPanelStore.test.ts apps/mobile/src/features/systems/systemsPath.test.ts apps/mobile/src/features/systems/tracePages.test.ts",
       },
       // The server, contracts and clients.
-      { run: "pnpm --filter t3 exec vp run typecheck" },
-      { run: "pnpm --filter @t3tools/contracts exec vp run typecheck" },
-      { run: "pnpm --filter @t3tools/client-runtime exec vp run typecheck" },
+      { run: "pnpm --filter t3 exec effect-tsgo tsrs --noEmit" },
+      { run: "pnpm --filter @t3tools/contracts exec effect-tsgo tsrs --noEmit" },
+      { run: "pnpm --filter @t3tools/client-runtime exec effect-tsgo tsrs --noEmit" },
       typecheck("apps/web"),
-      { run: "pnpm --filter @t3tools/mobile exec vp run typecheck" },
-      { run: `pnpm exec vp lint ${systemsIntegrationLintFiles}` },
+      { run: "pnpm --filter @t3tools/mobile exec effect-tsgo tsrs --noEmit" },
+      { run: `pnpm exec effect-tsgo vp lint ${systemsIntegrationLintFiles}` },
       { run: `pnpm exec vp fmt --check ${systemsIntegrationLintFiles}` },
     ],
   },

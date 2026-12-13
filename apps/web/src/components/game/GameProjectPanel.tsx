@@ -2,7 +2,7 @@ import { msg, useMessages } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { environmentEndpointUrl } from "@t3tools/client-runtime/environment";
 import * as Option from "effect/Option";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { useClientSettings } from "~/hooks/useSettings";
 import { gameState } from "~/state/game";
@@ -22,23 +22,20 @@ export function GameProjectPanel({
   const palette = useHtmlRenderTheme();
   const fontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const fontSmoothing = useClientSettings((settings) => settings.fontSmoothing);
-  const theme = useMemo(
-    () => ({
-      ...palette,
-      variables: {
-        ...palette.variables,
-        "--game-font-size": `${fontSize}px`,
-        "--game-font-smoothing": fontSmoothing ? "antialiased" : "auto",
-      },
-    }),
-    [palette, fontSize, fontSmoothing],
-  );
+  const theme = {
+    ...palette,
+    variables: {
+      ...palette.variables,
+      "--game-font-size": `${fontSize}px`,
+      "--game-font-smoothing": fontSmoothing ? "antialiased" : "auto",
+    },
+  };
   const [initialTheme] = useState(theme);
-  const postTheme = useCallback(() => {
+  const postTheme = () => {
     const view = frame.current;
     if (view)
       view.contentWindow?.postMessage({ type: "t3-game-theme", theme }, new URL(view.src).origin);
-  }, [theme]);
+  };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the embedded Unity document's theme in step with the client palette.
   useEffect(postTheme, [postTheme]);
   const connection = usePreparedConnection(threadRef.environmentId);
@@ -67,6 +64,7 @@ export function GameProjectPanel({
       onLoad={postTheme}
       title={m(msg("Unity game viewer"))}
       src={url.toString()}
+      // oxlint-disable-next-line react/iframe-missing-sandbox -- The bundled viewer fetches frames and commands from its own environment origin.
       sandbox="allow-scripts allow-same-origin allow-pointer-lock"
       allow="gamepad"
       referrerPolicy="no-referrer"

@@ -1,6 +1,9 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import type {
   EnvironmentId,
+  ProjectId,
   ScopedThreadRef,
   ThreadWorkspaceDestination,
 } from "@t3tools/contracts";
@@ -29,6 +32,8 @@ export interface ThreadWorkspaceDialogRequest {
   readonly id: number;
   readonly thread: ScopedThreadRef;
   readonly mode: "project" | "scratch";
+  /** Preselected destination, set when the thread was dropped on a project folder. */
+  readonly projectId?: ProjectId;
 }
 
 export const threadWorkspaceDialogAtom = Atom.make<ThreadWorkspaceDialogRequest | null>(null).pipe(
@@ -55,6 +60,7 @@ let nextRequestId = 0;
 export function openThreadWorkspaceDialog(
   thread: ScopedThreadRef,
   mode: ThreadWorkspaceDestination["type"],
+  projectId?: ProjectId,
 ) {
   if (mode === "directory" || mode === "project-directory") {
     if (isCommandPaletteMounted()) {
@@ -62,7 +68,12 @@ export function openThreadWorkspaceDialog(
     }
     return;
   }
-  appAtomRegistry.set(threadWorkspaceDialogAtom, { id: ++nextRequestId, thread, mode });
+  appAtomRegistry.set(threadWorkspaceDialogAtom, {
+    id: ++nextRequestId,
+    thread,
+    mode,
+    ...(projectId !== undefined ? { projectId } : {}),
+  });
 }
 
 /** Closes the dialog only while it still shows `request`, so a late move result spares a newer one. */
@@ -74,4 +85,15 @@ export function closeThreadWorkspaceDialog(request: ThreadWorkspaceDialogRequest
 
 export function readCanMoveThreadWorkspace(environmentId: EnvironmentId) {
   return appAtomRegistry.get(canMoveThreadWorkspaceAtom(environmentId));
+}
+
+/** The limits "Move to project" in the thread menu and a drop on a project folder share. */
+export function canMoveThreadWorkspace(
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "lineage" | "handoff">,
+) {
+  return (
+    thread.lineage.relationshipToParent !== "subagent" &&
+    threadCanStartHandoff(thread.handoff) &&
+    readCanMoveThreadWorkspace(thread.environmentId)
+  );
 }

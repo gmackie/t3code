@@ -36,7 +36,6 @@ interface LabsEnvironment {
 }
 
 type MachineBetaSetting =
-  | "linkedEnvironmentsEnabled"
   | "fastWorktreeCheckout"
   | "threadGroupsEnabled"
   | "backgroundCompactionEnabled";
@@ -173,7 +172,6 @@ function LabsSettings() {
   const m = useMessages();
   const boringSidebarEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.boringSidebarEnabled);
   const environments = useConnectedEnvironments();
-  const peerLinks = environments.filter((entry) => entry.config.environment.capabilities.peerLinks);
   const threadGroups = environments.filter(
     (entry) => entry.config.environment.capabilities.threadGroups,
   );
@@ -215,25 +213,6 @@ function LabsSettings() {
               key={entry.environmentId}
               environment={entry}
               setting="threadGroupsEnabled"
-            />
-          ))}
-        </GroupedSection>
-      )}
-      {peerLinks.length === 0 ? null : (
-        <GroupedSection
-          key="links"
-          title={m(msg`Beta: ${{ feature: m(msg("Linked environments")) }}`)}
-          footer={m(
-            msg(
-              "Let agents on a machine work on your other machines, and theirs on it. Turn it on for each machine. While off, nothing new starts over a link; running tasks finish.",
-            ),
-          )}
-        >
-          {peerLinks.map((entry) => (
-            <MachineBetaRow
-              key={entry.environmentId}
-              environment={entry}
-              setting="linkedEnvironmentsEnabled"
             />
           ))}
         </GroupedSection>

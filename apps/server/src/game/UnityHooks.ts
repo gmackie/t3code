@@ -24,6 +24,7 @@ import { resolveBaseDir } from "../os-jank.ts";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as ProcessRunner from "../processRunner.ts";
+import { mapGameError } from "./gameErrors.ts";
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const encodeJsonValue = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -243,24 +244,18 @@ const make = Effect.gen(function* () {
         reason: "Use an absolute Unity project path or Player port-file path.",
       });
     const canonical = yield* fs.realPath(targetPath).pipe(
-      Effect.mapError(
-        () =>
-          new UnityHookError({
-            code: "target_missing",
-            reason: "The Unity target path does not exist on this environment.",
-          }),
-      ),
+      mapGameError({
+        code: "target_missing",
+        reason: "The Unity target path does not exist on this environment.",
+      }),
     );
     if (
       target.kind === "editor" &&
       !(yield* fs.exists(path.join(canonical, "ProjectSettings", "ProjectVersion.txt")).pipe(
-        Effect.mapError(
-          () =>
-            new UnityHookError({
-              code: "target_unreadable",
-              reason: "Cannot inspect the Unity project.",
-            }),
-        ),
+        mapGameError({
+          code: "target_unreadable",
+          reason: "Cannot inspect the Unity project.",
+        }),
       ))
     )
       return yield* new UnityHookError({
@@ -276,10 +271,7 @@ const make = Effect.gen(function* () {
   });
   const invoke = Effect.fn("UnityHooks.invoke")(function* (raw: UnityHookRequest, connect = false) {
     const request = yield* decodeRequest(raw).pipe(
-      Effect.mapError(
-        () =>
-          new UnityHookError({ code: "invalid_request", reason: "Invalid Unity hook request." }),
-      ),
+      mapGameError({ code: "invalid_request", reason: "Invalid Unity hook request." }),
     );
     const canonical = yield* resolveTarget(request.target);
     const args = ["command", connect ? "agent_game_connect" : `agent_vars_${request.action}`];
@@ -415,13 +407,10 @@ const make = Effect.gen(function* () {
       });
     const { data } = yield* invoke({ action: "list", target }, true);
     return yield* decodeBridge(data).pipe(
-      Effect.mapError(
-        () =>
-          new UnityHookError({
-            code: "invalid_bridge",
-            reason: "Install GMacko Game Bridge in the Unity project and enter Play Mode.",
-          }),
-      ),
+      mapGameError({
+        code: "invalid_bridge",
+        reason: "Install GMacko Game Bridge in the Unity project and enter Play Mode.",
+      }),
     );
   });
   const execute = Effect.fn("UnityHooks.execute")(function* (raw: UnityHookRequest) {
@@ -435,13 +424,10 @@ const make = Effect.gen(function* () {
             ? UnityHookWatch
             : UnityHookSample;
     const result = yield* Schema.decodeUnknownEffect(schema)(data).pipe(
-      Effect.mapError(
-        () =>
-          new UnityHookError({
-            code: "invalid_response",
-            reason: "Unity returned an incompatible hook result.",
-          }),
-      ),
+      mapGameError({
+        code: "invalid_response",
+        reason: "Unity returned an incompatible hook result.",
+      }),
     );
     const generation = "generation" in result ? result.generation : result.sample.generation;
     if ("generation" in request && generation !== request.generation)
@@ -458,10 +444,7 @@ const make = Effect.gen(function* () {
   });
   const command = Effect.fn("UnityHooks.command")(function* (raw: UnityCommandRequest) {
     const request = yield* decodeCommandRequest(raw).pipe(
-      Effect.mapError(
-        () =>
-          new UnityHookError({ code: "invalid_request", reason: "Invalid Unity command request." }),
-      ),
+      mapGameError({ code: "invalid_request", reason: "Invalid Unity command request." }),
     );
     if (
       request.action === "submit" &&
@@ -530,13 +513,10 @@ const make = Effect.gen(function* () {
       };
     }
     const result = yield* decodeCommandResult({ ...data, action: "job" }).pipe(
-      Effect.mapError(
-        () =>
-          new UnityHookError({
-            code: "invalid_response",
-            reason: "Unity returned an incompatible job result.",
-          }),
-      ),
+      mapGameError({
+        code: "invalid_response",
+        reason: "Unity returned an incompatible job result.",
+      }),
     );
     if (result.action === "job" && "jobId" in request && result.jobId !== request.jobId)
       return yield* new UnityHookError({

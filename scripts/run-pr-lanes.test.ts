@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - This test exercises a dependency-free CI runner script.
+// oxlint-disable effecttsgo/node-builtin-import -- This test exercises a dependency-free CI runner script.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

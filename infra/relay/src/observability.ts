@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - one sha256 inside a synchronous Output.map.
+// oxlint-disable effecttsgo/node-builtin-import -- one sha256 inside a synchronous Output.map.
 import * as NodeCrypto from "node:crypto";
 
 import * as Alchemy from "alchemy";
@@ -31,8 +31,12 @@ const relayRecentSpansQuery = (dataset: string) =>
 
 export const RelayObservability = Effect.gen(function* () {
   const { stage } = yield* Alchemy.Stack;
-  const axiomToken = yield* Config.option(Config.NonEmptyString("AXIOM_TOKEN"));
-  const axiomKey = yield* Config.option(Config.NonEmptyString("AXIOM_API_KEY"));
+  const axiomToken = yield* Config.option(
+    Config.schema(Schema.Redacted(Schema.NonEmptyString), "AXIOM_TOKEN"),
+  );
+  const axiomKey = yield* Config.option(
+    Config.schema(Schema.Redacted(Schema.NonEmptyString), "AXIOM_API_KEY"),
+  );
   if (Option.isNone(axiomToken) && Option.isNone(axiomKey)) {
     const mobileSourceMaps = yield* Cloudflare.R2.Bucket("MobileSourceMapsBucket", {
       name: mobileSourceMapsBucketName(stage),
@@ -117,6 +121,19 @@ export const RelayObservability = Effect.gen(function* () {
     ),
   });
 
+  // Read by the database health cron for Hyperdrive pool sizes.
+  const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
+  const analyticsToken = yield* Cloudflare.ApiToken.AccountApiToken("RelayAnalyticsToken", {
+    name: relayResourceNameForStage("t3-code-relay-analytics-read", stage),
+    policies: [
+      {
+        effect: "allow",
+        permissionGroups: ["Account Analytics Read"],
+        resources: { [`com.cloudflare.api.account.${accountId}`]: "*" },
+      },
+    ],
+  });
+
   const mobileSourceMaps = yield* Cloudflare.R2.Bucket("MobileSourceMapsBucket", {
     name: mobileSourceMapsBucketName(stage),
     // R2 refuses to delete a non-empty bucket, which would half tear down every non-prod stage.
@@ -143,6 +160,7 @@ export const RelayObservability = Effect.gen(function* () {
     mobileMetrics,
     mobileTelemetryIngestToken,
     mobileSourceMaps,
+    analyticsToken,
   } as const;
 });
 

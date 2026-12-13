@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Connection keys use Node's synchronous digest.
+// oxlint-disable effecttsgo/node-builtin-import -- Connection keys use Node's synchronous digest.
 import * as NodeCrypto from "node:crypto";
 
 import { mcpServerVariableRecord, type ResolvedMcpServer } from "@t3tools/contracts";

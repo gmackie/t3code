@@ -17,6 +17,7 @@ import {
 import { authenticateRawRouteWithScope } from "../http.ts";
 import * as GameSessions from "./GameSessions.ts";
 import { gameViewerDocument } from "./viewer.ts";
+import { mapGameError } from "./gameErrors.ts";
 
 const isUnityHookError = Schema.is(UnityHookError);
 
@@ -56,13 +57,10 @@ export const layer = Layer.unwrap(
             const request = yield* HttpServerRequest.HttpServerRequest;
             const input = yield* request.json.pipe(
               Effect.flatMap(decodeTicket),
-              Effect.mapError(
-                () =>
-                  new UnityHookError({
-                    code: "invalid_request",
-                    reason: "Invalid viewer request.",
-                  }),
-              ),
+              mapGameError({
+                code: "invalid_request",
+                reason: "Invalid viewer request.",
+              }),
             );
             const service = yield* GameSessions.GameSessions;
             return yield* HttpServerResponse.json(
@@ -112,10 +110,7 @@ export const layer = Layer.unwrap(
             const request = yield* HttpServerRequest.HttpServerRequest;
             const input = yield* request.json.pipe(
               Effect.flatMap(decodeRequest),
-              Effect.mapError(
-                () =>
-                  new UnityHookError({ code: "invalid_request", reason: "Invalid game command." }),
-              ),
+              mapGameError({ code: "invalid_request", reason: "Invalid game command." }),
             );
             const service = yield* GameSessions.GameSessions;
             return yield* HttpServerResponse.json(yield* service.request(ticket(request), input), {
