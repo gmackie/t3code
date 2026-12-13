@@ -395,6 +395,40 @@ export const make = Effect.gen(function* () {
         )
       : Effect.succeed(null);
 
+  // A single poll shares its pull object. Never reuse a check result across fresh pull reads,
+  // even when the SHA is unchanged (a failed run may have been retried).
+  const checks = yield* Cache.makeWith(
+    (pull: Json.NumberedPull) => {
+      const sha = pull.headSha;
+      if (!sha) return Effect.succeed(null);
+      return read(
+        {
+          operation: "readPullChecks",
+          path: `/fg/prs/${encodeURIComponent(pull.id)}/checks?${new URLSearchParams({ sha })}`,
+        },
+        Json.ForgeGraphPullChecks,
+      ).pipe(
+        Effect.filterOrFail(
+          (response) => response.headSha === sha,
+          () => unreadable("readPullChecks", "Checks for a different pull request head."),
+        ),
+      );
+    },
+    {
+      capacity: 256,
+      // A watch can start just after a push. Revalidate a pass against the host even if its
+      // pull object is still cached. A moved head returns 409 instead of a false green signal.
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && exit.value?.status !== "pass" ? PULL_TTL : Duration.zero,
+    },
+  );
+
+  const pullChecks = (operation: string, repository: string, pull: Json.NumberedPull) => {
+    const legacy = gate(operation, repository, pull.headSha);
+    if (pull.prBackend === "native" || Json.stateOf(pull) !== "open") return legacy;
+    return Cache.get(checks, pull).pipe(asOperation(operation), orOnMissing([404], legacy));
+  };
+
   return {
     api,
     read,
@@ -405,7 +439,7 @@ export const make = Effect.gen(function* () {
     pull,
     forgetPull,
     pullById,
-    gate,
+    pullChecks,
   };
 });
 

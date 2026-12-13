@@ -230,7 +230,12 @@ export const makeWith = Effect.fn("ForgeGraphPullRequestProvider.makeWith")(func
   };
 
   const checksFor = (operation: string, input: PullRef, pull: Json.NumberedPull) =>
-    lookups.gate(operation, input.repository, pull.headSha).pipe(Effect.mapError(fromApi));
+    lookups.pullChecks(operation, input.repository, pull).pipe(
+      Effect.mapError(fromApi),
+      Effect.flatMap((gate) =>
+        api.server.pipe(Effect.map((server) => Json.toCheckReport(gate, pull, server))),
+      ),
+    );
 
   /**
    * The size ForgeGraph has ready for the head. Reading a pull request never waits on a diff job,
@@ -384,30 +389,34 @@ export const makeWith = Effect.fn("ForgeGraphPullRequestProvider.makeWith")(func
     getChangeRequestSummary: Effect.fn("ForgeGraphPullRequestProvider.getChangeRequestSummary")(
       function* (input) {
         const pull = yield* readPull("getChangeRequestSummary", input);
-        return Json.toChangeRequest(pull, yield* api.server);
+        const server = yield* api.server;
+        if (pull.prBackend === "native" || Json.stateOf(pull) !== "open") {
+          return Json.toChangeRequest(pull, server);
+        }
+        const { checksState } = yield* checksFor("getChangeRequestSummary", input, pull);
+        return Json.toChangeRequest(pull, server, checksState);
       },
     ),
     getChangeRequestChecks: Effect.fn("ForgeGraphPullRequestProvider.getChangeRequestChecks")(
       function* (input) {
         const pull = yield* readPull("getChangeRequestChecks", input);
-        const gate = yield* checksFor("getChangeRequestChecks", input, pull);
-        return { state: Json.stateOf(pull), checks: Json.toChecks(gate, yield* api.server) };
+        const { checks } = yield* checksFor("getChangeRequestChecks", input, pull);
+        return { state: Json.stateOf(pull), checks };
       },
     ),
     getChangeRequest: Effect.fn("ForgeGraphPullRequestProvider.getChangeRequest")(
       function* (input) {
         const pull = yield* readPull("getChangeRequest", input);
-        const [gate, mergeability, totals] = yield* Effect.all(
+        const [{ checks, checksState }, mergeability, totals] = yield* Effect.all(
           [checksFor("getChangeRequest", input, pull), readMergeability(pull), fileTotalsOf(pull)],
           { concurrency: 3 },
         );
         const server = yield* api.server;
         const autoMerge =
           mergeability?.autoMerge !== undefined ? mergeability.autoMerge : pull.autoMerge;
-        const checksState = Json.toChecksState(gate, pull);
         const state = Json.stateOf(pull);
         return {
-          ...Json.toChangeRequest(pull, server),
+          ...Json.toChangeRequest(pull, server, checksState),
           headSha: pull.headSha ?? null,
           body: pull.body ?? "",
           changedFiles: totals?.files ?? 0,
@@ -417,8 +426,7 @@ export const makeWith = Effect.fn("ForgeGraphPullRequestProvider.makeWith")(func
           reviewers: [...new Set((pull.reviews ?? []).map((review) => review.author))]
             .filter((author) => author !== "unknown")
             .map((login) => ({ login, name: null, avatarUrl: null })),
-          checks: Json.toChecks(gate, server),
-          ...(checksState === null ? {} : { checksState }),
+          checks,
           ...(mergeability === null ? {} : { mergeability: Json.mergeableOf(pull, mergeability) }),
           // Absent where the server cannot say whether a merge-when-green request is pending.
           ...(autoMerge === undefined

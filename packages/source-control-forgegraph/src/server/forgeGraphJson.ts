@@ -26,7 +26,11 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { forgeGraphChangesetUrl, forgeGraphCiRunUrl } from "../shared/forgeGraphHosts.ts";
+import {
+  forgeGraphChangesetUrl,
+  forgeGraphCiRunUrl,
+  isForgeGraphGitHost,
+} from "../shared/forgeGraphHosts.ts";
 
 const Text = Schema.String;
 const OptionalText = Schema.optional(Schema.NullOr(Schema.String));
@@ -282,10 +286,12 @@ export const ForgeGraphGate = Schema.Struct({
       id: Text,
       pipelineName: Text,
       status: Schema.Union([BuildStatus, Text]),
+      runUrl: OptionalText,
     }),
   ),
 });
 export type ForgeGraphGate = typeof ForgeGraphGate.Type;
+export const ForgeGraphPullChecks = Schema.Struct({ ...ForgeGraphGate.fields, headSha: Text });
 
 /** A pull request that can stand for a T3 change request: it has a number and both branches. */
 export type NumberedPull = ForgeGraphPull & {
@@ -381,7 +387,7 @@ function mergeability(pull: ForgeGraphPull): PullRequestMergeability {
  * The head's CI rollup: the gate's when it was read, else the summary's own `ci`, which a newer
  * server lists with every pull request.
  */
-export function toChecksState(
+function toChecksState(
   gate: ForgeGraphGate | null,
   pull?: ForgeGraphPull,
 ): PullRequestChecksState | null {
@@ -398,8 +404,11 @@ export function toChecksState(
   }
 }
 
-export function toChangeRequest(pull: NumberedPull, server: string): ProviderChangeRequest {
-  const checksState = toChecksState(null, pull);
+export function toChangeRequest(
+  pull: NumberedPull,
+  server: string,
+  checksState = toChecksState(null, pull),
+): ProviderChangeRequest {
   return {
     number: pull.number,
     title: pull.title,
@@ -428,14 +437,62 @@ const CHECK_STATUS: Readonly<Record<string, PullRequestCheck["status"]>> = {
   cancelled: "cancelled",
 };
 
-/** ForgeGraph CI builds on the head, each linked to its run page on the server. */
-export function toChecks(gate: ForgeGraphGate | null, server: string): Array<PullRequestCheck> {
-  return (gate?.builds ?? []).map((build) => ({
+function forgejoRunUrl(raw: string | null | undefined, server: string): string | null {
+  const url = raw ? URL.parse(raw) : null;
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.port ||
+    !isForgeGraphGitHost(url.hostname, server) ||
+    !/^\/[^/]+\/[^/]+\/actions\/runs\/\d+(?:\/jobs\/\d+)?$/u.test(url.pathname)
+  )
+    return null;
+  return url.origin + url.pathname;
+}
+
+/** Both the start rollup and the rows a watch follows must describe the same checks. */
+export function toCheckReport(gate: ForgeGraphGate | null, pull: NumberedPull, server: string) {
+  const checks: Array<PullRequestCheck> = (gate?.builds ?? []).map((build) => ({
     name: build.pipelineName,
-    status: CHECK_STATUS[build.status] ?? "neutral",
+    status: CHECK_STATUS[build.status] ?? "pending",
     description: null,
-    url: forgeGraphCiRunUrl(server, build.id),
+    url: build.id.startsWith("forgejo:")
+      ? forgejoRunUrl(build.runUrl, server)
+      : forgeGraphCiRunUrl(server, build.id),
   }));
+  if (pull.prBackend === "native" || stateOf(pull) !== "open") {
+    return { checks, checksState: toChecksState(gate, pull) };
+  }
+
+  // The old app gate can omit every Forgejo job. Keep its failure and progress signals, but
+  // never infer completion from it or from an optimistic summary on an older server.
+  const pinned = gate !== null && "headSha" in gate;
+  const failed = checks.some((check) => check.status === "failure" || check.status === "cancelled");
+  const pending = checks.some((check) => check.status === "pending");
+  const failing = failed || gate?.status === "fail" || (!pinned && pull.ci === "fail");
+  const passing = pinned && gate.status === "pass" && checks.length > 0 && !pending && !failed;
+  const empty = !checks.length && (!gate || gate.status === "none") && (pinned || !pull.ci);
+  const checksState: PullRequestChecksState | null = failing
+    ? "failing"
+    : passing
+      ? "passing"
+      : empty
+        ? null
+        : "pending";
+  if ((failing && !failed) || (checksState === "pending" && !pending)) {
+    checks.push({
+      name: "Forgejo Actions",
+      status: failing ? "failure" : "pending",
+      description: failing
+        ? "Forgejo reported a failing check."
+        : "Waiting for complete PR checks on this head.",
+      url: null,
+      ...(!failing && { placeholder: true }),
+    });
+  }
+  return { checks, checksState };
 }
 
 /** Merges ForgeGraph accepts in the pull request's state, by backend. */
