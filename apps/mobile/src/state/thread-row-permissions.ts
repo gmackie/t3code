@@ -1,4 +1,4 @@
-import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import { offersThreadHandoff } from "@t3tools/client-runtime/link-request";
 import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import {
   AuthOrchestrationOperateScope,
@@ -72,7 +72,7 @@ export function createThreadRowPermissionsAtom(input: {
           config,
         ),
         canMoveThreads:
-          get(input.moveThreadPermissionAtom(environmentId)) && offersLinkedEnvironments(config),
+          get(input.moveThreadPermissionAtom(environmentId)) && offersThreadHandoff(config),
       };
       const prior = previous.get(environmentId);
       if (prior !== undefined && samePermissions(prior, computed)) {
