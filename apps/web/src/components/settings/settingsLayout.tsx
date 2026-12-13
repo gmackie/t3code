@@ -409,6 +409,7 @@ export function SettingsRow({
   const overridingProjects = isProjectScope ? [] : projectOverrides(context, scopedKeys);
   const renderedReset =
     unavailable ||
+    environmentWide ||
     deviceReadOnly ||
     managedBy !== undefined ||
     managed !== undefined ? null : isProjectScope && scopedKeys.length > 0 ? (
