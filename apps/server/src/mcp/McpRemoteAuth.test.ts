@@ -602,6 +602,10 @@ it.effect("signs in separately for a project override that points elsewhere", ()
     assert.deepEqual(yield* remoteAuth.status({ projectId: PROJECT }), {
       linear: { status: "signed-out" },
     });
+    const denied = yield* Effect.flip(
+      remoteAuth.resolveServer("linear", PROJECT, { mcpServers: { linear: false } }),
+    );
+    assert.equal(denied._tag, "McpOAuthError");
     const { authorizationUrl, fiber } = yield* startSignIn(PROJECT);
     assert.equal(authorizationUrl.searchParams.get("resource"), PROJECT_URL);
     yield* Fiber.interrupt(fiber);

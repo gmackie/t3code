@@ -53,6 +53,35 @@ it("does not allow AudioWorklet globals in ordinary application chunks", () => {
   expect(result.stdout + result.stderr).toContain("AudioWorkletProcessor");
 });
 
+it("limits speech globals to their own chunks and still checks application imports", () => {
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-speech-bundle-test-"));
+  try {
+    const assets = NodePath.join(directory, "apps/web/dist/assets");
+    NodeFS.mkdirSync(assets, { recursive: true });
+    const engine = NodePath.join(assets, "engine-fixture.js");
+    const system = NodePath.join(assets, "system-fixture.js");
+    NodeFS.writeFileSync(engine, "Object.entries(SREfeature);");
+    NodeFS.writeFileSync(system, "wgxpath.install();");
+    const run = () =>
+      NodeChildProcess.spawnSync(process.execPath, [checker], {
+        cwd: directory,
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_ACTIONS: "true" },
+      });
+    const vendor = run();
+    expect(vendor.status, vendor.stdout + vendor.stderr).toBe(0);
+    NodeFS.appendFileSync(engine, "missingSpeechImport(); wgxpath.install();");
+    NodeFS.appendFileSync(system, "Object.entries(SREfeature);");
+    const missing = run();
+    expect(missing.status).not.toBe(0);
+    for (const name of ["missingSpeechImport", "SREfeature", "wgxpath"]) {
+      expect(missing.stdout + missing.stderr).toContain(name);
+    }
+  } finally {
+    NodeFS.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 it("accepts node-gyp-build's guarded Webpack fallback only in desktop bundles", () => {
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-bundle-test-"));
   try {
