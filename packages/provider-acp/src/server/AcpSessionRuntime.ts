@@ -1105,7 +1105,7 @@ function isAcpAuthenticationRequired(error: EffectAcpErrors.AcpError): boolean {
   return error._tag === "AcpRequestError" && error.code === -32000;
 }
 
-export const acceptsHttpMcpServers = (
+const acceptsHttpMcpServers = (
   initializeResult: EffectAcpSchema.InitializeResponse,
   acceptsUnadvertisedHttpMcp?: boolean,
 ): boolean =>
