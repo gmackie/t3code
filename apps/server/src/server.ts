@@ -1063,7 +1063,6 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     McpRemoteAuthHttp.layerCallbackRoute,
-    McpRemoteAuthHttp.layerProxyRoute.pipe(Layer.provide(ProjectionStoreV2.layer)),
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
