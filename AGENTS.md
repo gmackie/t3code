@@ -89,11 +89,15 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 
 ## Pull requests
 
-- Never make a PR unless the developer explicitly asks you to do so.
+- For gmackie/t3code on Forgejo, target `custom-local`. An implementation request includes opening the PR and following it through the repository gates unless the developer asks for local work only. Ask before opening an upstream PR.
+- Before substantive work, use the Kanbanger CLI to search the T3 Code project and create or reuse an issue. Verify the project, record scope, acceptance criteria and delivery target, then move it to In Progress. Include its identifier in new branches, PR titles and bodies.
+- Batch locally verified changes. Keep iterative PRs in draft. Check `forge ci queue` before concurrent submissions and hold routine iterations during a stall. Queue repairs and urgent releases can proceed.
+- Link the Forgejo URL with `kanbanger issue link <issue-id> <pr-url>`, verify it and move the issue to In Review. Register the PR with T3 Code separately. Recheck all required CI on the exact current head after each push. Once green, run `forge pr approve <changeset-id>`, verify approval and continue through the normal merge and deployment gates.
+- Record blockers and handoffs in Kanbanger. Keep production work open through verified production health. Record the PR, revision, deployment, environment and health evidence, then read the issue back. Reopen early automatic closures. For non-deploying work, verify publication or installation against the stated acceptance criteria.
 - `origin` is not always GitHub. Check `git remote get-url origin` before your first forge command and use that forge's CLI and skill. See [Forge mirror](docs/operations/00_development.md#forge-mirror-optional).
 - Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
 - Body: the problem in a sentence or two, then how you fixed it. In Verification, list your proof (including ephemeral repro output or captures); `Tests kept: none` is normal when a fix does not clear the keep bar. End with the model and harness that did the work.
-- UI changes need before/after images; motion or timing needs a short video. Upload PR evidence to GitHub—never commit PR-only screenshots or assets.
+- UI changes need before/after images; motion or timing needs a short video. Attach evidence to the PR on its hosting forge. Keep PR-only screenshots and assets out of the repository.
 - One request is one PR. Split only when asked. Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md#one-problem).
 - When babysitting: call `watch_pull_request` and end your turn. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new; stop when bots are green on the latest commit.
 
@@ -111,7 +115,7 @@ Most code changes do not need an internal documentation change. Agents can read 
 ## Plans and work artifacts
 
 - Do not commit implementation plans, research notes, or agent scratch files (keep temporary material outside the worktree).
-- Track active maintainer work in its GitHub issue or project item; external proposals belong in Ideas discussions. A merged PR is the implementation record.
+- Track fork work in Kanbanger. Use GitHub issues and Ideas discussions for upstream contributions. A merged PR is the implementation record.
 
 ## Where code lives
 
