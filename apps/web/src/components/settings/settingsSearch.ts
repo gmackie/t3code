@@ -656,6 +656,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("workflow history retention delete old skipped runs webhook")],
   },
   {
+    id: "clef-ranking",
+    title: msg("Rank suggestions with Clef 2"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: ["Cloudflare", "Workers AI", "Codex", "Claude"],
+  },
+  {
     id: "background-compaction-beta",
     title: msg("Background compaction"),
     to: "/settings/labs",

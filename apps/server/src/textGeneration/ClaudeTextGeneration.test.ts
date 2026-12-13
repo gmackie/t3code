@@ -17,7 +17,6 @@ import {
   SYNTHETIC_CLAUDE_MODEL_CATALOG,
   SYNTHETIC_CLAUDE_STANDARD_MODEL,
 } from "../provider/ClaudeModelCatalog.testFixtures.ts";
-import * as TextGeneration from "./TextGeneration.ts";
 import { sanitizeThreadTitle } from "@t3tools/provider-core/server/textGenerationUtils";
 import { makeClaudeTextGeneration } from "./ClaudeTextGeneration.ts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
@@ -71,7 +70,9 @@ function withFakeClaudeEnv<A, E, R>(
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
   },
-  effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
+  effectFn: (
+    textGeneration: Effect.Success<ReturnType<typeof makeClaudeTextGeneration>>,
+  ) => Effect.Effect<A, E, R>,
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -172,6 +173,31 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         disableAllHooks: true,
       });
     }),
+  );
+
+  it.effect("generates four alternatives without a project session or tools", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { suggestions: ["A", "B", "C", "D"] } }),
+        cwdMustNotBe: process.cwd(),
+        stdinMustContain: "Check that it works",
+        argsMustContain: "--no-session-persistence",
+      },
+      (generator) =>
+        Effect.gen(function* () {
+          const options = yield* generator.generatePromptAlternatives({
+            cwd: process.cwd(),
+            user: "Fix build",
+            assistant: "Fixed",
+            suggestion: "Check that it works",
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+            },
+          });
+          expect(options).toEqual(["A", "B", "C", "D"]);
+        }),
+    ),
   );
 
   it.effect(

@@ -19633,6 +19633,8 @@
   "a8db80235fa5f820": "Przywróć domyślną liczbę przechowywanych pominiętych uruchomień",
   "b02798098387a77e": "Przechowywane pominięte uruchomienia",
   "bb45f1f3e73b1a88": "Mieszane",
+  "b58ca7e7a98af77b": "Gdy opcja „Proponuj następny prompt” jest włączona, ostatnia wiadomość, odpowiedź na nią i pięć propozycji trafiają do Cloudflare Clef 2. Wyświetla się tylko najlepsza propozycja. Claude wysyła dodatkowe żądanie.",
+  "79c11527ec1285ad": "Porządkuj propozycje według trafności za pomocą Clef 2",
   "bfe8496c33b2169d": "Kompaktowanie w tle",
   "4674823505f89562": "Agenci łączą się z serwerami HTTP MCP przez T3 Code, który się na nich loguje i trzyma logowanie poza konfiguracją agenta. Serwery zalogowane gdzie indziej logują się tu ponownie. Otwarte wątki przełączają się po ponownym uruchomieniu agenta.",
   "889c35cc22f62748": "Brama MCP",
@@ -19668,6 +19670,7 @@
     },
     ". Dopóki jest wyłączone, przez powiązanie nic nowego się nie uruchamia; działające zadania kończą się."
   ],
+  "b8ffc1c3de7092b3": "Aby porządkować propozycje według trafności, skonfiguruj Workers AI na każdym wybranym serwerze.",
   "ce6a3933a976ac7e": [
     "Pozwól panelowi urządzeń dzierżawić symulatory i emulatory z Twojej własnej",
     " ",

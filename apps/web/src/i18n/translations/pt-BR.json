@@ -18247,6 +18247,8 @@
   "a8db80235fa5f820": "Redefinir execuções ignoradas mantidas para o padrão",
   "b02798098387a77e": "Execuções ignoradas mantidas",
   "bb45f1f3e73b1a88": "Misto",
+  "b58ca7e7a98af77b": "Com a opção “Sugerir próximo prompt” ativada, sua última mensagem, a resposta e cinco sugestões são enviadas ao Cloudflare Clef 2. Só a melhor sugestão aparece. O Claude faz uma solicitação extra.",
+  "79c11527ec1285ad": "Classificar sugestões com o Clef 2",
   "bfe8496c33b2169d": "Compactação em segundo plano",
   "4674823505f89562": "Os agentes acessam servidores MCP HTTP pelo T3 Code, que faz o login neles e mantém o login fora da configuração do agente. Servidores conectados em outro lugar fazem login de novo aqui. Threads abertas mudam quando o agente reinicia.",
   "889c35cc22f62748": "Gateway MCP",
@@ -18282,6 +18284,7 @@
     },
     ". Enquanto desativado, nada novo começa por um vínculo; as tarefas em execução terminam."
   ],
+  "b8ffc1c3de7092b3": "Configure o Workers AI em cada servidor selecionado para classificar as sugestões.",
   "ce6a3933a976ac7e": [
     "Permite que o painel Dispositivo reserve simuladores e emuladores do seu próprio pool",
     " ",

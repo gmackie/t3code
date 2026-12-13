@@ -126,6 +126,7 @@ function LabsSettings() {
         <LinkedEnvironmentsRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
+        <ClefRankingRow />
         <BackgroundCompactionRow />
         <McpGatewayRow />
         <SimlockHostsRow />
@@ -406,6 +407,45 @@ function WorkflowSkippedRunsRow() {
         </div>
       }
     />
+  );
+}
+
+function ClefRankingRow() {
+  const searchableSetting = useSearchableSetting();
+  const { connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  const configured =
+    connectedEnvironments.length > 0 &&
+    connectedEnvironments.every(
+      (environment) => environment.serverConfig?.environment.capabilities.clefRanking === true,
+    );
+  const mixed = useScopedSettingsMixed(["clefRankingEnabled"]);
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("clef-ranking")}
+      settingKeys={["clefRankingEnabled"]}
+      description={gt`With Suggest next prompt on, send the latest exchange and five suggestions to Cloudflare Clef 2. Only the best appears. Claude uses an extra request.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["clefRankingEnabled"]}
+          checked={settings.clefRankingEnabled}
+          disabled={!configured && !settings.clefRankingEnabled && !mixed}
+          onCheckedChange={(checked) =>
+            updateSettings({ clefRankingEnabled: configured && checked })
+          }
+          aria-label={gt`Rank suggestions with Clef 2`}
+        />
+      }
+    >
+      {!configured ? (
+        <p className="text-sm text-muted-foreground">
+          <T>Configure Workers AI on each selected server to use ranking.</T>
+        </p>
+      ) : null}
+    </SettingsRow>
   );
 }
 

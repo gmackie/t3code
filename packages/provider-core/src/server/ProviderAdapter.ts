@@ -571,8 +571,8 @@ export interface ProviderAdapterV2OpenSessionInput {
   readonly providerSessionId: ProviderSessionId;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
-  /** Labs flag, read live: emit `prompt_suggestion.updated` after completed turns, where the provider can. */
-  readonly promptSuggestions?: Effect.Effect<boolean>;
+  /** Read live to respect changes while a provider session stays open. */
+  readonly promptSuggestions?: Effect.Effect<"off" | "single" | "clef">;
   /** Labs flag, read live: compact a thread's context beside the turn, where the provider can. */
   readonly backgroundCompaction?: Effect.Effect<boolean>;
   readonly resumeFromSession?: OrchestrationV2ProviderSession;

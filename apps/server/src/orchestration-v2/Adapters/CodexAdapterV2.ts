@@ -7,7 +7,15 @@ import {
 } from "../../provider/CodexThreadRevert.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
-import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
+import { clefConfig } from "../../clefConfig.ts";
+import { rankPromptSuggestions } from "./clefRanking.ts";
+import {
+  canRankPrompt,
+  CODEX_RANKED_PROMPT,
+  parsePromptCandidates,
+  suggestionContext,
+  usablePromptCandidates,
+} from "./promptSuggestion.ts";
 import {
   mcpToolPresentation,
   type McpToolPresentation,
@@ -114,6 +122,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FiberMap from "effect/FiberMap";
 import * as FileSystem from "effect/FileSystem";
 import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
@@ -359,7 +368,10 @@ const decodeCodexBackgroundTerminalsListResponse = Schema.decodeUnknownEffect(
 );
 // Initialize normally answers in under a second; leave room for a slow first launch.
 const CODEX_INITIALIZE_TIMEOUT = "30 seconds";
-const CodexThreadSampleResponse = Schema.Struct({ text: Schema.NullOr(Schema.String) });
+const CodexThreadSampleResponse = Schema.Struct({
+  sourceTurnId: Schema.optionalKey(Schema.String),
+  text: Schema.NullOr(Schema.String),
+});
 const decodeCodexThreadSampleResponse = Schema.decodeUnknownEffect(CodexThreadSampleResponse);
 export const CODEX_PROMPT_SUGGESTION_PROMPT =
   "Predict the next message the user will send in this conversation. Reply with only that message, written as the user would type it, in under 20 words. Do not use tools. If there is no clear next step, reply with nothing.";
@@ -1630,6 +1642,7 @@ type CodexRootTerminalEvent = Extract<
 >;
 
 interface CodexGoalHold {
+  readonly answer: string;
   readonly context: ActiveCodexTurnContext;
   readonly event: Extract<CodexRootTerminalEvent, { readonly failure: null }>;
   readonly completedTurn: OrchestrationV2ProviderTurn;
@@ -2916,48 +2929,49 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             ),
           );
 
-        const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
-        // Best effort: older Codex lacks thread/sample, and a sample fails once the user sends again.
-        // Delegated threads share this session but have no one typing, so they never sample.
+        const suggestionMode = input.promptSuggestions ?? Effect.succeed("off" as const);
+        const samples = yield* FiberMap.make<ThreadId>();
+        // The notification reader must stay free to receive the sample response.
         const samplePromptSuggestion = Effect.fn("CodexAdapterV2.samplePromptSuggestion")(
-          function* (
-            context: ActiveCodexTurnContext,
-            nativeThreadId: string,
-            nativeTurnId: string,
-          ) {
-            if (
-              isDelegatedAppThread(context.input.appThread) ||
-              !(yield* promptSuggestionsEnabled)
-            ) {
-              return;
-            }
+          function* (context: ActiveCodexTurnContext, nativeThreadId: string, answer: string) {
+            if (isDelegatedAppThread(context.input.appThread)) return;
+            const mode = yield* suggestionMode;
+            if (mode === "off") return;
+            const config =
+              mode === "clef" && canRankPrompt(context.input) ? yield* clefConfig : undefined;
             const response = yield* client.raw.request("thread/sample", {
               threadId: nativeThreadId,
-              expectedTurnId: nativeTurnId,
-              prompt: CODEX_PROMPT_SUGGESTION_PROMPT,
+              expectedTurnId: context.nativeTurnId,
+              prompt: config ? CODEX_RANKED_PROMPT : CODEX_PROMPT_SUGGESTION_PROMPT,
               effort: "low",
             });
-            const suggestion =
-              (yield* decodeCodexThreadSampleResponse(response)).text?.trim() ?? "";
-            // Delegated completion wakes arrive as user input, so samples can imitate one.
-            if (
-              suggestion.length === 0 ||
-              suggestion.startsWith("Delegated task") ||
-              repeatsAttachmentPrompt(context.input, suggestion)
-            ) {
+            const sample = yield* decodeCodexThreadSampleResponse(response);
+            if (sample.sourceTurnId !== undefined && sample.sourceTurnId !== context.nativeTurnId)
               return;
-            }
+            const raw = sample.text ?? "";
+            const candidates = usablePromptCandidates(
+              context.input,
+              config ? parsePromptCandidates(raw) : [raw],
+            );
+            if (!candidates.length || (yield* suggestionMode) !== mode) return;
+            const [text] = config
+              ? yield* rankPromptSuggestions(config, {
+                  ...suggestionContext(context.input, answer),
+                  candidates,
+                })
+              : candidates;
+            if (!text || (config && (yield* suggestionMode) !== mode)) return;
             yield* emitProviderEvent({
               type: "prompt_suggestion.updated",
               driver: CODEX_PROVIDER,
               threadId: context.projectionThreadId,
               runId: context.input.runId,
-              text: suggestion,
+              text,
             });
           },
-          Effect.catchCause((cause) =>
-            Effect.logDebug("orchestration-v2.codex-prompt-suggestion-failed", { cause }),
-          ),
+          Effect.catch(() => Effect.logDebug("orchestration-v2.codex-prompt-suggestion-failed")),
+          (effect, context) =>
+            FiberMap.run(samples, context.projectionThreadId, effect, { startImmediately: false }),
         );
 
         const emitImageWorkState =
@@ -7497,6 +7511,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               // Decided under the permit before the hold exists, so no continuation can adopt it first.
               const waitsForWake = hasPendingWake === undefined ? false : yield* hasPendingWake;
               goalHolds.set(nativeThreadId, {
+                answer: imageTurns.get(input.nativeTurnId)?.answer?.text ?? "",
                 context: input.context,
                 event,
                 completedTurn: input.goalHoldTurn,
@@ -7598,11 +7613,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           yield* Deferred.succeed(hold.next, undefined);
           const nativeThreadId = hold.context.providerThread.nativeThreadRef?.nativeId;
           if (status === "completed" && nativeThreadId != null) {
-            yield* samplePromptSuggestion(
-              hold.context,
-              nativeThreadId,
-              hold.context.nativeTurnId,
-            ).pipe(Effect.forkIn(scope));
+            yield* samplePromptSuggestion(hold.context, nativeThreadId, hold.answer);
           }
         });
 
@@ -7992,8 +8003,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 yield* samplePromptSuggestion(
                   input.context,
                   nativeThreadId,
-                  input.nativeTurnId,
-                ).pipe(Effect.forkIn(scope));
+                  imageTurns.get(input.nativeTurnId)?.answer?.text ?? "",
+                );
               }
               if (retainSettledContext) {
                 yield* Ref.update(settledTurns, (current) => {
@@ -9242,9 +9253,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const continuation =
               turnInput.restartContinuationOfRunId !== undefined || turnInput.resume === true;
             const goalCommand = !continuation ? parseGoalCommand(turnInput.message) : null;
-            if (goalCommand !== null) return runGoalCommand(turnInput, goalCommand);
+            if (goalCommand !== null) {
+              return FiberMap.remove(samples, turnInput.threadId).pipe(
+                Effect.andThen(runGoalCommand(turnInput, goalCommand)),
+              );
+            }
             const nativeThreadId = turnInput.providerThread.nativeThreadRef?.nativeId;
             return Effect.gen(function* () {
+              yield* FiberMap.remove(samples, turnInput.threadId);
               yield* rejectIfRetired;
               const projectedGoal = turnInput.providerThread.goal;
               if (

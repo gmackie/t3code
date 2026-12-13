@@ -609,11 +609,17 @@ export const layerWithOptions = (
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
       // Read live: Codex per turn (its shared session outlives a toggle), Claude per query.
       // Unreadable settings keep it off.
-      const promptSuggestionsEnabled = Option.isNone(serverSettings)
-        ? Effect.succeed(false)
+      const promptSuggestions = Option.isNone(serverSettings)
+        ? Effect.succeed("off" as const)
         : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.promptSuggestionsEnabled),
-            Effect.orElseSucceed(() => false),
+            Effect.map((settings) =>
+              !settings.promptSuggestionsEnabled
+                ? "off"
+                : settings.clefRankingEnabled
+                  ? "clef"
+                  : "single",
+            ),
+            Effect.orElseSucceed(() => "off" as const),
           );
       // Labs flag, read live: Codex picks it up when a thread loads, the others at once.
       const backgroundCompactionEnabled = Option.isNone(serverSettings)
@@ -3857,7 +3863,7 @@ export const layerWithOptions = (
                     modelSelection: input.modelSelection,
                     runtimePolicy: input.runtimePolicy,
                     ...(parentThreadId === undefined ? {} : { parentThreadId }),
-                    promptSuggestions: promptSuggestionsEnabled,
+                    promptSuggestions,
                     backgroundCompaction: backgroundCompactionEnabled,
                     ...(input.resumeFromSession === undefined
                       ? {}
