@@ -5,7 +5,7 @@ import { mcpServerVariableRecord, type ResolvedMcpServer } from "@t3tools/contra
 import { MCP_APP_EXTENSION_ID, MCP_APP_MIME_TYPE } from "@t3tools/shared/mcpApp";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -149,6 +149,52 @@ const failureFor = (
 const connectionKey = (server: ResolvedMcpServer): string =>
   NodeCrypto.createHash("sha256").update(JSON.stringify(server)).digest("hex");
 
+// The SDK restarts its retry budget on every successful SSE response, even
+// when a stateless server immediately closes it. After one retry, signal
+// that this connection doesn't offer a standalone stream (MCP's 405).
+const makeStreamFetch = (fetchFn: FetchLike): FetchLike => {
+  let emptyCloses = 0;
+  return async (url, init) => {
+    if (init?.method !== "GET") return fetchFn(url, init);
+    const headers = new Headers(init.headers);
+    if (
+      headers.get("accept") !== "text/event-stream" ||
+      headers.has("mcp-session-id") ||
+      headers.has("last-event-id")
+    ) {
+      return fetchFn(url, init);
+    }
+    if (emptyCloses >= 2) return new Response(null, { status: 405 });
+
+    const previous = emptyCloses;
+    emptyCloses = 0;
+    const started = performance.now();
+    const response = await fetchFn(url, init);
+    if (
+      response.status !== 200 ||
+      !response.body ||
+      response.headers.has("mcp-session-id") ||
+      response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
+        "text/event-stream"
+    ) {
+      return response;
+    }
+    let empty = true;
+    const body = response.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          if (chunk.byteLength > 0) empty = false;
+          controller.enqueue(chunk);
+        },
+        flush() {
+          if (empty && performance.now() - started < 1_000) emptyCloses = previous + 1;
+        },
+      }),
+    );
+    return new Response(body, response);
+  };
+};
+
 const transportFor = (sdk: Sdk, server: ResolvedMcpServer, options: McpClientPoolOptions) => {
   const { transport } = server;
   if (transport.type === "stdio") {
@@ -167,6 +213,7 @@ const transportFor = (sdk: Sdk, server: ResolvedMcpServer, options: McpClientPoo
   }
   const authProvider = options.authProvider?.(server);
   return new sdk.StreamableHTTPClientTransport(new URL(transport.url), {
+    fetch: makeStreamFetch(fetch),
     requestInit: { headers: mcpServerVariableRecord(transport.headers) },
     ...(authProvider ? { authProvider } : {}),
   });
