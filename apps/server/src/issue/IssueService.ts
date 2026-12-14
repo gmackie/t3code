@@ -52,7 +52,10 @@ import {
   type TrackerIssueDetail,
   type TrackerIssueLink,
 } from "@t3tools/source-control-core/server/IssueTracker";
-import { asIssueTrackerAccount } from "@t3tools/source-control-core/server/IssueTrackerHost";
+import {
+  asIssueTrackerAccount,
+  IssueTrackerAccount,
+} from "@t3tools/source-control-core/server/IssueTrackerHost";
 import { parseUrl } from "@t3tools/shared/url";
 
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
@@ -138,7 +141,8 @@ function findStandaloneIssueUrl(trackers: ReadonlyArray<StandaloneIssueTrackerAp
   const url = parseUrl(value);
   if (url === null) return null;
   for (const api of trackers) {
-    const link = api.parseIssueUrl(url);
+    // Configurable hosts are checked against each saved account before any lookup.
+    const link = api.parseIssueUrl(url, api.accountServer === undefined ? undefined : url.host);
     if (link !== null) return { api, tracker: api.kind, link };
   }
   return null;
@@ -197,6 +201,8 @@ export class IssueService extends Context.Service<
   IssueService,
   {
     readonly list: (input: IssueListInput) => Effect.Effect<IssueListResult, IssueError>;
+    /** A changed connection can serve different issues for the same account, team and key. */
+    readonly invalidateDetails: Effect.Effect<void>;
     readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
     readonly linkMetadata: (input: IssueRef) => Effect.Effect<TrackerIssueLink, IssueError>;
     readonly comments: (
@@ -977,9 +983,36 @@ const make = Effect.gen(function* () {
       ];
       const ordered = [...preferred(exact), ...preferred(onTracker)];
       const accounts = [...new Set(ordered.map((project) => project.accountId))];
+      const server = standalone.api.accountServer;
+      const onServer = (accountId: IssueTrackerAccountId | null) =>
+        server === undefined
+          ? Effect.succeed(true)
+          : server.webHost.pipe(
+              Effect.provideService(IssueTrackerAccount, accountId),
+              Effect.map((host) => host === authority),
+              Effect.mapError(toIssueError("resolveUrl")),
+            );
+      const wrongServer = () =>
+        new IssueOperationError({
+          operation: "resolveUrl",
+          reason: "not-found",
+          detail:
+            standalone.api.unreadIssueUrlReason?.(new URL(url)) ??
+            `No connected ${standalone.api.standalone.displayName} account matches ${authority}. Check the server URL in Settings > Issue trackers.`,
+        });
+      const matchesWorkspace = (value: string) => {
+        const canonical = parseUrl(value);
+        if (canonical === null || (server !== undefined && canonical.host !== authority))
+          return false;
+        return (
+          standalone.api.parseIssueUrl(canonical, authority)?.workspace ===
+          standalone.link.workspace
+        );
+      };
       if (accounts.length === 0) {
         // No project is bound to the tracker: the caller's project, the No project included,
         // reads the link with the environment's credential.
+        if (!(yield* onServer(null))) return yield* wrongServer();
         if (preferredProjectId === undefined) {
           return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
         }
@@ -995,9 +1028,7 @@ const make = Effect.gen(function* () {
             key: link.key,
           })
           .pipe(Effect.mapError(toIssueError("resolveUrl")));
-        const canonicalUrl = parseUrl(issue.url);
-        const canonical = canonicalUrl === null ? null : standalone.api.parseIssueUrl(canonicalUrl);
-        if (canonical === null || canonical.workspace !== standalone.link.workspace) {
+        if (!matchesWorkspace(issue.url)) {
           return yield* new IssueOperationError({
             operation: "resolveUrl",
             reason: "not-found",
@@ -1014,8 +1045,17 @@ const make = Effect.gen(function* () {
           issue: toDetail(served, issue),
         };
       }
+      let hostFailure: IssueError | null = null;
       let failure: IssueError | null = null;
+      let matched = false;
       for (const accountId of accounts) {
+        const match = yield* Effect.result(onServer(accountId));
+        if (match._tag === "Failure") {
+          hostFailure ??= match.failure;
+          continue;
+        }
+        if (!match.success) continue;
+        matched = true;
         const found = serve(onTracker.filter((project) => project.accountId === accountId));
         if (found === null) continue;
         const read = yield* found.lender.api
@@ -1031,12 +1071,11 @@ const make = Effect.gen(function* () {
           if (failure === null || isNotFound(failure)) failure = read.failure;
           continue;
         }
-        const canonicalUrl = parseUrl(read.success.url);
-        const canonical = canonicalUrl === null ? null : standalone.api.parseIssueUrl(canonicalUrl);
-        if (canonical !== null && canonical.workspace === standalone.link.workspace) {
+        if (matchesWorkspace(read.success.url)) {
           return { ...found.resolved, issue: toDetail(found.served, read.success) };
         }
       }
+      if (!matched) return yield* hostFailure ?? wrongServer();
       return yield* (
         failure ??
         new IssueOperationError({
@@ -1050,6 +1089,7 @@ const make = Effect.gen(function* () {
 
   return IssueService.of({
     list,
+    invalidateDetails: Cache.invalidateAll(details),
     detail: traced("detail", detail),
     linkMetadata: traced("linkMetadata", linkMetadata),
     comments: traced("comments", comments),

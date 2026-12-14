@@ -6,6 +6,7 @@ import {
   type RepositoryIdentity,
 } from "@t3tools/contracts";
 import {
+  LINEAR_HOST,
   LINEAR_KIND,
   isLinearShapedIssueUrl,
   parseLinearIssueUrl,
@@ -61,13 +62,6 @@ function parseIssueLink(
   return null;
 }
 
-/** `webHost` is the Linear-compatible server the environment's Linear tracker reads, if any. */
-function parseStandaloneIssueLink(url: string, webHost: string | null) {
-  const page = URL.parse(url);
-  const link = page === null ? null : parseLinearIssueUrl(page, webHost);
-  return link === null ? null : { tracker: LINEAR_KIND, link };
-}
-
 /**
  * Whether `url` may be a standalone tracker's issue link, which only bindings can resolve. Its
  * shape is enough: a Linear-compatible server's host is only known once the trackers are read.
@@ -77,7 +71,7 @@ export function isStandaloneIssueLink(url: string): boolean {
   return page !== null && isLinearShapedIssueUrl(page);
 }
 
-const ISSUE_LINK_HINT_PATTERN = /https:\/\/[^\s/]+\/[^\s/]+\/issue\/[A-Z][A-Z0-9_]*-[1-9]/i;
+const ISSUE_LINK_HINT_PATTERN = /https?:\/\/[^\s/]+\/[^\s/]+\/issue\/[A-Z][A-Z0-9_]*-[1-9]/i;
 
 /** A cheap pre-check, so text without such a link never asks for the bindings. */
 export function mayContainStandaloneIssueLink(text: string): boolean {
@@ -86,8 +80,7 @@ export function mayContainStandaloneIssueLink(text: string): boolean {
 
 /**
  * A standalone tracker link resolves through the project bound to its scope, else any bound to
- * the tracker, and only through an account whose credential reaches the workspace it names: team
- * keys repeat across workspaces, so a link elsewhere stays an ordinary link.
+ * the tracker on the same server and workspace. Both workspaces and team keys repeat across servers.
  */
 function resolveStandaloneIssueLink<Project extends LinkProject>(
   url: string,
@@ -96,26 +89,28 @@ function resolveStandaloneIssueLink<Project extends LinkProject>(
   preferredProjectId: string | undefined,
 ): { readonly project: Project; readonly ref: IssueRef } | null {
   if (trackers === undefined) return null;
-  const webHost =
-    trackers.trackers.find((connection) => connection.tracker === LINEAR_KIND)?.webHost ?? null;
-  const parsed = parseStandaloneIssueLink(url, webHost);
-  if (parsed === null) return null;
-  const { tracker, link } = parsed;
+  const page = URL.parse(url);
+  if (page === null) return null;
+  const webHost = page.host.toLowerCase();
+  const onHost = [...trackers.trackers, ...(trackers.accounts ?? [])].filter(
+    (connection) =>
+      connection.tracker === LINEAR_KIND &&
+      connection.account !== null &&
+      (connection.webHost?.toLowerCase() ?? LINEAR_HOST) === webHost,
+  );
+  if (onHost.length === 0) return null;
+  const link = parseLinearIssueUrl(page, webHost);
+  if (link === null) return null;
   const accounts = new Set(
-    [...trackers.trackers, ...(trackers.accounts ?? [])]
-      .filter(
-        (connection) =>
-          connection.tracker === tracker &&
-          connection.account !== null &&
-          connection.workspace?.toLowerCase() === link.workspace.toLowerCase(),
-      )
+    onHost
+      .filter((connection) => connection.workspace?.toLowerCase() === link.workspace.toLowerCase())
       .map((connection) => connection.accountId ?? null),
   );
   if (accounts.size === 0) return null;
   const bindings = { ...trackers.bindings, ...trackers.accountBindings };
   const onTracker = projects.flatMap((project) => {
     const binding = bindings[project.id];
-    return binding?.tracker === tracker && accounts.has(binding.accountId ?? null)
+    return binding?.tracker === LINEAR_KIND && accounts.has(binding.accountId ?? null)
       ? [{ project, binding }]
       : [];
   });

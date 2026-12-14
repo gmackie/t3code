@@ -424,6 +424,12 @@ function settingsSections(input: {
           disabled: noServer,
           terms: [
             "git",
+            "Linear",
+            "Jira",
+            "Kanbanger",
+            "GraphQL",
+            msg("Issue trackers"),
+            msg("Server URL"),
             msg({ context: "settings search keyword" })`pull requests`,
             msg({ context: "settings search keyword" })`agent credits`,
             msg({ context: "settings search keyword" })`default branch`,

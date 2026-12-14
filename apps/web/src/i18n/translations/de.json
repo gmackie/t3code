@@ -3497,6 +3497,12 @@
     ]
   ],
   "12ebc88b678d7a97": "Issues dieses Hosts können noch nicht angezeigt werden.",
+  "543f2721d0b899a3": [
+    "Leer lassen, um ",
+    ["value"],
+    " zu verwenden. Gib deinen API-Schlüssel erneut ein, um die Änderungen zu speichern."
+  ],
+  "dbfb66f886b7fc09": ["Leer lassen, um ", ["value"], " zu verwenden."],
   "bee6095ec0820dd2": "Nicht verbunden. Füge deinen persönlichen API-Schlüssel hinzu, um die Issues aufzulisten.",
   "6c9e9697e0097edd": "Nicht verbunden. Füge dein API-Token hinzu, um die Issues aufzulisten.",
   "15054a99a0bf2e22": "Die gespeicherten Anmeldedaten wurden abgelehnt.",

@@ -59,6 +59,7 @@ export class IssueTrackerConnections extends Context.Service<
 
 const make = Effect.gen(function* () {
   const registry = yield* IssueTrackerRegistry.IssueTrackerRegistry;
+  const issues = yield* IssueService.IssueService;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const bindings = yield* IssueTrackerBindings.IssueTrackerBindingsRepository;
   // Account checks, credential writes, and removals run one at a time, so a removal cannot land
@@ -128,7 +129,7 @@ const make = Effect.gen(function* () {
   ) =>
     api.probeCredential(credential).pipe(
       Effect.map((probe): IssueTrackerConnection => ({
-        ...api.standalone,
+        ...(api.accountServer?.describe(credential.fields) ?? api.standalone),
         ...accountFields(accountId),
         connected: true,
         account: probe.account,
@@ -139,7 +140,7 @@ const make = Effect.gen(function* () {
       })),
       Effect.catch((error) =>
         Effect.succeed<IssueTrackerConnection>({
-          ...api.standalone,
+          ...(api.accountServer?.describe(credential.fields) ?? api.standalone),
           ...accountFields(accountId),
           connected: true,
           account: null,
@@ -208,6 +209,7 @@ const make = Effect.gen(function* () {
     yield* secrets
       .remove(issueTrackerSecretName(api.kind, accountId))
       .pipe(Effect.mapError(secretFailure(api.kind, "The credential could not be removed.")));
+    yield* issues.invalidateDetails;
     // Bindings to an account nobody is signed into would only produce errors in every listing.
     yield* bindings
       .removeAccount({ tracker: api.kind, accountId })
@@ -261,7 +263,9 @@ const make = Effect.gen(function* () {
       );
     }
     const wanted = api.standalone.credential.fields ?? [];
-    const missing = wanted.find((field) => input.fields?.[field.key] === undefined);
+    const missing = wanted.find(
+      (field) => field.defaultValue === undefined && input.fields?.[field.key] === undefined,
+    );
     if (missing !== undefined) {
       return yield* new IssueTrackerConnectionError({
         tracker: input.tracker,
@@ -271,7 +275,12 @@ const make = Effect.gen(function* () {
     }
     const credential: IssueTrackerCredential = {
       token,
-      fields: Object.fromEntries(wanted.map((field) => [field.key, input.fields![field.key]!])),
+      fields: Object.fromEntries(
+        wanted.flatMap((field) => {
+          const value = input.fields?.[field.key];
+          return value === undefined ? [] : [[field.key, value]];
+        }),
+      ),
     };
     // The tracker is asked before the lock, so a slow probe never holds up other settings.
     const probed = yield* api.probeCredential(credential).pipe(
@@ -309,6 +318,7 @@ const make = Effect.gen(function* () {
             encodeIssueTrackerCredential(credential),
           )
           .pipe(Effect.mapError(secretFailure(api.kind, "The credential could not be stored.")));
+        yield* issues.invalidateDetails;
         if (addAccount && accountId !== null) {
           const createdAt = DateTime.formatIso(yield* DateTime.now);
           yield* bindings.addAccount({ tracker: api.kind, accountId, createdAt }).pipe(
@@ -322,7 +332,7 @@ const make = Effect.gen(function* () {
       }),
     );
     return {
-      ...api.standalone,
+      ...(api.accountServer?.describe(credential.fields) ?? api.standalone),
       ...accountFields(accountId),
       connected: true,
       account: probed.account,

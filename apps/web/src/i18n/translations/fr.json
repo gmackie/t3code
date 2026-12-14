@@ -3485,6 +3485,12 @@
     ]
   ],
   "12ebc88b678d7a97": "Les tickets de cet hôte ne peuvent pas encore être consultés.",
+  "543f2721d0b899a3": [
+    "Laissez le champ vide pour utiliser ",
+    ["value"],
+    ". Saisissez à nouveau votre clé API pour enregistrer les modifications."
+  ],
+  "dbfb66f886b7fc09": ["Laissez le champ vide pour utiliser ", ["value"], "."],
   "bee6095ec0820dd2": "Non connecté. Ajoutez votre clé d’API personnelle pour lister ses tickets.",
   "6c9e9697e0097edd": "Non connecté. Ajoutez votre jeton d’API pour lister ses tickets.",
   "15054a99a0bf2e22": "L’identifiant enregistré a été refusé.",

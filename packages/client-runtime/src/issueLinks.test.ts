@@ -111,7 +111,7 @@ describe("resolveIssueLinkTarget", () => {
     ]).toEqual(["p2", "p1"]);
   });
 
-  it("reads a link on the Linear-compatible server the environment's tracker is pointed at", () => {
+  it("keeps accounts with the same workspace and team on their own Linear servers", () => {
     const linear = {
       tracker: IssueTrackerKind.make("linear"),
       displayName: "Linear",
@@ -144,6 +144,30 @@ describe("resolveIssueLinkTarget", () => {
     expect(
       resolveIssueLinkTarget({ url, projects, trackers: { trackers: [linear], bindings } }),
     ).toBeNull();
+
+    const accountId = IssueTrackerAccountId.make("second");
+    const resolve = (link: string, preferredProjectId: string, webHost = "tasks.gmac.io") =>
+      resolveIssueLinkTarget({
+        url: link,
+        projects,
+        preferredProjectId,
+        trackers: {
+          trackers: [linear],
+          accounts: [{ ...linear, accountId, webHost }],
+          bindings,
+          accountBindings: {
+            [ProjectId.make("p2")]: { tracker: linear.tracker, scope: "CREA2", accountId },
+          },
+        },
+      })?.ref;
+    expect(resolve(url, "p1")).toMatchObject({ projectId: "p2", host: "linear.app" });
+    expect(resolve("https://linear.app/gmacko/issue/CREA2-9", "p2")?.projectId).toBe("p1");
+    expect(
+      resolve("http://localhost:4000/gmacko/issue/CREA2-9", "p1", "localhost:4000")?.projectId,
+    ).toBe("p2");
+    expect(
+      resolve("http://localhost:4001/gmacko/issue/CREA2-9", "p2", "localhost:4000"),
+    ).toBeUndefined();
   });
 
   it.each([
@@ -158,6 +182,7 @@ describe("mayContainStandaloneIssueLink", () => {
   it.each([
     ["[issue](https://linear.app/acme/issue/WEB-17)", true],
     ["[issue](https://tasks.gmac.io/gmacko/issue/CREA2-9)", true],
+    ["[issue](http://localhost:4000/gmacko/issue/CREA2-9)", true],
     ["[issue](https://github.com/acme/web/issues/7)", false],
     ["[docs](https://example.com/acme/issue/tracker)", false],
   ])("classifies %s as %s", (text, expected) => {

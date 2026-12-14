@@ -3224,6 +3224,8 @@
   "f415917ac79f4005": "excluir projeto",
   "14667782b208ab22": "fixar",
   "56dd442cf27bf0b9": "arquivar",
+  "a7c420e54506ca34": "Rastreadores de issues",
+  "a1ec7bc698dcd42b": "URL do servidor",
   "4dea9f4f2a3499b3": "pull requests",
   "0be5e0749250664d": "créditos de agentes",
   "2afe441fe47f1267": "branch padrão",
@@ -3276,7 +3278,6 @@
   "4167f1bf8f061fad": "Não foi possível salvar as configurações.",
   "3de25d9875977472": "Provedores de controle de versão",
   "fafcf022ae34940d": "Verificar novamente",
-  "a7c420e54506ca34": "Rastreadores de issues",
   "229280e12ae9023f": "Conecte este ambiente para alterar as configurações dele.",
   "bf8f51da569244c6": "Entrar",
   "f3c2b23c360a24a1": "Um limite de requisições da API bem maior que o de um token pessoal ou de um login pela CLI.",
@@ -8190,6 +8191,12 @@
     ]
   ],
   "12ebc88b678d7a97": "Ainda não é possível navegar pelas issues deste host.",
+  "543f2721d0b899a3": [
+    "Deixe em branco para usar ",
+    ["value"],
+    ". Insira a chave de API novamente para salvar as alterações."
+  ],
+  "dbfb66f886b7fc09": ["Deixe em branco para usar ", ["value"], "."],
   "bee6095ec0820dd2": "Não conectado. Adicione sua chave de API pessoal para listar as issues.",
   "6c9e9697e0097edd": "Não conectado. Adicione seu token de API para listar as issues.",
   "15054a99a0bf2e22": "A credencial salva foi recusada.",

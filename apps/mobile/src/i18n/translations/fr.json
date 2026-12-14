@@ -3244,6 +3244,8 @@
   "f415917ac79f4005": "supprimer le projet",
   "14667782b208ab22": "épingler",
   "56dd442cf27bf0b9": "archiver",
+  "a7c420e54506ca34": "Gestionnaires de tickets",
+  "a1ec7bc698dcd42b": "URL du serveur",
   "4dea9f4f2a3499b3": "pull requests",
   "0be5e0749250664d": "crédits d’agent",
   "2afe441fe47f1267": "branche par défaut",
@@ -3296,7 +3298,6 @@
   "4167f1bf8f061fad": "Les paramètres n’ont pas pu être enregistrés.",
   "3de25d9875977472": "Fournisseurs de gestion de versions",
   "fafcf022ae34940d": "Relancer l’analyse",
-  "a7c420e54506ca34": "Gestionnaires de tickets",
   "229280e12ae9023f": "Connectez cet environnement pour modifier ses paramètres.",
   "bf8f51da569244c6": "Connexion",
   "f3c2b23c360a24a1": "Une limite de débit de l’API bien plus élevée qu’avec un jeton personnel ou une connexion CLI.",
@@ -8257,6 +8258,12 @@
     ]
   ],
   "12ebc88b678d7a97": "Les tickets de cet hôte ne peuvent pas encore être consultés.",
+  "543f2721d0b899a3": [
+    "Laissez le champ vide pour utiliser ",
+    ["value"],
+    ". Saisissez à nouveau votre clé API pour enregistrer les modifications."
+  ],
+  "dbfb66f886b7fc09": ["Laissez le champ vide pour utiliser ", ["value"], "."],
   "bee6095ec0820dd2": "Non connecté. Ajoutez votre clé d’API personnelle pour lister ses tickets.",
   "6c9e9697e0097edd": "Non connecté. Ajoutez votre jeton d’API pour lister ses tickets.",
   "15054a99a0bf2e22": "L’identifiant enregistré a été refusé.",

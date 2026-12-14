@@ -4,6 +4,9 @@ import {
   issueTrackerBindingFor,
   issueTrackerBindings,
   issueTrackerConnectFailure,
+  issueTrackerCredentialFields,
+  issueTrackerCredentialHelpUrl,
+  issueTrackerCredentialHint,
   issueTrackerScopeOptions,
   issueTrackerSummary,
 } from "@t3tools/client-runtime/state/issue-trackers";
@@ -156,6 +159,7 @@ export function IssueTrackerCredentialForm(props: {
   readonly addAccount?: boolean;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const { environmentId, tracker } = props;
   const connect = useAtomCommand(issueTrackerEnvironment.connect, { reportFailure: false });
   const [draft, setDraft] = useState("");
@@ -165,9 +169,9 @@ export function IssueTrackerCredentialForm(props: {
   );
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const complete = fields.every((field) => drafts[field.key]?.trim());
+  const credential = issueTrackerCredentialFields(fields, drafts);
   const submit = async (token: string | null) => {
-    if (token !== null && !complete) return;
+    if (token !== null && credential.missing) return;
     setBusy(true);
     setFailure(null);
     const result = await connect({
@@ -176,41 +180,48 @@ export function IssueTrackerCredentialForm(props: {
         tracker: tracker.tracker,
         token,
         ...(props.addAccount ? { addAccount: true } : { accountId: tracker.accountId }),
-        ...(token === null || fields.length === 0
-          ? {}
-          : {
-              fields: Object.fromEntries(
-                fields.map((field) => [field.key, drafts[field.key]!.trim()]),
-              ),
-            }),
+        ...(token !== null && credential.fields ? { fields: credential.fields } : {}),
       },
     });
     setBusy(false);
     if (!AsyncResult.isFailure(result)) {
       setDraft("");
-      if (props.addAccount) setDrafts({});
+      setDrafts(props.addAccount ? {} : (result.value.fields ?? {}));
       return;
     }
     const error = squashAtomCommandFailure(result);
     setFailure(issueTrackerConnectFailure(error) ?? gt`The request failed.`);
   };
-  const helpUrl = tracker.credential.helpUrl;
+  const helpUrl = issueTrackerCredentialHelpUrl(tracker.credential, drafts);
   const locked = props.disabled || busy;
   const replacing = tracker.connected && !props.addAccount;
   return (
     <View className="gap-3 p-4">
-      {fields.map((field) => (
-        <ConnectionFormField
-          key={field.key}
-          label={field.label}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder={field.placeholder ?? field.label}
-          editable={!locked}
-          value={drafts[field.key] ?? ""}
-          onChangeText={(value) => setDrafts({ ...drafts, [field.key]: value })}
-        />
-      ))}
+      {fields.map((field) => {
+        const hint = issueTrackerCredentialHint(field, replacing, messages);
+        return (
+          <View key={field.key} className="gap-1.5">
+            <ConnectionFormField
+              label={field.label}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder={field.defaultValue ?? field.placeholder ?? field.label}
+              editable={!locked}
+              value={drafts[field.key] ?? ""}
+              onChangeText={(value) => {
+                setDraft("");
+                setDrafts({ ...drafts, [field.key]: value });
+                setFailure(null);
+              }}
+            />
+            {hint ? (
+              <Text selectable className="text-xs text-foreground-muted">
+                {hint}
+              </Text>
+            ) : null}
+          </View>
+        );
+      })}
       <SecretTextInput
         accessibilityLabel={tracker.credential.label}
         placeholder={
@@ -255,7 +266,7 @@ export function IssueTrackerCredentialForm(props: {
           tone="primary"
           size="compact"
           loading={busy}
-          disabled={locked || !draft.trim() || !complete}
+          disabled={locked || !draft.trim() || credential.missing !== undefined}
           onPress={() => void submit(draft.trim())}
         />
       </View>

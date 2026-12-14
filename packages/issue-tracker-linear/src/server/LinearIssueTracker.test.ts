@@ -196,7 +196,23 @@ describe("LinearIssueTracker", () => {
       // Keyed as Linear, so a project bound to the tracker still serves it.
       // Clients learn the host from the descriptor, so their links resolve as the server's do.
       expect(onLinear.standalone.webHost).toBeUndefined();
+      expect(onLinear.standalone.credential.fields).toMatchObject([
+        { key: "serverUrl", defaultValue: "https://api.linear.app/graphql" },
+      ]);
       expect(onKanbanger.standalone.webHost).toBe("tasks.gmac.io");
+      expect(
+        onKanbanger.accountServer.describe({ serverUrl: "https://other.example" }),
+      ).toMatchObject({
+        webHost: "other.example",
+        credential: {
+          helpUrl: null,
+          fields: [{ key: "serverUrl", defaultValue: "https://tasks.gmac.io/graphql" }],
+        },
+      });
+      expect(
+        onKanbanger.accountServer.describe({ serverUrl: "https://api.linear.app/graphql" }).webHost,
+      ).toBeUndefined();
+      expect(yield* onKanbanger.accountServer.webHost).toBe("tasks.gmac.io");
       expect(onKanbanger.parseIssueUrl(new URL(kanbanger))).toEqual({
         host: "linear.app",
         workspace: "gmacko",

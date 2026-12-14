@@ -3360,6 +3360,8 @@
   "f415917ac79f4005": "usuń projekt",
   "14667782b208ab22": "przypnij",
   "56dd442cf27bf0b9": "archiwum",
+  "a7c420e54506ca34": "Trackery zgłoszeń",
+  "a1ec7bc698dcd42b": "Adres URL serwera",
   "4dea9f4f2a3499b3": "pull requesty",
   "0be5e0749250664d": "informacje o autorstwie agentów",
   "2afe441fe47f1267": "domyślna gałąź",
@@ -3412,7 +3414,6 @@
   "4167f1bf8f061fad": "Nie udało się zapisać ustawień.",
   "3de25d9875977472": "Dostawcy kontroli wersji",
   "fafcf022ae34940d": "Skanuj ponownie",
-  "a7c420e54506ca34": "Trackery zgłoszeń",
   "229280e12ae9023f": "Połącz to środowisko, aby zmienić jego ustawienia.",
   "bf8f51da569244c6": "Zaloguj się",
   "f3c2b23c360a24a1": "Znacznie wyższy limit zapytań API niż token osobisty albo logowanie CLI.",
@@ -8963,6 +8964,12 @@
     ]
   ],
   "12ebc88b678d7a97": "Zgłoszeń nie można jeszcze przeglądać dla tego hosta.",
+  "543f2721d0b899a3": [
+    "Pozostaw puste, aby użyć ",
+    ["value"],
+    ". Wpisz ponownie klucz API, aby zapisać zmiany."
+  ],
+  "dbfb66f886b7fc09": ["Pozostaw puste, aby użyć ", ["value"], "."],
   "bee6095ec0820dd2": "Nie połączono. Dodaj swój osobisty klucz API, aby wyświetlić jego zgłoszenia.",
   "6c9e9697e0097edd": "Nie połączono. Dodaj swój token API, aby wyświetlić jego zgłoszenia.",
   "15054a99a0bf2e22": "Zapisane poświadczenie zostało odrzucone.",

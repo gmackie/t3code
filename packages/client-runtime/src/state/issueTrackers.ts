@@ -92,6 +92,44 @@ export function issueTrackerConnectFailure(error: unknown): string | null {
   return error instanceof Error ? error.message : null;
 }
 
+type CredentialFields = NonNullable<IssueTrackerConnection["credential"]["fields"]>;
+
+/** A link for creating a key on the default service is unsafe for a custom server. */
+export function issueTrackerCredentialHelpUrl(
+  credential: IssueTrackerConnection["credential"],
+  drafts: Readonly<Record<string, string>>,
+) {
+  return credential.fields?.some((field) => field.defaultValue && drafts[field.key]?.trim())
+    ? null
+    : credential.helpUrl;
+}
+
+/** Send only the advertised overrides. A blank defaulted field follows the server's current default. */
+export function issueTrackerCredentialFields(
+  fields: CredentialFields,
+  drafts: Readonly<Record<string, string>>,
+) {
+  const entries: [string, string][] = [];
+  for (const field of fields) {
+    const value = drafts[field.key]?.trim();
+    if (value) entries.push([field.key, value]);
+    else if (field.defaultValue === undefined) return { missing: field, fields: undefined };
+  }
+  return { missing: undefined, fields: entries.length ? Object.fromEntries(entries) : undefined };
+}
+
+export function issueTrackerCredentialHint(
+  field: CredentialFields[number],
+  replacing: boolean,
+  resolve: M = mFallback,
+): string | undefined {
+  const value = field.defaultValue;
+  if (value === undefined) return undefined;
+  return replacing
+    ? resolve(msg`Leave blank to use ${{ value }}. Re-enter your API key to save changes.`)
+    : resolve(msg`Leave blank to use ${{ value }}.`);
+}
+
 /** Every project's binding, whichever account it was made with. */
 export function issueTrackerBindings(
   list: IssueTrackerConnectionList | null | undefined,
