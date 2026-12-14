@@ -122,7 +122,7 @@ vi.mock("../../state/assets", () => ({
   useAssetUrlState: () => ({
     _tag: "Success",
     url: "https://t3.example/view",
-    mcpAppDocumentProof: "document-proof",
+    mcpAppDocumentProof: "test-document-proof",
   }),
 }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { subscribe: vi.fn() } }));
@@ -184,7 +184,7 @@ afterEach(async () => {
 });
 
 async function render(environmentId = "remote") {
-  await act(() =>
+  await act(async () =>
     root.render(<PluginPanelScreen route={{ params: { ...params, environmentId } }} />),
   );
 }
@@ -216,7 +216,7 @@ describe("server-installed mobile plugin panels", () => {
     );
     expect(container.textContent).toContain("Sign in to board-server");
     expect(container.querySelector('[aria-label="Plugin app"]')).toBeNull();
-    await act(() => container.querySelector<HTMLButtonElement>("button")!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());
     expect(container.querySelector('[aria-label="Plugin app"]')).not.toBeNull();
     expect(mocks.signIn.mock.calls[0]?.slice(0, 2)).toEqual(["board-server", "project"]);
     expect(mocks.openPanel).toHaveBeenCalledTimes(2);

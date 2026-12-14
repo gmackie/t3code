@@ -177,6 +177,12 @@ const SETTINGS_SEARCH_TERMS = {
   ],
   SettingsEnvironmentSourceControl: [
     "git",
+    "Linear",
+    "Jira",
+    "Kanbanger",
+    "GraphQL",
+    msg("Issue trackers"),
+    msg("Server URL"),
     msg({ context: "settings search keyword" })`pull requests`,
     msg({ context: "settings search keyword" })`co-authors`,
     msg({ context: "settings search keyword" })`agent credits`,

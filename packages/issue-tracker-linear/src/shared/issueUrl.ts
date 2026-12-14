@@ -5,6 +5,28 @@ export const LINEAR_HOST = "linear.app";
 
 const ISSUE_KEY = /^([A-Z][A-Z0-9_]*)-[1-9][0-9]*$/;
 
+function supportsLinearTransport(url: URL): boolean {
+  return (
+    url.protocol === "https:" ||
+    (url.protocol === "http:" &&
+      (url.hostname === "localhost" ||
+        url.hostname === "[::1]" ||
+        /^127(?:\.\d{1,3}){3}$/u.test(url.hostname)))
+  );
+}
+
+/** A server origin uses /graphql. A full endpoint may have a deployment-specific path. */
+export function linearApiUrl(value: string): string | null {
+  const raw = value.trim();
+  // URL.parse repairs missing slashes and discards some control characters and empty credentials.
+  if (!/^https?:\/\/[^/@]+(?:\/.*)?$/iu.test(raw) || /[\s\\?#\p{Cc}]/u.test(raw)) return null;
+  const url = URL.parse(raw);
+  if (!url || !supportsLinearTransport(url) || url.username || url.password) return null;
+  if (url.host === LINEAR_HOST) url.hostname = "api.linear.app";
+  if (url.pathname === "/") url.pathname = "/graphql";
+  return url.href;
+}
+
 /**
  * The web host of a Linear-compatible server (Kanbanger, say) from its GraphQL endpoint:
  * `https://tasks.example/graphql` serves issues on `tasks.example`. Null for Linear's own.
@@ -25,7 +47,7 @@ function issuePath(url: URL) {
 
 /** Whether `url` has a Linear issue link's shape, on any host. */
 export function isLinearShapedIssueUrl(url: URL): boolean {
-  return url.protocol === "https:" && issuePath(url) !== null;
+  return supportsLinearTransport(url) && issuePath(url) !== null;
 }
 
 /**
@@ -34,7 +56,7 @@ export function isLinearShapedIssueUrl(url: URL): boolean {
  */
 export function parseLinearIssueUrl(url: URL, webHost: string | null = null) {
   const host = url.host.toLowerCase();
-  if (url.protocol !== "https:" || (host !== LINEAR_HOST && host !== webHost)) return null;
+  if (!supportsLinearTransport(url) || (host !== LINEAR_HOST && host !== webHost)) return null;
   const path = issuePath(url);
   return path === null ? null : { host: LINEAR_HOST, ...path };
 }
@@ -43,7 +65,5 @@ export function parseLinearIssueUrl(url: URL, webHost: string | null = null) {
 export function unreadLinearIssueUrl(url: URL, webHost: string | null): string | null {
   const host = url.host.toLowerCase();
   if (host === LINEAR_HOST || host === webHost || issuePath(url) === null) return null;
-  return webHost === null
-    ? `${host} looks like a Linear-compatible tracker, but T3 Code's Linear tracker reads linear.app. Set T3CODE_LINEAR_API_URL on the server to ${host}'s GraphQL endpoint to link its issues.`
-    : `T3 Code's Linear tracker reads ${webHost}, not ${host}.`;
+  return `No connected Linear account matches ${host}. Configure its endpoint in Settings > Issue trackers > Linear > Server URL, or set T3CODE_LINEAR_API_URL on the server.`;
 }

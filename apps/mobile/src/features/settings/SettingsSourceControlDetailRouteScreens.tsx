@@ -202,6 +202,7 @@ export function SettingsIssueTrackerRouteScreen({
           </Text>
           <SettingsSection title={tracker.credential.label}>
             <IssueTrackerCredentialForm
+              key={JSON.stringify([tracker.fields, tracker.credential.fields])}
               environmentId={environmentId}
               tracker={tracker}
               disabled={disabled}
@@ -228,6 +229,7 @@ export function SettingsIssueTrackerRouteScreen({
               footer={gt`Connect a second ${{ tracker: tracker.displayName }} workspace or user.`}
             >
               <IssueTrackerCredentialForm
+                key={JSON.stringify(tracker.credential.fields)}
                 environmentId={environmentId}
                 tracker={tracker}
                 disabled={disabled}

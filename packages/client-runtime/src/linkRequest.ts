@@ -32,6 +32,12 @@ export const offersLinkedEnvironments = (
   config?.environment.capabilities.peerLinks === true &&
   config.managedPolicy?.limits?.linkedEnvironments !== false;
 
+// The handoff RPCs shipped with threadImport. Earlier servers already advertised peerLinks.
+export const offersThreadHandoff = (
+  config: Pick<ServerConfig, "environment" | "managedPolicy"> | null | undefined,
+): boolean =>
+  config?.environment.capabilities.threadImport === true && offersLinkedEnvironments(config);
+
 /**
  * The machines an environment's agents can work on, by name: its unexpired links (the server
  * leaves out expired ones), named as this client names them, else as the link does.

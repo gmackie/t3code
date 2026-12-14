@@ -639,6 +639,8 @@ export const StandaloneIssueTrackerDescriptor = Schema.Struct({
           key: TrimmedNonEmptyString,
           label: TrimmedNonEmptyString,
           placeholder: Schema.NullOr(TrimmedNonEmptyString),
+          /** An omitted field uses this server default. Fields without a default are required. */
+          defaultValue: Schema.optional(TrimmedNonEmptyString),
         }),
       ),
     ),
