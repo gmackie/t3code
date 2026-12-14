@@ -3456,6 +3456,12 @@
     ]
   ],
   "12ebc88b678d7a97": "Ainda não é possível navegar pelas issues deste host.",
+  "543f2721d0b899a3": [
+    "Deixe em branco para usar ",
+    ["value"],
+    ". Insira a chave de API novamente para salvar as alterações."
+  ],
+  "dbfb66f886b7fc09": ["Deixe em branco para usar ", ["value"], "."],
   "bee6095ec0820dd2": "Não conectado. Adicione sua chave de API pessoal para listar as issues.",
   "6c9e9697e0097edd": "Não conectado. Adicione seu token de API para listar as issues.",
   "15054a99a0bf2e22": "A credencial salva foi recusada.",

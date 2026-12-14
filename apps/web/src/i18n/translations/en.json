@@ -3381,6 +3381,12 @@
     ]
   ],
   "12ebc88b678d7a97": "Issues cannot be browsed for this host yet.",
+  "543f2721d0b899a3": [
+    "Leave blank to use ",
+    ["value"],
+    ". Re-enter your API key to save changes."
+  ],
+  "dbfb66f886b7fc09": ["Leave blank to use ", ["value"], "."],
   "bee6095ec0820dd2": "Not connected. Add your personal API key to list its issues.",
   "6c9e9697e0097edd": "Not connected. Add your API token to list its issues.",
   "15054a99a0bf2e22": "The saved credential was rejected.",

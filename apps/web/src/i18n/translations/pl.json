@@ -4119,6 +4119,12 @@
     ]
   ],
   "12ebc88b678d7a97": "Zgłoszeń tego hosta nie można jeszcze przeglądać.",
+  "543f2721d0b899a3": [
+    "Pozostaw puste, aby użyć ",
+    ["value"],
+    ". Wpisz ponownie klucz API, aby zapisać zmiany."
+  ],
+  "dbfb66f886b7fc09": ["Pozostaw puste, aby użyć ", ["value"], "."],
   "bee6095ec0820dd2": "Nie połączono. Dodaj swój osobisty klucz API, aby wyświetlić jego zgłoszenia.",
   "6c9e9697e0097edd": "Nie połączono. Dodaj swój token API, aby wyświetlić jego zgłoszenia.",
   "15054a99a0bf2e22": "Zapisane poświadczenie zostało odrzucone.",
