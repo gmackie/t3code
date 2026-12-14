@@ -38,6 +38,15 @@ if (process.env.FIXTURE_PANEL === "1") {
   }));
 }
 
+if (process.env.FIXTURE_DYNAMIC === "1") {
+  server.registerTool("publish", {}, async () => {
+    server.registerTool("published", {}, async () => ({
+      content: [{ type: "text", text: "published" }],
+    }));
+    return { content: [] };
+  });
+}
+
 // Exits before answering, so the caller sees the connection close.
 server.registerTool("crash", { description: "Exit the process" }, async () => process.exit(1));
 

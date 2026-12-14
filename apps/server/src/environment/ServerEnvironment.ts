@@ -25,6 +25,7 @@ import { readAgentActivityPublishingActive } from "../cloud/config.ts";
 import { agentApprovalAppUrlConfig } from "../cloud/publicConfig.ts";
 import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
+import { clefConfig } from "../clefConfig.ts";
 import * as ServerConfig from "../config.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -327,6 +328,7 @@ export const make = Effect.gen(function* () {
       shellOlderSettled: true,
       htmlPreviewTheme: true,
       agentFeedback: true,
+      clefRanking: (yield* clefConfig) !== undefined,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   };

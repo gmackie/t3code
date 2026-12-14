@@ -195,6 +195,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
+    const textGeneration = yield* makeClaudeTextGeneration(
+      effectiveConfig,
+      processEnv,
+      modelCatalog,
+      modelRoutes.route,
+    );
     const orchestrationAdapter = yield* createClaudeAdapterV2(
       {
         instanceId,
@@ -206,6 +212,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       },
       {
         scopedLimitNames,
+        generatePromptAlternatives: textGeneration.generatePromptAlternatives,
         onUsageLimits: (update) => snapshot.applyUsageLimits(update),
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
         modelCatalog,
@@ -222,13 +229,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           }),
       ),
     );
-    const textGeneration = yield* makeClaudeTextGeneration(
-      effectiveConfig,
-      processEnv,
-      modelCatalog,
-      modelRoutes.route,
-    );
-
     // The organization ID comes from Claude's sign-in file, which T3 reads only with usage access.
     const readOrganizationId = usageAccess.pipe(
       Effect.flatMap((allowed) =>

@@ -417,7 +417,8 @@ jobs:
     name: Preflight (check, runtime tests, bundles)
     needs: sync
     if: ${{ needs.sync.outputs.should_release == 'true' }}
-    runs-on: forgegraph-ci
+    # Use the same memory class as the PR job for the workspace lint pass.
+    runs-on: [forgegraph-ci, heavy]
     timeout-minutes: 45
     steps:
       - name: Checkout lane
@@ -461,7 +462,7 @@ jobs:
           fi
 
       - name: Check
-        run: pnpm run check
+        run: node scripts/run-pr-lanes.ts --lanes lane-check
 
       - name: Release runtime regression tests
         working-directory: apps/server
@@ -720,7 +721,7 @@ jobs:
             rust_target: aarch64-apple-darwin
             resource_key: darwin-arm64
           - label: Linux x64
-            runner: forgegraph-ci
+            runner: [forgegraph-ci, heavy]
             platform: linux
             target: AppImage
             arch: x64

@@ -5,7 +5,9 @@ import {
   toolOutputImages,
 } from "@t3tools/shared/toolOutput";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
-import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
+import { clefConfig } from "../../clefConfig.ts";
+import { rankPromptSuggestions } from "./clefRanking.ts";
+import { canRankPrompt, suggestionContext, usablePromptCandidates } from "./promptSuggestion.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
 import {
   dynamicToolTitle,
@@ -174,6 +176,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FiberHandle from "effect/FiberHandle";
 import * as Scope from "effect/Scope";
 import * as Schedule from "effect/Schedule";
 import * as FileSystem from "effect/FileSystem";
@@ -6105,6 +6108,8 @@ interface ActiveClaudeTurnContext {
   readonly itemOrdinals: Map<string, number>;
   readonly planIds: Map<string, OrchestrationV2PlanArtifact["id"]>;
   readonly assistant: {
+    // Unlike lastReply, this survives duplicate snapshots and stream-only replies.
+    latestCompletedText?: string;
     fallbackText: string;
     // Result-only replies of steered segments that ended before the current one.
     earlierFallbackText: string;
@@ -6734,6 +6739,13 @@ function claudeProposedPlan(input: unknown): string | null {
 }
 
 export interface ClaudeAdapterV2Options {
+  readonly generatePromptAlternatives?: (input: {
+    readonly cwd: string;
+    readonly modelSelection: ModelSelection;
+    readonly user: string;
+    readonly assistant: string;
+    readonly suggestion: string;
+  }) => Effect.Effect<readonly string[]>;
   readonly instanceId: ProviderInstanceId;
   readonly settings: ClaudeSettings;
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
@@ -7040,7 +7052,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     }),
     openSession: Effect.fn("ClaudeAdapterV2.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
-        const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
+        const suggestionMode = input.promptSuggestions ?? Effect.succeed("off" as const);
+        const pendingSuggestion = yield* FiberHandle.make();
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
         const now = yield* DateTime.now;
@@ -11086,6 +11099,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           readonly createdAt?: DateTime.Utc;
           readonly finalAnswer?: boolean;
         }) {
+          if (input.status === "completed")
+            input.context.assistant.latestCompletedText = input.text;
           const ordinal = yield* resolveItemOrdinal(input.context, input.nativeItemId);
           const artifacts = buildAssistantArtifacts({
             idAllocator,
@@ -12628,6 +12643,49 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           return subagent?.task.status === "running" ? settled : null;
         });
 
+        const suggestNextPrompt = Effect.fn("ClaudeAdapterV2.suggestNextPrompt")(function* (
+          live: ClaudeLiveQueryContext,
+          settled: ActiveClaudeTurnContext,
+          suggestion: string,
+        ) {
+          const turn = settled.input;
+          const isCurrent = Effect.gen(function* () {
+            return (
+              (yield* Ref.get(activeTurn)) === null &&
+              (yield* Ref.get(queryContext))?.query === live.query &&
+              settledTurnByNativeThread.get(live.nativeThreadId) === settled
+            );
+          });
+          const mode = yield* suggestionMode;
+          if (mode === "off" || !(yield* isCurrent)) return;
+          const config = mode === "clef" && canRankPrompt(turn) ? yield* clefConfig : undefined;
+          let text = suggestion;
+          if (config && adapterOptions.generatePromptAlternatives) {
+            const state = suggestionContext(
+              turn,
+              settled.assistant.latestCompletedText ?? settled.assistant.fallbackText,
+            );
+            const alternatives = yield* adapterOptions.generatePromptAlternatives({
+              ...state,
+              cwd: turn.runtimePolicy.cwd ?? ".",
+              modelSelection: turn.modelSelection,
+              suggestion,
+            });
+            if (!(yield* isCurrent) || (yield* suggestionMode) !== "clef") return;
+            const candidates = usablePromptCandidates(turn, [suggestion, ...alternatives]);
+            const ranked = yield* rankPromptSuggestions(config, { ...state, candidates });
+            text = ranked[0] ?? suggestion;
+            if (!(yield* isCurrent) || (yield* suggestionMode) !== "clef") return;
+          }
+          yield* emitProviderEvent({
+            type: "prompt_suggestion.updated",
+            driver: CLAUDE_PROVIDER,
+            threadId: turn.threadId,
+            runId: turn.runId,
+            text,
+          });
+        });
+
         const handleSdkMessageFrame = Effect.fnUntraced(function* (input: {
           readonly query: ClaudeAgentSdkQuerySession;
           readonly message: SDKMessage;
@@ -12643,21 +12701,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             // Arrives after `result`; offer it only while the completed turn is still the latest.
             // A continuation can settle from buffered frames first, so its suggestion may be a user turn's.
             const settled = settledTurnByNativeThread.get(liveQuery.nativeThreadId);
-            const text = message.suggestion.trim();
             if (
               settled !== undefined &&
+              !isDelegatedAppThread(settled.input.appThread) &&
               !isClaudeProviderContinuationTurn(settled.input) &&
-              text.length > 0 &&
-              !repeatsAttachmentPrompt(settled.input, text) &&
               (yield* Ref.get(activeTurn)) === null
             ) {
-              yield* emitProviderEvent({
-                type: "prompt_suggestion.updated",
-                driver: CLAUDE_PROVIDER,
-                threadId: settled.input.threadId,
-                runId: settled.input.runId,
-                text,
-              });
+              const [suggestion] = usablePromptCandidates(settled.input, [message.suggestion]);
+              if (suggestion) {
+                yield* FiberHandle.run(
+                  pendingSuggestion,
+                  suggestNextPrompt(liveQuery, settled, suggestion),
+                );
+              }
             }
             return;
           }
@@ -15628,7 +15684,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             settings: adapterOptions.settings,
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
-              !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
+              !isDelegatedAppThread(turnInput.appThread) && (yield* suggestionMode) !== "off",
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
               adapterOptions.environment,
@@ -16189,6 +16245,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const attachTurn = Effect.gen(function* () {
               // Set before claiming: a query that exits after the claim finalizes this turn; one that exits before it fails the start.
               yield* Ref.set(activeTurn, context);
+              // The next prompt can start while the alternatives process shuts down.
+              const pending = yield* FiberHandle.get(pendingSuggestion);
+              if (Option.isSome(pending)) pending.value.interruptUnsafe();
               const attached = yield* Ref.modify(queryContext, (current) => {
                 if (current?.query !== querySession.query || querySession.stopping) {
                   return [false, current];
@@ -18122,7 +18181,12 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterV2Options,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
+      | "generatePromptAlternatives"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;

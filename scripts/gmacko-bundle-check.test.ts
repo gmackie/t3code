@@ -60,8 +60,10 @@ it("limits vendor references to their own web chunks and still checks those chun
     NodeFS.mkdirSync(assets, { recursive: true });
     const shell = NodePath.join(assets, "ElectronManagedAuthShell-fixture.js");
     NodeFS.writeFileSync(shell, "function encode(value) { return intToBuffer(value); }");
-    NodeFS.writeFileSync(NodePath.join(assets, "engine-fixture.js"), "Object.entries(SREfeature);");
-    NodeFS.writeFileSync(NodePath.join(assets, "system-fixture.js"), "wgxpath.install();");
+    const engine = NodePath.join(assets, "engine-fixture.js");
+    const system = NodePath.join(assets, "system-fixture.js");
+    NodeFS.writeFileSync(engine, "Object.entries(SREfeature);");
+    NodeFS.writeFileSync(system, "wgxpath.install();");
     const run = () =>
       NodeChildProcess.spawnSync(process.execPath, [checker], {
         cwd: directory,
@@ -75,9 +77,17 @@ it("limits vendor references to their own web chunks and still checks those chun
       NodePath.join(assets, "main.js"),
       "intToBuffer(SREfeature); wgxpath.install();",
     );
+    NodeFS.appendFileSync(engine, "missingSpeechImport(); wgxpath.install();");
+    NodeFS.appendFileSync(system, "Object.entries(SREfeature);");
     const missing = run();
     expect(missing.status).not.toBe(0);
-    for (const name of ["missingAuthImport", "intToBuffer", "SREfeature", "wgxpath"]) {
+    for (const name of [
+      "missingAuthImport",
+      "missingSpeechImport",
+      "intToBuffer",
+      "SREfeature",
+      "wgxpath",
+    ]) {
       expect(missing.stdout + missing.stderr).toContain(name);
     }
   } finally {

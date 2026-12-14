@@ -44,6 +44,11 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("finds the issue tracker settings by Linear server URL", () => {
+    expect(searchSettings("linear server url")[0]?.id).toBe("issue-trackers");
+    expect(searchSettings("kanbanger")[0]?.id).toBe("issue-trackers");
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);

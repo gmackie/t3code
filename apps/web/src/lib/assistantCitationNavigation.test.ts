@@ -41,10 +41,15 @@ const citation: AssistantCitation = {
 function createCitationRouter(initialEntry = "/environment-one/thread-one") {
   const root = createRootRoute();
   const thread = createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" });
-  return createRouter({
+  const router = createRouter({
+    isServer: true,
+    origin: "http://localhost",
     routeTree: root.addChildren([thread]),
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
   });
+  // Initialize without DOM listeners, then let client navigation commit the citation hash.
+  router.update({ isServer: false });
+  return router;
 }
 
 describe("assistant citation navigation", () => {

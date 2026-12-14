@@ -271,6 +271,7 @@ it.effect("checks current T3 mode and OAuth permissions before authorizing a fle
       McpPortal.layer.pipe(
         Layer.provide(
           Layer.succeed(McpClientPool.McpClientPool, {
+            toolsRevision: () => 0,
             listTools: () =>
               Effect.succeed([
                 {

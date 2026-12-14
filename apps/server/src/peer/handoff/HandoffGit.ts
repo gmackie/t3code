@@ -2151,9 +2151,8 @@ const make = Effect.gen(function* () {
       const branch = yield* repoLocks.withLock(
         resolvedCommonDir,
         Effect.gen(function* () {
-          // A returning subagent branch follows the same fast-forward and rollback rules
-          // as the thread's own branch. The thread's branch stays with a checkout that already
-          // has it, whatever its commit there, and the moved work arrives detached.
+          // The thread can arrive detached when another checkout holds its branch. Carried
+          // subagent work has no checkout of its own, so it needs the named branch at its tip.
           let targetBranch = input.branch;
           const branches = [
             ...extras,
@@ -2177,21 +2176,23 @@ const make = Effect.gen(function* () {
               allowNonZeroExit: true,
             });
             const previous = existing.exitCode === 0 ? existing.stdout.trim() : null;
-            if (!(yield* branchAvailable)) {
-              if (name === targetBranch) {
-                targetBranch = null;
-                continue;
-              }
+            const canAdvance =
+              previous === null ||
+              previous === commit ||
+              (yield* ok(repoRoot, ["merge-base", "--is-ancestor", previous, commit]));
+            const checkedOut = !(yield* branchAvailable);
+            if (checkedOut && name !== targetBranch) {
               if (previous === commit) continue;
               return yield* new HandoffBranchCheckedOutError({ branch: name });
             }
-            if (previous === commit) continue;
-            const canAdvance =
-              previous === null ||
-              (yield* ok(repoRoot, ["merge-base", "--is-ancestor", previous, commit]));
             if (!canAdvance) {
               return yield* new HandoffBranchDivergedError({ branch: name });
             }
+            if (checkedOut) {
+              targetBranch = null;
+              continue;
+            }
+            if (previous === commit) continue;
             // Register undo only for a successful compare-and-swap. A later change wins.
             const restore = previous === null ? ["-d", ref, commit] : [ref, previous, commit];
             yield* Effect.uninterruptible(

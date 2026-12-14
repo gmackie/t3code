@@ -49,6 +49,7 @@ it.effect(
       const deps = Layer.merge(
         Layer.succeed(Settings.ServerSettingsService, settings),
         Layer.succeed(McpClientPool.McpClientPool, {
+          toolsRevision: () => 0,
           closeServer: () => Effect.void,
           closeSession: () => Effect.void,
           readResource: () => Effect.die("No resource reads"),

@@ -403,7 +403,9 @@ const main = async () => {
       const output = result.output.replace(/\u001b\[[0-9;]*m/g, "");
       const diagnostics = output
         .split("\n")
-        .filter((line) => /error (?:TS\d+|\[)|error:|fatal|killed|command exited/i.test(line));
+        // Every failed command ends with its exit status. Matching it hides lint diagnostics
+        // from the output tail when the log service truncates the original failure.
+        .filter((line) => /error (?:TS\d+|\[)|error:|fatal|killed/i.test(line));
       console.log(commandLabel(command));
       console.log(diagnostics.length > 0 ? diagnostics.slice(-20).join("\n") : output.slice(-1600));
     }

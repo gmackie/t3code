@@ -28,6 +28,7 @@ import {
 
 import {
   LINEAR_HOST,
+  linearApiUrl,
   linearCompatibleWebHost,
   parseLinearIssueUrl,
   unreadLinearIssueUrl,
@@ -289,11 +290,12 @@ export function toTemplate(
   template: LinearApi.LinearTemplate,
   teamKey: string,
   labelNames: ReadonlyMap<string, string>,
+  webOrigin = "https://linear.app",
 ): { readonly template: IssueTemplate } | { readonly link: IssueExternalTemplate } {
   const data = template.templateData;
   const body = template.content ?? (typeof data.description === "string" ? data.description : null);
   if (template.hasFormFields || (body === null && data.descriptionData != null)) {
-    const url = new URL(`https://linear.app/team/${encodeURIComponent(teamKey)}/new`);
+    const url = new URL(`/team/${encodeURIComponent(teamKey)}/new`, webOrigin);
     url.searchParams.set("template", template.id);
     return { link: { name: template.name, about: template.description ?? "", url: url.href } };
   }
@@ -341,7 +343,29 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
   Effect.gen(function* () {
     const linear = yield* LinearApi.LinearApi;
     const { apiUrl } = yield* LinearApi.LinearApiConfig.pipe(Effect.orDie);
-    const webHost = linearCompatibleWebHost(apiUrl);
+    const defaultUrl = linearApiUrl(apiUrl);
+    const webHost = linearCompatibleWebHost(defaultUrl ?? "");
+    const describe = (
+      fields: Readonly<Record<string, string>>,
+    ): StandaloneIssueTrackerDescriptor => {
+      const host = linearCompatibleWebHost(fields["serverUrl"] ?? defaultUrl ?? "");
+      return {
+        ...DESCRIPTOR,
+        ...(host === null ? {} : { webHost: host }),
+        credential: {
+          ...DESCRIPTOR.credential,
+          helpUrl: host === null ? DESCRIPTOR.credential.helpUrl : null,
+          fields: [
+            {
+              key: "serverUrl",
+              label: "Server URL",
+              placeholder: "https://tasks.example.com/graphql",
+              ...(defaultUrl === null ? {} : { defaultValue: defaultUrl }),
+            },
+          ],
+        },
+      };
+    };
 
     const requireIdentifier = (operation: string, key: string) => {
       const identifier = parseIdentifier(key);
@@ -422,12 +446,16 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
     const api: StandaloneIssueTrackerApi = {
       kind: LinearApi.KIND,
       capabilities: CAPABILITIES,
-      standalone: webHost === null ? DESCRIPTOR : { ...DESCRIPTOR, webHost },
-      parseIssueUrl: (url) => parseLinearIssueUrl(url, webHost),
+      standalone: describe({}),
+      accountServer: {
+        describe,
+        webHost: Effect.map(linear.serverUrl, (url) => linearCompatibleWebHost(url) ?? LINEAR_HOST),
+      },
+      parseIssueUrl: (url, accountHost) => parseLinearIssueUrl(url, accountHost ?? webHost),
       unreadIssueUrlReason: (url) => unreadLinearIssueUrl(url, webHost),
 
-      probeCredential: ({ token }) =>
-        linear.viewer(token).pipe(
+      probeCredential: (credential) =>
+        linear.viewer(credential).pipe(
           Effect.map((data) => ({
             account: userName(data.viewer),
             workspace: data.workspace,
@@ -621,7 +649,8 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
 
       listTemplates: (input) =>
         requireTeam("listTemplates", input.scope).pipe(
-          Effect.map((scope) => {
+          Effect.zipWith(linear.serverUrl, (scope, serverUrl) => {
+            const webOrigin = `${new URL(serverUrl).protocol}//${linearCompatibleWebHost(serverUrl) ?? LINEAR_HOST}`;
             const labelNames = new Map(
               [...scope.team.labels.nodes, ...scope.workspaceLabels].map((label) => [
                 label.id,
@@ -632,7 +661,7 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
             const externalTemplates: IssueExternalTemplate[] = [];
             for (const template of scope.team.templates.nodes) {
               if (template.type !== "issue") continue;
-              const mapped = toTemplate(template, scope.team.key, labelNames);
+              const mapped = toTemplate(template, scope.team.key, labelNames, webOrigin);
               if ("template" in mapped) templates.push(mapped.template);
               else externalTemplates.push(mapped.link);
             }

@@ -1,3 +1,6 @@
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { CODEX_RANKED_PROMPT } from "./promptSuggestion.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import {
   makeProviderTextDeltaCoalescer,
@@ -1666,7 +1669,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     readChildMetadata?: Parameters<typeof withCodexReplayChildMetadata>[2],
     beforeEmitInbound?: CodexReplay.CodexAppServerReplayDriver["beforeEmitInbound"],
     onUsageLimits?: CodexAdapterV2.CodexAdapterV2Options["onUsageLimits"],
-    promptSuggestions: Effect.Effect<boolean> = Effect.succeed(false),
+    promptSuggestions: ProviderAdapter.ProviderAdapterV2OpenSessionInput["promptSuggestions"] = Effect.succeed(
+      "off",
+    ),
     onNotification: (method: string) => Effect.Effect<void> = () => Effect.void,
     models?: CodexAdapterV2.CodexAdapterV2Options["models"],
     backgroundCompaction: Effect.Effect<boolean> = Effect.succeed(false),
@@ -3316,7 +3321,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           undefined,
           undefined,
           undefined,
-          Ref.get(enabled),
+          Ref.get(enabled).pipe(Effect.map((on) => (on ? "single" : "off"))),
         );
         // The flag is read per turn: turning it off after the session opened stops sampling.
         if (delegation === "toggled-off") yield* Ref.set(enabled, false);
@@ -3370,90 +3375,164 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("samples a next-prompt suggestion after a completed root turn", () =>
-    Effect.gen(function* () {
-      const nativeThreadId = "suggest-thread";
-      const nativeTurnId = "suggest-turn";
-      const prompt = "Add a subtract function.";
-      const transcript = makeCodexReplayTranscript({
-        scenario: "prompt-suggestion",
-        entries: [
-          ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt }),
-          {
-            type: "emit_inbound",
-            label: "turn/completed",
-            frame: {
-              method: "turn/completed",
-              params: {
-                threadId: nativeThreadId,
-                turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+  it.effect.each(["single", "clef"] as const)(
+    "samples a next-prompt suggestion after a completed root turn (%s)",
+    (mode) =>
+      Effect.gen(function* () {
+        const nativeThreadId = "suggest-thread";
+        const nativeTurnId = "suggest-turn";
+        const prompt = "Add a subtract function.";
+        const transcript = makeCodexReplayTranscript({
+          scenario: "prompt-suggestion",
+          entries: [
+            ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt }),
+            {
+              type: "emit_inbound",
+              label: "answer",
+              frame: {
+                method: "item/completed",
+                params: {
+                  threadId: nativeThreadId,
+                  turnId: nativeTurnId,
+                  item: {
+                    type: "agentMessage",
+                    id: "agent-reply",
+                    phase: "final_answer",
+                    text: "Added subtract.",
+                  },
+                },
               },
             },
-          },
-          {
-            type: "expect_outbound",
-            label: "thread/sample",
-            frame: {
-              id: 4,
-              method: "thread/sample",
-              params: {
-                threadId: nativeThreadId,
-                expectedTurnId: nativeTurnId,
-                prompt: CodexAdapterV2.CODEX_PROMPT_SUGGESTION_PROMPT,
-                effort: "low",
+            {
+              type: "emit_inbound",
+              label: "turn/completed",
+              frame: {
+                method: "turn/completed",
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                },
               },
             },
-          },
-          {
-            type: "emit_inbound",
-            label: "thread/sample",
-            frame: {
-              id: 4,
-              result: {
-                sourceTurnId: nativeTurnId,
-                responseId: "resp-suggest",
-                text: "  add tests for subtract\n",
-                inputTokens: 11448,
-                cachedInputTokens: 11264,
-                outputTokens: 16,
+            {
+              type: "expect_outbound",
+              label: "thread/sample",
+              frame: {
+                id: 4,
+                method: "thread/sample",
+                params: {
+                  threadId: nativeThreadId,
+                  expectedTurnId: nativeTurnId,
+                  prompt:
+                    mode === "clef"
+                      ? CODEX_RANKED_PROMPT
+                      : CodexAdapterV2.CODEX_PROMPT_SUGGESTION_PROMPT,
+                  effort: "low",
+                },
               },
             },
-          },
-        ],
-      });
-      const harness = yield* makeCodexReplayHarness(
-        transcript,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        Effect.succeed(true),
-      );
-      const turnInput = makeCodexTestTurnInput({
-        threadId: harness.threadId,
-        providerThread: harness.providerThread,
-        now: yield* DateTime.now,
-        attemptId: RunAttemptId.make("suggest-attempt"),
-        text: prompt,
-      });
-      yield* harness.runtime.startTurn(turnInput);
-      yield* harness.until(() =>
-        harness.events.some((event) => event.type === "prompt_suggestion.updated"),
-      );
-      assert.deepEqual(
-        harness.events.filter((event) => event.type === "prompt_suggestion.updated"),
-        [
-          {
-            type: "prompt_suggestion.updated",
-            driver: CodexAdapterV2.CODEX_DRIVER_KIND,
-            threadId: harness.threadId,
-            runId: turnInput.runId,
-            text: "add tests for subtract",
-          },
-        ],
-      );
-    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+            {
+              type: "emit_inbound",
+              label: "thread/sample",
+              frame: {
+                id: 4,
+                result: {
+                  sourceTurnId: nativeTurnId,
+                  responseId: "resp-suggest",
+                  text:
+                    mode === "clef"
+                      ? JSON.stringify({
+                          suggestions: [
+                            "  ",
+                            "Show the diff",
+                            "SHOW  the diff",
+                            "Delegated task finished",
+                            "Add multiply",
+                            "x".repeat(501),
+                            "Explain it",
+                            "Run lint",
+                            "  add tests for subtract\n",
+                            "One too many",
+                          ],
+                        })
+                      : "  add tests for subtract\n",
+                  inputTokens: 11448,
+                  cachedInputTokens: 11264,
+                  outputTokens: 16,
+                },
+              },
+            },
+          ],
+        });
+        const harness = yield* makeCodexReplayHarness(
+          transcript,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          Effect.succeed(mode),
+        );
+        const turnInput = makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("suggest-attempt"),
+          text: prompt,
+        });
+        yield* harness.runtime.startTurn(turnInput);
+        yield* harness.until(() =>
+          harness.events.some((event) => event.type === "prompt_suggestion.updated"),
+        );
+        assert.deepEqual(
+          harness.events.filter((event) => event.type === "prompt_suggestion.updated"),
+          [
+            {
+              type: "prompt_suggestion.updated",
+              driver: CodexAdapterV2.CODEX_DRIVER_KIND,
+              threadId: harness.threadId,
+              runId: turnInput.runId,
+              text: "add tests for subtract",
+            },
+          ],
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(FetchHttpClient.Fetch, async (_, init) => {
+          const body = JSON.parse(String(init?.body));
+          const valid =
+            mode === "clef" &&
+            body.state.user === "Add a subtract function." &&
+            body.state.assistant === "Added subtract." &&
+            body.questions.next.criteria.s5 === "add tests for subtract" &&
+            Object.keys(body.questions.next.criteria).length === 5;
+          return Response.json({
+            success: valid,
+            result: {
+              answers: {
+                next: {
+                  type: "choice",
+                  choice: "s5",
+                  probabilities: { s1: 0.1, s2: 0.1, s3: 0.1, s4: 0.1, s5: 0.6 },
+                },
+              },
+            },
+          });
+        }),
+        Effect.provide(
+          Layer.merge(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  T3CODE_CLEF_ACCOUNT_ID: "a".repeat(32),
+                  T3CODE_CLEF_API_TOKEN: "test-token",
+                },
+              }),
+            ),
+            layerAdapterTest,
+          ),
+        ),
+      ),
   );
 
   const assistantMessages = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
@@ -5263,6 +5342,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             },
           },
         };
+        const resumedConfigs: Array<Record<string, unknown>> = [];
         const harness = yield* makeCodexReplayHarness(
           makeCodexReplayTranscript({
             scenario: name,
@@ -5313,14 +5393,49 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               },
             ],
           }),
+          () => Effect.void,
+          (method, input) =>
+            Effect.sync(() => {
+              if (method === "thread/resume") resumedConfigs.push((input as typeof params).config);
+            }),
         );
         yield* harness.runtime.unloadThread!({ providerThread: harness.providerThread });
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-codex-user-tools"),
+          threadId: ThreadId.make(`thread-${name}`),
+          providerSessionId: `provider-session-${name}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer fixture",
+          browserToolsAvailable: false,
+          tools: {
+            servers: [
+              {
+                name: "added",
+                transport: { type: "http", url: "https://example.com/mcp", headers: [] },
+              },
+            ],
+            disabledSkills: [],
+            fingerprint: "added",
+          },
+        });
         const resumed = yield* harness.runtime.resumeThread({
           providerThread: harness.providerThread,
           modelSelection: CODEX_TEST_MODEL_SELECTION,
           runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         });
         assert.equal(resumed.nativeThreadRef?.nativeId, nativeThreadId);
+        assert.lengthOf(resumedConfigs, 2);
+        for (const config of resumedConfigs) {
+          assert.deepEqual(
+            Object.keys(config).filter((key) => key.startsWith("mcp_servers.")),
+            ["mcp_servers.t3code-gmacko"],
+          );
+          assert.deepInclude(config["mcp_servers.t3code-gmacko"], {
+            url: "http://127.0.0.1:43123/mcp",
+            http_headers: { Authorization: "Bearer fixture" },
+          });
+        }
         assert.equal(resumed.status, "idle");
       }).pipe(Effect.provide(layerAdapterTest)),
   );

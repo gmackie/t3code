@@ -1,7 +1,6 @@
 import * as ProjectService from "../project/ProjectService.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { agentTools } from "../mcp/resolveAgentTools.ts";
-import * as McpClientPool from "../mcp/McpClientPool.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import * as McpPortal from "../mcp/McpPortal.ts";
 import * as NodeURL from "node:url";
@@ -55,6 +54,7 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as McpClientPool from "../mcp/McpClientPool.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -420,6 +420,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly capabilities?: OrchestrationV2ProviderCapabilities;
     readonly extensionStatuses?: OrchestrationV2ProviderSession["extensionStatuses"];
     readonly startupPhase?: string;
+    readonly mcpApps?: ProviderAdapter.ProviderAdapterV2McpApps;
     readonly mcpConfigs?: Ref.Ref<
       ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
     >;
@@ -567,12 +568,20 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
             : {
                 hasPendingBackgroundWorkForThread: () => options.hasPendingBackgroundWorkForThread!,
               }),
+          ...(options.mcpApps === undefined ? {} : { mcpApps: options.mcpApps }),
           ensureThread: () => unimplemented("ensureThread unused in test"),
           resumeThread: (threadInput) =>
-            Ref.update(state, (current) => ({
-              ...current,
-              resumeCount: current.resumeCount + 1,
-            })).pipe(Effect.as(threadInput.providerThread)),
+            Effect.gen(function* () {
+              if (options.mcpConfigs !== undefined && threadInput.threadId !== undefined) {
+                const config = yield* mcpSessions.read(threadInput.threadId);
+                yield* Ref.update(options.mcpConfigs, (configs) => [...configs, config]);
+              }
+              yield* Ref.update(state, (current) => ({
+                ...current,
+                resumeCount: current.resumeCount + 1,
+              }));
+              return threadInput.providerThread;
+            }),
           startTurn: () => options.startTurn ?? Effect.void,
           resumeTurn: () => options.startTurn ?? Effect.void,
           compactThread: () => options.startTurn ?? Effect.void,
@@ -658,6 +667,7 @@ function layerTest(input: {
     readonly paused: Deferred.Deferred<void>;
     readonly resume: Deferred.Deferred<void>;
   };
+  readonly mcpApps?: ProviderAdapter.ProviderAdapterV2McpApps;
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
@@ -691,6 +701,7 @@ function layerTest(input: {
         ? {}
         : { extensionStatuses: input.extensionStatuses }),
       ...(input.startupPhase === undefined ? {} : { startupPhase: input.startupPhase }),
+      ...(input.mcpApps === undefined ? {} : { mcpApps: input.mcpApps }),
       ...(input.mcpConfigs === undefined ? {} : { mcpConfigs: input.mcpConfigs }),
       ...(input.beforeOpen === undefined ? {} : { beforeOpen: input.beforeOpen }),
       ...(input.hasPendingBackgroundWork === undefined
@@ -1758,6 +1769,47 @@ it.effect(
     }),
 );
 
+const startPortalRun = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const providerInstanceId = modelSelection.instanceId;
+    const runId = RunId.make("run:portal");
+    const rootNodeId = NodeId.make("node:portal");
+    yield* eventSink.write({
+      events: [
+        {
+          id: yield* idAllocator.allocate.event({ threadId }),
+          type: "run.created",
+          threadId,
+          runId,
+          nodeId: rootNodeId,
+          driver: CODEX_DRIVER,
+          providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: runId,
+            threadId,
+            ordinal: 1,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:portal"),
+            rootNodeId,
+            activeAttemptId: null,
+            status: "running",
+            requestedAt: now,
+            startedAt: now,
+            completedAt: null,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        },
+      ],
+    });
+  });
+
 it.live(
   "ProviderSessionManagerV2 limits MCP portal calls to a live session and enabled servers",
   () =>
@@ -1828,39 +1880,7 @@ it.live(
         const call = portal.call(scope!, "fixture.whoami", {}, false);
         assert.deepEqual((yield* discover).tools, []);
 
-        const runId = RunId.make("run:portal");
-        const rootNodeId = NodeId.make("node:portal");
-        yield* eventSink.write({
-          events: [
-            {
-              id: yield* idAllocator.allocate.event({ threadId }),
-              type: "run.created",
-              threadId,
-              runId,
-              nodeId: rootNodeId,
-              driver: CODEX_DRIVER,
-              providerInstanceId,
-              occurredAt: now,
-              payload: {
-                id: runId,
-                threadId,
-                ordinal: 1,
-                providerInstanceId,
-                modelSelection,
-                providerThreadId: null,
-                userMessageId: MessageId.make("message:portal"),
-                rootNodeId,
-                activeAttemptId: null,
-                status: "running",
-                requestedAt: now,
-                startedAt: now,
-                completedAt: null,
-                checkpointId: null,
-                contextHandoffId: null,
-              },
-            },
-          ],
-        });
+        yield* startPortalRun(threadId);
         assert.include(
           (yield* discover).tools.map((tool) => tool.name),
           "fixture.whoami",
@@ -2507,6 +2527,139 @@ it.effect("ProviderSessionManagerV2 terminal detach revokes the thread's MCP cre
   }),
 );
 
+it.live("refreshes a loaded thread's callable MCP tools and refuses stale access while busy", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const pending = yield* Ref.make(false);
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    const settings = yield* ServerSettings.ServerSettingsService.pipe(
+      Effect.provide(ServerSettings.layerTest()),
+    );
+    const portal = yield* McpPortal.McpPortal;
+    const loaded = Ref.get(mcpConfigs).pipe(Effect.map((configs) => configs.at(-1)!));
+    yield* Effect.gen(function* () {
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const projectId = ProjectId.make("project-mcp");
+      const threadId = ThreadId.make("thread-mcp");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      yield* seedBrowserAccessProject(projectId);
+      yield* sink.write({
+        events: [
+          yield* makeThreadCreatedEvent({
+            idAllocator,
+            now,
+            projectId,
+            threadId,
+            toolOverrides: { mcpServers: { hidden: false } },
+          }),
+        ],
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = makeProviderThread({ idAllocator, threadId, providerSessionId, now });
+      const resume = runtime.resumeThread({
+        threadId,
+        providerThread,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* resume;
+      const { providerSessionId: credential, authorizationHeader } = yield* loaded;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const scope = yield* registry.resolve(authorizationHeader.replace(/^Bearer\s+/, ""));
+      assert.isDefined(scope);
+      yield* startPortalRun(threadId);
+      const fixture = (token: string) => ({
+        enabled: true,
+        transport: {
+          type: "stdio" as const,
+          command: process.execPath,
+          args: [new URL("../mcp/testing/McpClientPool.fixture.mjs", import.meta.url).pathname],
+          env: [
+            { name: "FIXTURE_TOKEN", value: token, sensitive: true },
+            { name: "FIXTURE_DYNAMIC", value: "${T3_TEST_MCP_DYNAMIC:-1}", sensitive: false },
+          ],
+        },
+      });
+      yield* settings.updateSettings({ mcpServers: { hidden: fixture("hidden") } });
+      yield* settings.updateProjectMcpServer(
+        ProjectId.make("another"),
+        "fixture",
+        fixture("other"),
+      );
+      yield* resume;
+      assert.equal((yield* Ref.get(state)).resumeCount, 1);
+      yield* settings.updateSettings({ mcpServers: { fixture: fixture("first") } });
+      yield* resume;
+      assert.isEmpty((yield* loaded).tools!.servers);
+      const call = (tool: string) => portal.call(scope!, `fixture.${tool}`, {}, false);
+      assert.include((yield* call("whoami")).structuredContent, { token: "first" });
+      yield* call("publish");
+      yield* resume;
+      assert.equal((yield* Ref.get(state)).resumeCount, 3);
+      assert.deepEqual((yield* call("published")).content, [{ type: "text", text: "published" }]);
+      yield* settings.updateProjectMcpServer(projectId, "fixture", fixture("project"));
+      yield* resume;
+      assert.include((yield* call("whoami")).structuredContent, { token: "project" });
+      yield* settings.updateProjectMcpServer(projectId, "fixture", { enabled: false });
+      yield* Ref.set(pending, true);
+      const stale = runtime.mcpApps!.callTool({
+        providerThread,
+        server: "fixture",
+        tool: "whoami",
+        arguments: {},
+      });
+      assert.equal((yield* Effect.flip(stale))._tag, "ProviderAdapterSessionStoppedError");
+      assert.isTrue(yield* Effect.isFailure(call("whoami")));
+      assert.equal((yield* Effect.flip(resume))._tag, "ProviderAdapterThreadInUseError");
+      assert.lengthOf((yield* Ref.get(state)).unloadedNativeThreadIds, 3);
+      yield* Ref.set(pending, false);
+      yield* resume;
+      assert.isEmpty((yield* portal.discover(scope!)).tools);
+      yield* settings.updateProjectMcpServer(projectId, "fixture", null);
+      yield* resume;
+      assert.include((yield* call("whoami")).structuredContent, { token: "first" });
+      yield* settings.updateSettings({ mcpServers: { fixture: null } });
+      yield* resume;
+      yield* resume;
+      assert.isEmpty((yield* portal.discover(scope!)).tools);
+      assert.equal((yield* loaded).providerSessionId, credential);
+      const final = yield* Ref.get(state);
+      assert.equal(final.openCount, 1);
+      assert.equal(final.resumeCount, 7);
+      assert.deepEqual(final.unloadedNativeThreadIds, Array(6).fill("native-thread"));
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          mcpConfigs,
+          mcpApps: {
+            listTools: () => Effect.die("unused"),
+            readResource: () => Effect.die("unused"),
+            callTool: () => Effect.die("Stale access must not reach the provider"),
+          },
+          hasPendingBackgroundWorkForThread: Ref.get(pending),
+          serverSettingsLayer: Layer.succeed(ServerSettings.ServerSettingsService, settings),
+        }),
+      ),
+    );
+  }).pipe(
+    Effect.provide(McpPortal.layer.pipe(Layer.provideMerge(McpClientPool.layer))),
+    Effect.provideService(HostProcess.Environment, { T3_TEST_MCP_DYNAMIC: "1" }),
+  ),
+);
+
 it.effect.each([
   { name: "default load key", normalizeThreadLoadModelSelection: undefined },
   {
@@ -2787,10 +2940,13 @@ it.effect.each([
 );
 
 it.effect(
-  "ProviderSessionManagerV2 rejects a second thread when the provider runtime is exclusive",
+  "ProviderSessionManagerV2 rejects a second thread on an exclusive runtime and reopens once when MCP tools change",
   () =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
+      const settings = yield* ServerSettings.ServerSettingsService.pipe(
+        Effect.provide(ServerSettings.layerTest()),
+      );
       const effect = Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -2835,6 +2991,25 @@ it.effect(
 
         assert.equal(error._tag, "ProviderSessionHeldByOtherThreadError");
         assert.equal((yield* Ref.get(state)).openCount, 1);
+
+        yield* settings.updateSettings({
+          mcpServers: {
+            docs: {
+              enabled: true,
+              transport: { type: "http", url: "https://example.com/mcp", headers: [] },
+            },
+          },
+        });
+        const reopen = manager.open({
+          threadId: firstThreadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* reopen;
+        yield* reopen;
+        assert.equal((yield* Ref.get(state)).openCount, 2);
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
       });
 
       yield* effect.pipe(
@@ -2843,7 +3018,7 @@ it.effect(
             state,
             idleTimeoutMs: 1000,
             capabilities: ExclusiveCapabilities,
-            serverSettingsLayer: ServerSettings.layerTest(),
+            serverSettingsLayer: Layer.succeed(ServerSettings.ServerSettingsService, settings),
           }),
         ),
       );

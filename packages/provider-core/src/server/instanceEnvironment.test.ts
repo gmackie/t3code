@@ -23,6 +23,14 @@ function replaceServerEnv(values: Record<string, string | undefined>) {
 }
 
 describe("mergeProviderInstanceEnvironment", () => {
+  it.effect("keeps the server's Clef token out of inherited provider environments", () =>
+    Effect.gen(function* () {
+      const base = { PATH: "/bin", T3CODE_CLEF_API_TOKEN: "server-only" };
+      expect(yield* mergeProviderInstanceEnvironment(undefined, base)).toEqual({ PATH: "/bin" });
+      expect(base.T3CODE_CLEF_API_TOKEN).toBe("server-only");
+    }),
+  );
+
   it.effect.each([{ value: "~/.account", tail: ".account" }])(
     "expands configured provider homes set to $value",
     ({ value, tail }) =>

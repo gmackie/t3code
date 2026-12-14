@@ -232,16 +232,31 @@ const typecheck = (cwd: string): LaneCommand => ({
   run: "pnpm exec effect-tsgo tsrs --noEmit",
 });
 
+// A single type-aware pass exhausts the CI container even when it runs alone.
+// Release each project's memory before starting the next, then cover the rest
+// of the tree (including root files and any new workspaces).
+const checkDirectories = [
+  "apps/web",
+  "apps/server",
+  "apps/mobile",
+  "apps/mobile-nitro",
+  "packages",
+  "scripts",
+];
+const remainingFiles = checkDirectories.map((dir) => `--ignore-pattern '${dir}/**'`).join(" ");
+
 export const lanes: ReadonlyArray<Lane> = [
-  // The nightly preflight runs `pnpm run check` after merge, so a pull request that
-  // breaks lint or formatting stops every release until someone repairs the
-  // lane. This runs the same check before merge, on every pull request.
+  // Nightly preflight runs this same lane before building the release.
   {
     id: "lane-check",
     commands: [
       { run: "node --test scripts/nightly-conflict-session.test.mjs" },
-      // The type-aware workspace check needs the runner’s memory budget to itself.
-      { run: "pnpm run check", exclusive: true },
+      { run: "pnpm exec vp run --filter @t3tools/marketing typecheck" },
+      { run: "pnpm exec vp fmt --check" },
+      ...[...checkDirectories, `${remainingFiles} .`].map((paths) => ({
+        run: `GOMAXPROCS=2 pnpm exec effect-tsgo vp lint --threads=2 --type-aware --type-check ${paths}`,
+        exclusive: true,
+      })),
     ],
   },
   // The lane runner itself. Changing it runs every lane as well.

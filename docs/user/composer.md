@@ -88,8 +88,12 @@ On web and desktop, press `ArrowUp` in an empty composer to recall earlier promp
 After a Claude or Codex turn completes, the empty composer shows a predicted next message (tab complete). This is on by default. Turn it off in **Settings → Threads → Suggest next prompt** (web and desktop). Each environment keeps its own setting.
 
 - Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss.
-- Each suggestion uses one cached request against your plan's usage. Claude skips suggestions on the first turn and near usage limits.
+- A standard suggestion uses one cached request against your plan's usage. Claude skips suggestions on the first turn and near usage limits.
 - Codex requires CLI version 0.165+ (update in **Settings → Providers**). Open Claude threads pick up the setting after restarting.
+
+For ranked suggestions, turn on **Settings → Labs → Rank suggestions with Clef 2**. Keep **Suggest next prompt** on. Codex requests five options at once. Claude requests four alternatives to its own suggestion in one additional call. Only the top suggestion appears. If ranking fails, the first usable suggestion appears instead.
+
+The server needs `T3CODE_CLEF_ACCOUNT_ID` and `T3CODE_CLEF_API_TOKEN` in its startup environment. Use an account token with Workers AI access and restart that server. Ranking sends up to five suggestions, the last 2,000 characters of your message and the last 4,000 characters of the reply to Cloudflare. It excludes attached files and prefixed handoff context. Workers AI usage may incur charges.
 
 ## Edit an earlier prompt
 

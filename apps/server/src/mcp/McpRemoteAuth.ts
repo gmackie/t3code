@@ -12,7 +12,9 @@ import {
   type McpOAuthStatusResult,
   type ProjectId,
   type ServerSettings,
+  type ThreadToolOverrides,
 } from "@t3tools/contracts";
+import { applyThreadToolOverrides } from "@t3tools/shared/agentTools";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -82,10 +84,11 @@ export interface McpRemoteAuthShape {
   readonly signOut: (input: McpOAuthServerInput) => Effect.Effect<void, McpOAuthError>;
   /** Finishes a sign-in from the callback's query; returns the server name for the page. */
   readonly complete: (query: URLSearchParams) => Effect.Effect<string, McpOAuthError>;
-  /** An enabled OAuth server from the project's effective settings. */
+  /** Recheck access on every proxy request, including requests from an older session. */
   readonly resolveServer: (
     name: string,
     projectId: ProjectId | null,
+    overrides?: ThreadToolOverrides,
   ) => Effect.Effect<McpOAuthServer, McpOAuthError>;
   /** A current access token, refreshed first when it is about to expire. */
   readonly accessToken: (
@@ -387,14 +390,23 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
       catch: (cause) => fail(server.name, `Sign-in with ${server.name} failed: ${describe(cause)}`),
     });
 
-  const effectiveServers = (projectId: ProjectId | null) =>
+  const effectiveServers = (projectId: ProjectId | null, overrides?: ThreadToolOverrides) =>
     settingsService.getSettings.pipe(
-      Effect.map((settings) => resolveProjectSettings(settings, projectId).settings.mcpServers),
+      Effect.map(
+        (settings) =>
+          applyThreadToolOverrides(resolveProjectSettings(settings, projectId).settings, overrides)
+            .mcpServers,
+      ),
       Effect.mapError(() => fail("", "Could not read settings.")),
     );
 
-  const findServer = (name: string, projectId: ProjectId | null, requireEnabled: boolean) =>
-    effectiveServers(projectId).pipe(
+  const findServer = (
+    name: string,
+    projectId: ProjectId | null,
+    requireEnabled: boolean,
+    overrides?: ThreadToolOverrides,
+  ) =>
+    effectiveServers(projectId, overrides).pipe(
       Effect.flatMap((servers) => {
         const config = servers[name];
         const server =
@@ -885,8 +897,8 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
     signIn,
     signOut,
     complete,
-    resolveServer: Effect.fn("McpRemoteAuth.resolveServer")((name, projectId) =>
-      findServer(name, projectId, true),
+    resolveServer: Effect.fn("McpRemoteAuth.resolveServer")((name, projectId, overrides) =>
+      findServer(name, projectId, true, overrides),
     ),
     accessToken,
     refresh: Effect.fn("McpRemoteAuth.refresh")((server, rejected) =>

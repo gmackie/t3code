@@ -217,6 +217,8 @@ describe("ForgeGraph GMACKO release workflow", () => {
       workflow.indexOf("  promote:\n"),
     );
 
+    expect(preflightJob).toContain("runs-on: [forgegraph-ci, heavy]");
+    expect(preflightJob).toContain("node scripts/run-pr-lanes.ts --lanes lane-check");
     expect(preflightJob).toContain("node scripts/gmacko-bundle-check.mjs");
     expect(preflightJob).toContain("rm -rf /var/lib/apt/lists/*");
     const linuxPackaging = workflow.slice(

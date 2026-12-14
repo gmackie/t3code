@@ -2,9 +2,10 @@
 
 **Settings → Tools** controls what agents can use on an environment: the skills they load and the
 MCP servers T3 Code gives them. Pick a project in the settings crumb to change them for that
-project only. Turning off a server blocks new calls from open threads immediately. To pick up a new
-server or a changed configuration in an open thread, choose **Restart agent session** in the command
-palette.
+project only. Turning off a server blocks new calls from open threads immediately. Agents that can
+resume a conversation pick up new servers and configuration changes on the next turn. If background
+work keeps the session busy, let it finish and try again. For agents that can’t resume, use
+**Restart agent session** in the command palette.
 
 ## Skills
 

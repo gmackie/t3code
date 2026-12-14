@@ -118,6 +118,8 @@ export interface McpPoolCallToolResult {
 export class McpClientPool extends Context.Service<
   McpClientPool,
   {
+    /** A notification invalidates only sessions using that exact server configuration. */
+    readonly toolsRevision: (server: ResolvedMcpServer) => number;
     readonly listTools: (
       server: ResolvedMcpServer,
       session?: SessionScope,
@@ -309,6 +311,8 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
       operation: "connect",
       cause: "Paused in portal-only mode.",
     });
+  const revisions = new Map<string, number>();
+  let revision = 0;
   const lock = yield* Semaphore.make(1);
   const fibers = yield* Scope.make("sequential");
 
@@ -323,13 +327,32 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
     if (entry.connected) yield* closeClient(entry.connected);
   });
 
-  const connect = (server: ResolvedMcpServer, key: string, entry: Entry, session?: SessionScope) =>
+  const connect = (
+    server: ResolvedMcpServer,
+    key: string,
+    entry: Entry,
+    catalogKey: string,
+    session?: SessionScope,
+  ) =>
     Effect.tryPromise({
       try: async (signal) => {
         const loaded = await getSdk();
         signal.throwIfAborted();
         if (entries.get(key) !== entry) throw new Error("MCP connection was closed.");
         const client = new loaded.Client(CLIENT_INFO, {
+          listChanged: {
+            tools: {
+              autoRefresh: false,
+              debounceMs: 0,
+              onChanged: () => {
+                if (entries.get(key) !== entry) return;
+                // Keep invalidations across idle disconnects without retaining old configurations.
+                revisions.delete(catalogKey);
+                revisions.set(catalogKey, ++revision);
+                if (revisions.size > 512) revisions.delete(revisions.keys().next().value!);
+              },
+            },
+          },
           capabilities: {
             extensions: { [MCP_APP_EXTENSION_ID]: { mimeTypes: [MCP_APP_MIME_TYPE] } },
           },
@@ -369,6 +392,7 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
 
   const acquire = Effect.fnUntraced(function* (
     server: ResolvedMcpServer,
+    catalog: ResolvedMcpServer,
     session?: SessionScope,
     portalKey?: string,
   ) {
@@ -392,7 +416,8 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
             idle: undefined,
           };
           entries.set(key, current);
-          yield* connect(server, key, current, session).pipe(Effect.forkIn(fibers));
+          const catalogKey = connectionKey(configuredMcpServer(catalog));
+          yield* connect(server, key, current, catalogKey, session).pipe(Effect.forkIn(fibers));
         }
         current.inFlight.add(request);
         if (current.idle) {
@@ -432,9 +457,10 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
     use: (client: Client, signal: AbortSignal) => Promise<A>,
     session?: SessionScope,
     portalKey?: string,
+    catalog = server,
   ): Effect.Effect<A, McpClientPoolFailure> =>
     Effect.acquireUseRelease(
-      acquire(server, session, portalKey),
+      acquire(server, catalog, session, portalKey),
       ({ key, entry, request }) =>
         Deferred.await(entry.client).pipe(
           Effect.flatMap((client) =>
@@ -514,6 +540,7 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
         use,
         session,
         portalKey,
+        server,
       );
     const token = yield* auth.accessToken(target).pipe(Effect.mapError(authFailure));
     return yield* send(token).pipe(
@@ -559,6 +586,8 @@ const make = Effect.fn("McpClientPool.make")(function* (options: McpClientPoolOp
   }
 
   return McpClientPool.of({
+    toolsRevision: (server) =>
+      revisions.size === 0 ? 0 : (revisions.get(connectionKey(server)) ?? 0),
     listTools: Effect.fn("McpClientPool.listTools")(function* (server, session) {
       return yield* withClient(server, "listTools", listAllTools, session);
     }),
