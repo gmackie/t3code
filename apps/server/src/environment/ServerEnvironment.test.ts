@@ -79,7 +79,7 @@ const makeServerConfig = Effect.fn(function* (baseDir: string) {
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmentLive", (it) => {
   it.effect.each([true, false])(
-    "only advertises Clef availability when configured (%s)",
+    "advertises Clef setup separately from startup credentials (%s)",
     (configured) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -100,6 +100,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           ),
         );
         expect(descriptor.capabilities.clefRanking).toBe(configured);
+        expect(descriptor.capabilities.clefCredentials).toBe(true);
         expect(JSON.stringify(descriptor)).not.toContain("test-clef-key");
         expect(JSON.stringify(descriptor)).not.toContain(account);
       }),

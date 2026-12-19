@@ -31,6 +31,7 @@ import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import {
+  type ExecutionEnvironmentCapabilities,
   EnvironmentMachineKind,
   EnvironmentName,
   ThreadEnvMode,
@@ -1489,6 +1490,39 @@ const UsageHistoryRetentionDays = Schema.Union([
   Schema.Literal("unlimited"),
 ]);
 
+export const ClefCredentials = Schema.Struct({
+  accountId: Schema.String,
+  apiToken: secretSetting(Schema.String),
+});
+
+export const isClefAccountId = (value: string) => /^[a-f0-9]{32}$/i.test(value);
+export const isClefApiToken = (value: string) => /^[!-~]+$/.test(value);
+
+/** The settings stream carries a redaction marker. The startup capability stays fixed. */
+export function clefRankingSettings(
+  settings: Pick<
+    ServerSettings,
+    "clefCredentials" | "clefRankingEnabled" | "promptSuggestionsEnabled"
+  >,
+  capabilities: Pick<ExecutionEnvironmentCapabilities, "clefRanking" | "clefCredentials">,
+) {
+  const { accountId, apiToken } = settings.clefCredentials;
+  const saved = isClefAccountId(accountId) && apiToken.length > 0;
+  const fromEnv = capabilities.clefRanking === true;
+  // Match the server: an incomplete saved pair must not fall back to a different account.
+  const configured = accountId || apiToken ? saved : fromEnv;
+  return {
+    saved,
+    fromEnv,
+    supportsSetup: capabilities.clefCredentials === true,
+    canRank: settings.promptSuggestionsEnabled && configured,
+    removePatch: {
+      clefCredentials: { accountId: "", apiToken: "" },
+      ...(!fromEnv && settings.clefRankingEnabled ? { clefRankingEnabled: false } : {}),
+    },
+  };
+}
+
 const CloudSpeechCredential = SettingsSecretValue.pipe(
   Schema.withDecodingDefault(Effect.succeed("")),
 );
@@ -1649,6 +1683,9 @@ export const ServerSettings = Schema.Struct({
   /** Claude and Codex predict the next prompt after completed turns. On unless stored false; see `ServerSettingsFullWire`. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   clefRankingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  clefCredentials: ClefCredentials.pipe(
+    Schema.withDecodingDefault(Effect.succeed({ accountId: "", apiToken: "" })),
+  ),
   /** Beta: harnesses compact a thread's context beside the turn. Codex threads follow a change at their next turn. */
   backgroundCompactionEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -2368,6 +2405,7 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   clefRankingEnabled: Schema.optionalKey(Schema.Boolean),
+  clefCredentials: Schema.optionalKey(ClefCredentials),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),
   mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
   dismissedMcpSignIns: Schema.optionalKey(Schema.Array(Schema.String)),

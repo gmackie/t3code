@@ -29,6 +29,7 @@ import {
   ServerSettings,
   ServerSettingsUpdateResult,
   applyServerSettingsWirePatch,
+  clefRankingSettings,
   decodeSparseServerSettings,
   diffServerSettingsWire,
   encodeSparseServerSettings,
@@ -827,18 +828,38 @@ describe("sparse ServerSettings wire encoding", () => {
   });
 
   it("keeps Clef ranking opt-in when receiving old settings or resetting an override", () => {
-    const { clefRankingEnabled: _, ...oldServerWire } = encodeServerSettingsJson(
-      DEFAULT_SERVER_SETTINGS,
-    ) as Record<string, unknown>;
-    expect(decodeServerSettingsUpdateResult(oldServerWire).clefRankingEnabled).toBe(false);
+    const {
+      clefRankingEnabled: _,
+      clefCredentials: _credentials,
+      ...oldServerWire
+    } = encodeServerSettingsJson(DEFAULT_SERVER_SETTINGS) as Record<string, unknown>;
+    const old = decodeServerSettingsUpdateResult(oldServerWire);
+    expect(old.clefRankingEnabled).toBe(false);
+    expect(clefRankingSettings(old, {}).canRank).toBe(false);
+    expect(clefRankingSettings(old, { clefRanking: true })).toMatchObject({
+      canRank: true,
+      supportsSetup: false,
+    });
     const defaults = decodeSparseServerSettings({});
     expect(defaults.clefRankingEnabled).toBe(false);
-    const ranked = { ...defaults, clefRankingEnabled: true };
+    const ranked = {
+      ...defaults,
+      clefRankingEnabled: true,
+      clefCredentials: { accountId: "a".repeat(32), apiToken: "••••••" },
+    };
     expect(decodeSparseServerSettings(encodeSparseServerSettings(ranked)).clefRankingEnabled).toBe(
       true,
     );
-    const reset = diffServerSettingsWire(ranked, defaults);
-    expect(applyServerSettingsWirePatch(ranked, reset).clefRankingEnabled).toBe(false);
+    const saved = applyServerSettingsWirePatch(defaults, diffServerSettingsWire(defaults, ranked));
+    const setup = clefRankingSettings(saved, { clefCredentials: true });
+    expect(setup.canRank).toBe(true);
+    expect(setup.removePatch.clefRankingEnabled).toBe(false);
+    expect(clefRankingSettings(saved, { clefRanking: true }).removePatch).not.toHaveProperty(
+      "clefRankingEnabled",
+    );
+    const reset = applyServerSettingsWirePatch(ranked, diffServerSettingsWire(ranked, defaults));
+    expect(reset.clefRankingEnabled).toBe(false);
+    expect(clefRankingSettings(reset, { clefCredentials: true }).canRank).toBe(false);
   });
 
   it("keeps prompt suggestions off for full settings from servers that predate them", () => {

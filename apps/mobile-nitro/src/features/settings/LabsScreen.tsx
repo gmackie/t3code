@@ -6,11 +6,15 @@ import {
   type AgentFeedbackMode,
   AuthSettingsWriteScope,
   type EnvironmentId,
+  clefRankingSettings,
+  isClefAccountId,
+  isClefApiToken,
   isManagedSettingPath,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
+import { useState } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { environmentPresentations } from "../../state/environments.ts";
@@ -22,11 +26,12 @@ import {
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
-import { GroupedSection } from "../../ui/Grouped.tsx";
+import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { alert, confirmAlert, promptSecrets } from "../../ui/uikit.ts";
 import { ChoiceRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
 
 interface LabsEnvironment {
@@ -217,6 +222,18 @@ function LabsSettings() {
           ))}
         </GroupedSection>
       )}
+      {environments.map((entry) => (
+        <ClefSettings key={`clef:${entry.environmentId}`} environment={entry} />
+      ))}
+      {environments.length > 0 ? (
+        <Note key="clef-note">
+          {m(
+            msg(
+              "Ranking sends the latest exchange and up to five suggestions to Cloudflare. Only the top suggestion appears. Claude makes an extra request. Workers AI charges may apply.",
+            ),
+          )}
+        </Note>
+      ) : null}
       {fastCheckout.length === 0 ? null : (
         <GroupedSection
           key="checkout"
@@ -271,6 +288,119 @@ function LabsSettings() {
         <Note key="empty">{m(msg("Connect an environment to try its betas."))}</Note>
       ) : null}
     </SettingsPage>
+  );
+}
+
+function ClefSettings({ environment }: { readonly environment: LabsEnvironment }) {
+  const m = useMessages();
+  const { environmentId, config, label } = environment;
+  const {
+    settings,
+    managedPolicy,
+    environment: { capabilities },
+  } = config;
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canUpdate = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
+  const [saving, setSaving] = useState(false);
+  const { saved, fromEnv, supportsSetup, canRank, removePatch } = clefRankingSettings(
+    settings,
+    capabilities,
+  );
+  const rankingManaged = isManagedSettingPath(managedPolicy, "clefRankingEnabled");
+  const canManage =
+    canWrite && canUpdate && !isManagedSettingPath(managedPolicy, "clefCredentials");
+  const locked = !canWrite || !canUpdate || saving;
+  const credentialsLocked = !supportsSetup || !canManage || saving;
+  const write = async (patch: ServerSettingsPatch) => {
+    if (locked || (patch.clefCredentials && credentialsLocked)) return;
+    setSaving(true);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.updateSettings,
+      { environmentId, input: { patch } },
+      { reportFailure: false },
+    );
+    setSaving(false);
+    if (result._tag !== "Success") {
+      alert(
+        m(msg("Could not save settings")),
+        m(msg("Check the environment connection and your settings permissions.")),
+      );
+    }
+  };
+  const edit = async () => {
+    const account = m(msg("Cloudflare account ID"));
+    const token = m(msg("Cloudflare API token"));
+    const values = await promptSecrets({
+      title: m(msg`Workers AI · ${{ environment: label }}`),
+      message: m(msg("Use a Cloudflare API token with Workers AI access for this account.")),
+      fields: [
+        { label: account, placeholder: account, secure: false },
+        { label: token, placeholder: token, secure: true },
+      ],
+      confirmText: saved ? m(msg("Replace")) : m(msg("Save")),
+    });
+    if (!values) return;
+    const accountId = values[0]?.trim() ?? "";
+    const apiToken = values[1]?.trim() ?? "";
+    if (!isClefAccountId(accountId))
+      return alert(account, m(msg("Enter a 32-character hexadecimal account ID.")));
+    if (!isClefApiToken(apiToken)) return alert(token, m(msg("Enter a valid API token.")));
+    await write({ clefCredentials: { accountId, apiToken } });
+  };
+  const remove = async () => {
+    const confirmed = await confirmAlert({
+      title: m(msg`Remove Workers AI credentials from ${{ environment: label }}?`),
+      message: fromEnv
+        ? m(msg("Ranking will use the server’s environment variables."))
+        : m(msg("This turns off ranking for everyone on this server.")),
+      confirmTitle: m(msg("Remove")),
+      destructive: true,
+    });
+    if (confirmed) await write(removePatch);
+  };
+  return (
+    <GroupedSection title={m(msg`Prompt suggestions · ${{ environment: label }}`)}>
+      <ToggleRow
+        title={m(msg("Suggest next prompt"))}
+        value={settings.promptSuggestionsEnabled}
+        disabled={locked || isManagedSettingPath(managedPolicy, "promptSuggestionsEnabled")}
+        onChange={(value) => void write({ promptSuggestionsEnabled: value })}
+      />
+      <ToggleRow
+        title={m(msg("Rank suggestions with Clef 2"))}
+        value={settings.clefRankingEnabled}
+        disabled={locked || rankingManaged || (!settings.clefRankingEnabled && !canRank)}
+        onChange={(value) => void write({ clefRankingEnabled: value })}
+      />
+      <GroupedRow
+        icon="cloud"
+        title={saved || fromEnv ? m(msg("Manage Workers AI")) : m(msg("Set up Workers AI"))}
+        subtitle={
+          !supportsSetup
+            ? m(msg("Update this server to configure Workers AI here."))
+            : !canManage
+              ? m(msg("Ask a server administrator to manage these credentials."))
+              : saved
+                ? m(msg("API token saved"))
+                : fromEnv
+                  ? m(msg("Using server environment variables"))
+                  : m(msg("Add your Cloudflare account ID and API token."))
+        }
+        disabled={credentialsLocked}
+        onPress={() => void edit()}
+      />
+      {saved ? (
+        <GroupedRow
+          icon="trash"
+          title={m(msg("Remove Workers AI credentials"))}
+          disabled={
+            credentialsLocked || (rankingManaged && removePatch.clefRankingEnabled !== undefined)
+          }
+          onPress={() => void remove()}
+        />
+      ) : null}
+    </GroupedSection>
   );
 }
 

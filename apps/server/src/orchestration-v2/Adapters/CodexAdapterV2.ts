@@ -7,7 +7,7 @@ import {
 } from "../../provider/CodexThreadRevert.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
-import { clefConfig } from "../../clefConfig.ts";
+import { resolveClefConfig } from "../../clefConfig.ts";
 import { rankPromptSuggestions } from "./clefRanking.ts";
 import {
   canRankPrompt,
@@ -2489,6 +2489,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         ),
       );
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const clefConfig = resolveClefConfig(serverSettings);
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
@@ -3122,12 +3123,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             if (isDelegatedAppThread(context.input.appThread)) return;
             const mode = yield* suggestionMode;
             if (mode === "off") return;
-            const config =
-              mode === "clef" && canRankPrompt(context.input) ? yield* clefConfig : undefined;
+            const rank =
+              mode === "clef" && canRankPrompt(context.input) && (yield* clefConfig) !== undefined;
             const response = yield* client.raw.request("thread/sample", {
               threadId: nativeThreadId,
               expectedTurnId: context.nativeTurnId,
-              prompt: config ? CODEX_RANKED_PROMPT : CODEX_PROMPT_SUGGESTION_PROMPT,
+              prompt: rank ? CODEX_RANKED_PROMPT : CODEX_PROMPT_SUGGESTION_PROMPT,
               effort: "low",
             });
             const sample = yield* decodeCodexThreadSampleResponse(response);
@@ -3136,16 +3137,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const raw = sample.text ?? "";
             const candidates = usablePromptCandidates(
               context.input,
-              config ? parsePromptCandidates(raw) : [raw],
+              rank ? parsePromptCandidates(raw) : [raw],
             );
             if (!candidates.length || (yield* suggestionMode) !== mode) return;
-            const [text] = config
-              ? yield* rankPromptSuggestions(config, {
+            const [text] = rank
+              ? yield* rankPromptSuggestions(yield* clefConfig, {
                   ...suggestionContext(context.input, answer),
                   candidates,
                 })
               : candidates;
-            if (!text || (config && (yield* suggestionMode) !== mode)) return;
+            if (!text || (rank && (yield* suggestionMode) !== mode)) return;
             yield* emitProviderEvent({
               type: "prompt_suggestion.updated",
               driver: CODEX_PROVIDER,

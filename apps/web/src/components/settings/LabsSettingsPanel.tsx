@@ -9,6 +9,7 @@ import { FlaskConicalIcon } from "lucide-react";
 import { useState } from "react";
 import {
   AgentFeedbackMode,
+  clefRankingSettings,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
 } from "@t3tools/contracts";
@@ -26,6 +27,7 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-fi
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
+import { WorkersAiSettings } from "./WorkersAiSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
 import {
   SettingResetButton,
@@ -381,35 +383,63 @@ function ClefRankingRow() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const gt = useGT();
-  const configured =
+  const canEnable =
     connectedEnvironments.length > 0 &&
     connectedEnvironments.every(
-      (environment) => environment.serverConfig?.environment.capabilities.clefRanking === true,
+      ({ serverConfig }) =>
+        serverConfig &&
+        clefRankingSettings(serverConfig.settings, serverConfig.environment.capabilities).canRank,
     );
+  const suggestionsEnabled = connectedEnvironments.every(
+    ({ serverConfig }) => serverConfig?.settings.promptSuggestionsEnabled,
+  );
   const mixed = useScopedSettingsMixed(["clefRankingEnabled"]);
   return (
     <SettingsRow
       serverScoped
       {...searchableSetting("clef-ranking")}
       settingKeys={["clefRankingEnabled"]}
-      description={gt`With Suggest next prompt on, send the latest exchange and five suggestions to Cloudflare Clef 2. Only the best appears. Claude uses an extra request.`}
+      description={gt`Ranking sends the latest exchange and up to five suggestions to Cloudflare. Only the top suggestion appears. Claude makes an extra request. Workers AI charges may apply.`}
       control={
         <ScopedSwitch
           settingKeys={["clefRankingEnabled"]}
           checked={settings.clefRankingEnabled}
-          disabled={!configured && !settings.clefRankingEnabled && !mixed}
+          disabled={!canEnable && !settings.clefRankingEnabled && !mixed}
           onCheckedChange={(checked) =>
-            updateSettings({ clefRankingEnabled: configured && checked })
+            updateSettings({ clefRankingEnabled: canEnable && checked })
           }
           aria-label={gt`Rank suggestions with Clef 2`}
         />
       }
     >
-      {!configured ? (
-        <p className="text-sm text-muted-foreground">
-          <T>Configure Workers AI on each selected server to use ranking.</T>
-        </p>
-      ) : null}
+      <div className="grid gap-2 py-2">
+        {connectedEnvironments.map(({ environmentId, label, serverConfig }) =>
+          serverConfig ? (
+            <WorkersAiSettings
+              key={environmentId}
+              environmentId={environmentId}
+              label={label}
+              config={serverConfig}
+            />
+          ) : null,
+        )}
+        {!suggestionsEnabled && (
+          <p className="text-xs text-muted-foreground">
+            <T>
+              Turn on{" "}
+              <Link
+                to="/settings/threads"
+                hash="prompt-suggestions"
+                search={(current) => current}
+                className="underline underline-offset-2"
+              >
+                Suggest next prompt
+              </Link>{" "}
+              for each selected server to use ranking.
+            </T>
+          </p>
+        )}
+      </div>
     </SettingsRow>
   );
 }

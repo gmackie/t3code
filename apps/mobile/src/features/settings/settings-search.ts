@@ -199,6 +199,13 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`start from remote`,
   ],
   SettingsLabs: [
+    "Cloudflare",
+    "Workers AI",
+    "Clef 2",
+    msg("Rank suggestions with Clef 2"),
+    msg("Suggest next prompt"),
+    msg("Cloudflare account ID"),
+    msg("Cloudflare API token"),
     msg({ context: "settings search keyword" })`beta`,
     msg({ context: "settings search keyword" })`boring sidebar`,
     msg({ context: "settings search keyword" })`group by project`,

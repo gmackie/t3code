@@ -21,6 +21,8 @@ import {
   type ServerSettingsPatch,
   type ManagedPolicySummary,
   globalIdleCompaction,
+  isClefAccountId,
+  isClefApiToken,
   isSecretReference,
   type SecretReference,
   withIdleCompaction,
@@ -822,6 +824,7 @@ function fallbackTextGenerationProvider(
 
 const ATOMIC_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "backgroundActivity",
+  "clefCredentials",
   "automaticGitFetchInterval",
   "providerHealthRefreshInterval",
   "sourceControlWriterModelSelection",
@@ -1513,7 +1516,7 @@ const make = Effect.gen(function* () {
   };
 
   const updateAndPersistSettings = <E>(
-    patch: unknown,
+    patch: ServerSettingsPatch,
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError | E>,
   ): Effect.Effect<ServerSettings, ServerSettingsError | E> =>
     writeSemaphore.withPermits(1)(
@@ -1535,6 +1538,18 @@ const make = Effect.gen(function* () {
             withEchoedSecretReferences(current, yield* update(current)),
           ),
         );
+        if (patch.clefCredentials !== undefined) {
+          const { accountId, apiToken } = patch.clefCredentials;
+          const clear = accountId === "" && apiToken === "";
+          const keep =
+            apiToken === SECRET_REDACTED &&
+            accountId === current.clefCredentials.accountId &&
+            current.clefCredentials.apiToken !== "";
+          const valid = isClefAccountId(accountId) && (keep || isClefApiToken(apiToken));
+          if (!clear && !valid) {
+            return yield* new ServerSettingsError({ settingsPath, operation: "normalize" });
+          }
+        }
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
         const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
         if (vetted._tag === "Locked") {

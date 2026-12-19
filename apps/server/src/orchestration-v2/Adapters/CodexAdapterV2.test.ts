@@ -1,4 +1,4 @@
-import * as ConfigProvider from "effect/ConfigProvider";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { CODEX_RANKED_PROMPT } from "./promptSuggestion.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
@@ -3424,6 +3424,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           undefined,
           Effect.succeed(mode),
         );
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({
+          clefCredentials: { accountId: "a".repeat(32), apiToken: "saved-test-token" },
+        });
         const turnInput = makeCodexTestTurnInput({
           threadId: harness.threadId,
           providerThread: harness.providerThread,
@@ -3453,6 +3457,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           const body = JSON.parse(String(init?.body));
           const valid =
             mode === "clef" &&
+            new Headers(init?.headers).get("authorization") === "Bearer saved-test-token" &&
             body.state.user === "Add a subtract function." &&
             body.state.assistant === "Added subtract." &&
             body.questions.next.criteria.s5 === "add tests for subtract" &&
@@ -3470,19 +3475,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             },
           });
         }),
-        Effect.provide(
-          Layer.merge(
-            ConfigProvider.layer(
-              ConfigProvider.fromEnv({
-                env: {
-                  T3CODE_CLEF_ACCOUNT_ID: "a".repeat(32),
-                  T3CODE_CLEF_API_TOKEN: "test-token",
-                },
-              }),
-            ),
-            layerAdapterTest,
-          ),
-        ),
+        Effect.provide(Layer.merge(ServerSettings.layerTest(), layerAdapterTest)),
       ),
   );
 

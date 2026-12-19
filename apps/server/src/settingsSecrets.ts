@@ -1,6 +1,7 @@
 import {
   AntigravitySettings,
   ClaudeSettings,
+  ClefCredentials,
   CloudSpeechCredentials,
   CodexSettings,
   EasDeviceHostConfig,
@@ -42,6 +43,7 @@ const providerSecretFields = new Map([
 ]);
 const usageLimitSecretFields = secretSettingsFields(UsageLimitSourceConfig);
 const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
+const clefSecretFields = secretSettingsFields(ClefCredentials);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
 const simlockDeviceHostSecretFields = secretSettingsFields(SimlockDeviceHostConfig);
@@ -243,6 +245,11 @@ function mapSecretFieldGroups(
 
   return {
     ...settings,
+    clefCredentials: mapFields(
+      settings.clefCredentials,
+      clefSecretFields,
+      (field) => `clef-${field}`,
+    ) as ServerSettings["clefCredentials"],
     cloudSpeechCredentials: mapFields(
       settings.cloudSpeechCredentials,
       voiceSecretFields,
