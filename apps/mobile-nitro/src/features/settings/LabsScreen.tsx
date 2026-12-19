@@ -1,10 +1,14 @@
-import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
+import {
+  backgroundCompactionDescription,
+  managedCapabilityDenial,
+} from "@t3tools/client-runtime/contract-labels";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   type AgentFeedbackMode,
   AuthSettingsWriteScope,
+  DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
+  MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
   type EnvironmentId,
   clefRankingSettings,
   isClefAccountId,
@@ -17,7 +21,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { useState } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { environmentPresentations } from "../../state/environments.ts";
+import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import {
   preferencesAtom,
   preferencesLoadedAtom,
@@ -31,19 +35,21 @@ import { Icon } from "../../ui/Icon.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, confirmAlert, promptSecrets } from "../../ui/uikit.ts";
+import { alert, confirmAlert, prompt, promptSecrets } from "../../ui/uikit.ts";
 import { ChoiceRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
-
-interface LabsEnvironment {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly config: EnvironmentServerConfig;
-}
+import { type SettingsTarget, useSettingsScopeFilter } from "./EnvironmentPicker.tsx";
+import { parseWorkflowSkippedRunsKept } from "./scopedServerSettings.ts";
+import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 type MachineBetaSetting =
   | "fastWorktreeCheckout"
   | "threadGroupsEnabled"
-  | "backgroundCompactionEnabled";
+  | "backgroundCompactionEnabled"
+  | "guestSharingEnabled"
+  | "workflowsEnabled"
+  | "mcpGatewayEnabled"
+  | "simlockDeviceHostsEnabled"
+  | "agentDevicesAvoidLocal";
 
 const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   readonly mode: AgentFeedbackMode;
@@ -68,22 +74,6 @@ const updateSettings = (environmentId: EnvironmentId, patch: ServerSettingsPatch
     environmentId,
     input: { patch },
   });
-
-function useConnectedEnvironments(): ReadonlyArray<LabsEnvironment> {
-  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
-  const environments: LabsEnvironment[] = [];
-  for (const [environmentId, presentation] of presentations) {
-    if (presentation.connection.phase !== "connected" || presentation.serverConfig === null) {
-      continue;
-    }
-    environments.push({
-      environmentId,
-      label: presentation.entry.target.label,
-      config: presentation.serverConfig,
-    });
-  }
-  return environments;
-}
 
 /** apps/mobile's Labs page: per-machine betas, each machine's own setting deciding. */
 export function LabsScreen() {
@@ -176,16 +166,46 @@ function LabsWarningPoint(props: {
 function LabsSettings() {
   const m = useMessages();
   const boringSidebarEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.boringSidebarEnabled);
-  const environments = useConnectedEnvironments();
+  const { selectedTargets: environments, availableTargets, selectAll } = useSettingsScopeFilter();
+  const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
+  const signedIn = useAtomValue(cloudAccountAtom) !== null;
   const threadGroups = environments.filter(
-    (entry) => entry.config.environment.capabilities.threadGroups,
+    (entry) => entry.serverConfig.environment.capabilities.threadGroups,
   );
   const fastCheckout = environments.filter(
-    (entry) => entry.config.environment.capabilities.fastWorktreeCheckout === true,
+    (entry) => entry.serverConfig.environment.capabilities.fastWorktreeCheckout === true,
   );
   const feedback = environments.filter(
-    (entry) => entry.config.environment.capabilities.agentFeedback === true,
+    (entry) => entry.serverConfig.environment.capabilities.agentFeedback === true,
   );
+  const betaSection = (
+    setting: MachineBetaSetting,
+    title: string,
+    footer: string,
+    targets = environments,
+  ) => {
+    if (targets.length === 0) return null;
+    const needsSignIn = setting === "guestSharingEnabled" && (!accountLoaded || !signedIn);
+    return (
+      <GroupedSection key={setting} title={m(msg`Beta: ${{ feature: title }}`)} footer={footer}>
+        {targets.map((entry) => (
+          <MachineBetaRow
+            key={entry.environmentId}
+            environment={entry}
+            setting={setting}
+            needsSignIn={needsSignIn}
+          />
+        ))}
+        {needsSignIn ? (
+          <GroupedRow
+            title={m(msg`Sign in to ${{ product: "T3 Connect" }}`)}
+            disabled={!accountLoaded}
+            onPress={openAccount}
+          />
+        ) : null}
+      </GroupedSection>
+    );
+  };
   return (
     <SettingsPage>
       <GroupedSection
@@ -203,24 +223,38 @@ function LabsSettings() {
           onChange={(value) => void savePreferences({ boringSidebarEnabled: value })}
         />
       </GroupedSection>
-      {threadGroups.length === 0 ? null : (
-        <GroupedSection
-          key="groups"
-          title={m(msg`Beta: ${{ feature: m(msg("Thread groups")) }}`)}
-          footer={m(
-            msg(
-              "Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Create and edit groups on web or desktop.",
-            ),
-          )}
-        >
-          {threadGroups.map((entry) => (
-            <MachineBetaRow
-              key={entry.environmentId}
-              environment={entry}
-              setting="threadGroupsEnabled"
-            />
-          ))}
-        </GroupedSection>
+      {betaSection(
+        "threadGroupsEnabled",
+        m(msg("Thread groups")),
+        m(
+          msg(
+            "Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Create and edit groups on web or desktop.",
+          ),
+        ),
+        threadGroups,
+      )}
+      {betaSection(
+        "guestSharingEnabled",
+        m(msg("Guest links")),
+        m(
+          msg(
+            "Share a thread through gmackonnect with a guest who can watch live and send messages for you to approve. Turning this off stops all guest links.",
+          ),
+        ),
+      )}
+      {betaSection(
+        "workflowsEnabled",
+        m(msg("Workflows")),
+        m(
+          msg(
+            "Run workflows from this server’s T3 home folder. Turning this off pauses runs until you turn it back on.",
+          ),
+        ),
+      )}
+      {environments.map((entry) =>
+        entry.serverConfig.settings.workflowsEnabled ? (
+          <WorkflowRetention key={`retention:${entry.environmentId}`} environment={entry} />
+        ) : null,
       )}
       {environments.map((entry) => (
         <ClefSettings key={`clef:${entry.environmentId}`} environment={entry} />
@@ -234,39 +268,47 @@ function LabsSettings() {
           )}
         </Note>
       ) : null}
-      {fastCheckout.length === 0 ? null : (
-        <GroupedSection
-          key="checkout"
-          title={m(msg`Beta: ${{ feature: m(msg("Fast worktree checkout")) }}`)}
-          footer={m(
-            msg(
-              "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
-            ),
-          )}
-        >
-          {fastCheckout.map((entry) => (
-            <MachineBetaRow
-              key={entry.environmentId}
-              environment={entry}
-              setting="fastWorktreeCheckout"
-            />
-          ))}
-        </GroupedSection>
+      {betaSection(
+        "fastWorktreeCheckout",
+        m(msg("Fast worktree checkout")),
+        m(
+          msg(
+            "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
+          ),
+        ),
+        fastCheckout,
       )}
-      {environments.length === 0 ? null : (
-        <GroupedSection
-          key="compaction"
-          title={m(msg`Beta: ${{ feature: m(msg("Background compaction")) }}`)}
-          footer={m(backgroundCompactionDescription)}
-        >
-          {environments.map((entry) => (
-            <MachineBetaRow
-              key={entry.environmentId}
-              environment={entry}
-              setting="backgroundCompactionEnabled"
-            />
-          ))}
-        </GroupedSection>
+      {betaSection(
+        "mcpGatewayEnabled",
+        m(msg("MCP gateway")),
+        m(
+          msg(
+            "Let T3 Code sign agents in to HTTP MCP servers. Open threads switch over when their agent restarts.",
+          ),
+        ),
+      )}
+      {betaSection(
+        "simlockDeviceHostsEnabled",
+        m(msg("Simlock device hosts")),
+        m(
+          msg(
+            "Use a Simlock pool configured in Devices on web or desktop. This feature is in alpha.",
+          ),
+        ),
+      )}
+      {betaSection(
+        "agentDevicesAvoidLocal",
+        m(msg("Keep agents on the Simlock pool")),
+        m(
+          msg(
+            "When Simlock is on, agents try the pool, then SSH hosts, before local devices unless you request one by name.",
+          ),
+        ),
+      )}
+      {betaSection(
+        "backgroundCompactionEnabled",
+        m(msg("Background compaction")),
+        m(backgroundCompactionDescription),
       )}
       {feedback.map((entry) => (
         <AgentFeedbackSection
@@ -285,31 +327,36 @@ function LabsSettings() {
         </Note>
       )}
       {environments.length === 0 ? (
-        <Note key="empty">{m(msg("Connect an environment to try its betas."))}</Note>
+        <Note key="empty">
+          {m(msg("Connect an environment or select one in the filter to see server settings."))}
+        </Note>
+      ) : null}
+      {environments.length === 0 && availableTargets.length > 0 ? (
+        <GroupedSection key="select-all">
+          <GroupedRow title={m(msg("All environments"))} onPress={selectAll} />
+        </GroupedSection>
       ) : null}
     </SettingsPage>
   );
 }
 
-function ClefSettings({ environment }: { readonly environment: LabsEnvironment }) {
+function ClefSettings({ environment }: { readonly environment: SettingsTarget }) {
   const m = useMessages();
-  const { environmentId, config, label } = environment;
+  const { environmentId, serverConfig: config, label } = environment;
   const {
     settings,
     managedPolicy,
     environment: { capabilities },
   } = config;
-  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const canUpdate = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
+  const writable = useSettingsWritable(environmentId);
   const [saving, setSaving] = useState(false);
   const { saved, fromEnv, supportsSetup, canRank, removePatch } = clefRankingSettings(
     settings,
     capabilities,
   );
   const rankingManaged = isManagedSettingPath(managedPolicy, "clefRankingEnabled");
-  const canManage =
-    canWrite && canUpdate && !isManagedSettingPath(managedPolicy, "clefCredentials");
-  const locked = !canWrite || !canUpdate || saving;
+  const canManage = writable && !isManagedSettingPath(managedPolicy, "clefCredentials");
+  const locked = !writable || saving;
   const credentialsLocked = !supportsSetup || !canManage || saving;
   const write = async (patch: ServerSettingsPatch) => {
     if (locked || (patch.clefCredentials && credentialsLocked)) return;
@@ -404,40 +451,101 @@ function ClefSettings({ environment }: { readonly environment: LabsEnvironment }
   );
 }
 
+function useSettingsWritable(environmentId: EnvironmentId) {
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canUpdate = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
+  return canWrite && canUpdate;
+}
+
 function MachineBetaRow(props: {
-  readonly environment: LabsEnvironment;
+  readonly environment: SettingsTarget;
   readonly setting: MachineBetaSetting;
+  readonly needsSignIn: boolean;
 }) {
   const { environment, setting } = props;
   const m = useMessages();
-  const writable = useEnvironmentScope(environment.environmentId, AuthSettingsWriteScope);
-  const policy = environment.config.managedPolicy;
-  const managed = isManagedSettingPath(policy, setting);
+  const writable = useSettingsWritable(environment.environmentId);
+  const { managedPolicy: policy, settings } = environment.serverConfig;
+  const enabled = settings[setting] === true;
+  const denied = isManagedSettingPath(policy, setting)
+    ? m(msg`Managed by ${{ organization: policy?.organization }}.`)
+    : setting === "guestSharingEnabled" && !enabled
+      ? managedCapabilityDenial(policy, "connect", m)
+      : undefined;
   return (
     <ToggleRow
       title={environment.label}
-      {...(managed
-        ? {
-            description: m(msg`Managed by ${{ organization: policy?.organization }}.`),
-          }
-        : {})}
-      value={environment.config.settings[setting] === true}
-      disabled={managed || !writable}
+      description={denied}
+      value={enabled}
+      disabled={denied !== undefined || !writable || (!enabled && props.needsSignIn)}
       onChange={(value) => updateSettings(environment.environmentId, { [setting]: value })}
     />
   );
 }
 
+function WorkflowRetention({ environment }: { readonly environment: SettingsTarget }) {
+  const m = useMessages();
+  const { environmentId, label, serverConfig } = environment;
+  const writable = useSettingsWritable(environmentId);
+  const managed = isManagedSettingPath(serverConfig.managedPolicy, "workflowSkippedRunsKept");
+  const kept = serverConfig.settings.workflowSkippedRunsKept;
+  const title = m(msg("Skipped runs kept"));
+  const edit = async () => {
+    const input = await prompt({ title, initialValue: String(kept), confirmText: m(msg("Save")) });
+    if (input === undefined) return;
+    const value = parseWorkflowSkippedRunsKept(input);
+    if (value === null) {
+      return alert(
+        title,
+        m(msg`Enter a whole number from 0 to ${{ max: MAX_WORKFLOW_SKIPPED_RUNS_KEPT }}.`),
+      );
+    }
+    if (value !== kept) updateSettings(environmentId, { workflowSkippedRunsKept: value });
+  };
+  return (
+    <GroupedSection
+      title={label}
+      footer={m(
+        msg("Choose how many skipped runs each workflow keeps. Older skipped runs are deleted."),
+      )}
+    >
+      <GroupedRow
+        title={title}
+        detail={String(kept)}
+        subtitle={
+          managed
+            ? m(msg`Managed by ${{ organization: serverConfig.managedPolicy?.organization }}.`)
+            : undefined
+        }
+        disabled={managed || !writable}
+        onPress={() => void edit()}
+      />
+      {kept !== DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT ? (
+        <GroupedRow
+          title={m(msg("Reset skipped runs kept"))}
+          detail={String(DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT)}
+          disabled={managed || !writable}
+          onPress={() =>
+            updateSettings(environmentId, {
+              workflowSkippedRunsKept: DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
+            })
+          }
+        />
+      ) : null}
+    </GroupedSection>
+  );
+}
+
 function AgentFeedbackSection(props: {
-  readonly environment: LabsEnvironment;
+  readonly environment: SettingsTarget;
   readonly single: boolean;
 }) {
   const { environment } = props;
   const m = useMessages();
-  const writable = useEnvironmentScope(environment.environmentId, AuthSettingsWriteScope);
-  const policy = environment.config.managedPolicy;
+  const writable = useSettingsWritable(environment.environmentId);
+  const policy = environment.serverConfig.managedPolicy;
   const managed = isManagedSettingPath(policy, "agentFeedback");
-  const mode = environment.config.settings.agentFeedback.mode;
+  const mode = environment.serverConfig.settings.agentFeedback.mode;
   return (
     <GroupedSection
       title={

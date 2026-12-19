@@ -7,6 +7,7 @@ import {
   isManagedSettingPath,
   isNullableProjectSettingsOverride,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type EnvironmentId,
@@ -64,6 +65,13 @@ export function clampAutoSettleDays(value: number): number {
     MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
     Math.max(MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS, Math.round(value)),
   );
+}
+
+export function parseWorkflowSkippedRunsKept(input: string): number | null {
+  const text = input.trim();
+  if (!/^\d+$/.test(text)) return null;
+  const value = Number(text);
+  return value <= MAX_WORKFLOW_SKIPPED_RUNS_KEPT ? value : null;
 }
 
 export function toggleSettingsEnvironment(
