@@ -165,6 +165,13 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`restore`,
     msg({ context: "settings search keyword" })`unarchive`,
   ],
+  SettingsGmackoPortal: [
+    "oauth",
+    "gatekeeper",
+    "gmackonnect",
+    msg({ context: "settings search keyword" })`tool disclosure`,
+    msg({ context: "settings search keyword" })`cloud tools`,
+  ],
   SettingsProviderAccounts: [
     msg({ context: "settings search keyword" })`provider accounts`,
     "codex",

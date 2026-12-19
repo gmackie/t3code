@@ -282,6 +282,9 @@ export const McpOAuthStatusResult = Schema.Record(McpServerName, McpOAuthStatus)
 export type McpOAuthStatusResult = typeof McpOAuthStatusResult.Type;
 
 const portalId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+const portalGrantId = Schema.String.check(Schema.isPattern(/^[^\s\p{Cc}]{1,256}$/u));
+const portalTool = Schema.String.check(Schema.isPattern(/^[\w.-]{1,128}$/u));
+const portalTools = Schema.Array(portalTool).check(Schema.isMaxLength(200));
 const portalField = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 const portalEntry = { id: portalId, label: portalField, enabled: Schema.Boolean };
 
@@ -293,7 +296,14 @@ export const GmackoPortalInput = Schema.Union([
     id: portalId,
     enabled: Schema.Boolean,
   }),
-  Schema.Struct({ endpoint: portalField, action: Schema.Literal("revoke"), id: portalId }),
+  Schema.Struct({
+    endpoint: portalField,
+    action: Schema.Literal("tool"),
+    id: portalId,
+    tool: portalTool,
+    enabled: Schema.Boolean,
+  }),
+  Schema.Struct({ endpoint: portalField, action: Schema.Literal("revoke"), id: portalGrantId }),
 ]);
 export type GmackoPortalInput = typeof GmackoPortalInput.Type;
 
@@ -302,13 +312,22 @@ export const GmackoPortalStatus = Schema.Struct({
   connections: Schema.Array(
     Schema.Struct({
       ...portalEntry,
-      tools: Schema.Array(portalId).check(Schema.isMaxLength(200)),
+      tools: portalTools,
+      /** Managers see all reviewed tools, including paused ones. Others see only eligible tools. */
+      pausedTools: Schema.optionalKey(portalTools),
+      /** Gatekeeper policy can limit availability even for tools the user has enabled. */
+      eligibleTools: Schema.optionalKey(portalTools),
+      effects: Schema.optionalKey(
+        Schema.Record(portalTool, Schema.Literals(["read", "write", "destructive"])).check(
+          Schema.isMaxProperties(200),
+        ),
+      ),
     }),
   ).check(Schema.isMaxLength(128)),
   environments: Schema.Array(Schema.Struct(portalEntry)).check(Schema.isMaxLength(128)),
   grants: Schema.Array(
     Schema.Struct({
-      id: portalId,
+      id: portalGrantId,
       clientId: portalField,
       revoked: Schema.Boolean,
     }),
@@ -329,6 +348,7 @@ export const GmackoPortalStatus = Schema.Struct({
     }),
   ),
   canManageConnections: Schema.Boolean,
+  canManageTools: Schema.optionalKey(Schema.Boolean),
   canManageEnvironments: Schema.Boolean,
   canRevoke: Schema.Boolean,
 });

@@ -1,12 +1,15 @@
 import type { ProjectId, ResolvedMcpServer, ThreadId } from "@t3tools/contracts";
+import { GMACKO_SERVER } from "@t3tools/shared/gmackoPortal";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
+import * as GmackoPortalRelay from "./GmackoPortalRelay.ts";
 import { ROUTE_NAME, routeTool } from "./GmackoRoute.ts";
 import * as McpClientPool from "./McpClientPool.ts";
 import type { McpThreadCaller, McpThreadInvocationScope } from "./McpInvocationContext.ts";
@@ -16,6 +19,7 @@ export interface PortalAccess {
   readonly cwd: string;
   readonly projectId?: ProjectId;
   readonly servers: ReadonlyArray<ResolvedMcpServer>;
+  readonly allowRelay?: boolean;
   readonly readOnly: boolean;
   readonly allowBatch: boolean;
   readonly requestSignIn?: (server: string) => Effect.Effect<void>;
@@ -66,7 +70,15 @@ const canList = (tool: McpClientPool.McpPoolTool, access: PortalAccess) => {
   );
 };
 
-const fleetClient = (server: ResolvedMcpServer, permission: "fleet:read" | "fleet:manage") =>
+type Target =
+  | ResolvedMcpServer
+  | {
+      readonly name: typeof GMACKO_SERVER;
+      readonly relay: GmackoPortalRelay.GmackoPortalRelay["Service"];
+    };
+
+const fleetClient = (server: Target, permission: "fleet:read" | "fleet:manage") =>
+  "transport" in server &&
   server.transport.type === "http" &&
   server.transport.url.startsWith("https://") &&
   server.transport.auth?.scopes.includes(permission);
@@ -79,6 +91,23 @@ const unavailable = () =>
 const decodeResult = Schema.decodeUnknownEffect(McpSchema.CallToolResult);
 const make = Effect.gen(function* () {
   const pool = yield* McpClientPool.McpClientPool;
+  const relay = Option.getOrUndefined(
+    yield* Effect.serviceOption(GmackoPortalRelay.GmackoPortalRelay),
+  );
+  const allowsRelay = (access: PortalAccess) =>
+    access.allowRelay && !access.servers.some((server) => server.name === GMACKO_SERVER);
+  const targets = (access: PortalAccess): ReadonlyArray<Target> =>
+    relay && allowsRelay(access)
+      ? [...access.servers, { name: GMACKO_SERVER, relay }]
+      : access.servers;
+  const stillAllowed = (target: Target, access: PortalAccess) =>
+    "relay" in target
+      ? allowsRelay(access)
+      : access.servers.some(
+          (candidate) =>
+            candidate.name === target.name &&
+            JSON.stringify(candidate.transport) === JSON.stringify(target.transport),
+        );
   const bindings = new Map<ThreadId, Binding>();
   const retire = Effect.fnUntraced(function* (binding: Binding) {
     if (bindings.get(binding.owner.threadId) === binding) bindings.delete(binding.owner.threadId);
@@ -112,6 +141,19 @@ const make = Effect.gen(function* () {
     const binding = bindings.get(id);
     if (binding) yield* retire(binding);
   });
+  // The listing and call share the exact target, including the relay's grant version.
+  const list = Effect.fnUntraced(function* (
+    server: Target,
+    session: Parameters<typeof pool.listTools>[1],
+  ) {
+    if ("relay" in server) return yield* server.relay.list;
+    const tools = yield* pool.listTools(server, session);
+    return {
+      tools,
+      call: (name: string, args: Record<string, unknown>) =>
+        pool.callTool(server, { name, arguments: args }, session),
+    };
+  });
   return McpPortal.of({
     bind: Effect.fn("McpPortal.bind")(function* (owner, access, refresh) {
       const previous = bindings.get(owner.threadId);
@@ -143,9 +185,8 @@ const make = Effect.gen(function* () {
       if (!source) return empty;
       const { binding, access, session } = source;
       const prefix = /^([a-z][a-z0-9_-]*)\.\S+$/i.exec(query.trim())?.[1]?.toLowerCase();
-      const servers = prefix
-        ? access.servers.filter((server) => server.name === prefix)
-        : access.servers;
+      const all = targets(access);
+      const servers = prefix ? all.filter((server) => server.name === prefix) : all;
       if (servers.length === 0) return empty;
       const catalogs = new Map<string, ReadonlyArray<McpClientPool.McpPoolTool>>();
       const needsAuth = new Set<string>();
@@ -153,10 +194,10 @@ const make = Effect.gen(function* () {
       yield* Effect.forEach(
         servers,
         (server) =>
-          pool.listTools(server, session).pipe(
+          list(server, session).pipe(
             Effect.match({
-              onSuccess: (tools) => {
-                catalogs.set(server.name, tools);
+              onSuccess: (catalog) => {
+                catalogs.set(server.name, catalog?.tools ?? []);
               },
               onFailure: (error) => {
                 if (error._tag === "McpServerNeedsAuthError") needsAuth.add(server.name);
@@ -176,14 +217,7 @@ const make = Effect.gen(function* () {
       const tools: SearchableTool[] = [];
       const unavailableServers: string[] = [];
       for (const server of servers) {
-        if (
-          !live.access.servers.some(
-            (candidate) =>
-              candidate.name === server.name &&
-              JSON.stringify(candidate.transport) === JSON.stringify(server.transport),
-          )
-        )
-          continue;
+        if (!stillAllowed(server, live.access)) continue;
         const catalog = catalogs.get(server.name);
         if (catalog === undefined) {
           if (
@@ -221,13 +255,14 @@ const make = Effect.gen(function* () {
       const source = yield* current(scope);
       if (index <= 0 || !source) return yield* unavailable();
       const { binding, session, access } = source;
-      const server = access.servers.find((entry) => entry.name === name.slice(0, index));
+      const server = targets(access).find((entry) => entry.name === name.slice(0, index));
       if (!server || (name === ROUTE_NAME && (!fleetClient(server, "fleet:read") || batch)))
         return yield* unavailable();
       const toolName = name.slice(index + 1);
       const dispatch = Effect.gen(function* () {
-        const tools = yield* pool.listTools(server, session);
-        const tool = tools.find((candidate) => candidate.name === toolName);
+        const catalog = yield* list(server, session);
+        if (!catalog) return yield* unavailable();
+        const tool = catalog.tools.find((candidate) => candidate.name === toolName);
         // A server can change its catalog while the call is waiting. Recheck the live
         // thread and the exact target after discovery, including per-call mode limits.
         const live = yield* current(scope);
@@ -238,11 +273,7 @@ const make = Effect.gen(function* () {
           live.session.projectId !== session.projectId ||
           !tool ||
           !canList(tool, live.access) ||
-          !live.access.servers.some(
-            (candidate) =>
-              candidate.name === server.name &&
-              JSON.stringify(candidate.transport) === JSON.stringify(server.transport),
-          )
+          !stillAllowed(server, live.access)
         ) {
           return yield* unavailable();
         }
@@ -259,7 +290,12 @@ const make = Effect.gen(function* () {
             message: "Use tool_call for this operation so the provider can request approval.",
           });
         }
-        const result = yield* pool.callTool(server, { name: toolName, arguments: args }, session);
+        const result = yield* catalog.call(toolName, args);
+        if (!result) {
+          return yield* new McpSchema.InvalidParams({
+            message: "T3 could not confirm the portal result. Check for changes before retrying.",
+          });
+        }
         return yield* decodeResult(result).pipe(
           Effect.mapError((cause) =>
             Object.defineProperty(

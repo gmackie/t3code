@@ -19,6 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
+import * as Tracer from "effect/Tracer";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -38,6 +39,7 @@ import {
   verifyEnvironmentTunnelRecoveryProof,
 } from "./Api.ts";
 import * as RelayHttpApi from "./Api.ts";
+import { PortalGrant } from "../portal/PortalGrant.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as RelayDb from "../db.ts";
 import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
@@ -93,6 +95,43 @@ const relaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
   managedEndpointNamespace: undefined,
 };
 
+it.effect("keeps portal authorization codes, state and app receipts out of relay traces", () =>
+  Effect.gen(function* () {
+    const spans: Tracer.NativeSpan[] = [];
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span);
+        return span;
+      },
+    });
+    for (const path of ["/v1/portal/callback", "/v1//PORTAL/%63allback"]) {
+      const url = "https://relay.test" + path + "?code=private-code&state=private-state";
+      const response = yield* RelayHttpApi.traceRelayHttpRequestWith(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          expect(request.url).toContain("private-code");
+          return HttpServerResponse.redirect("t3code-gmacko://callback?receipt=private-receipt");
+        }),
+        Layer.succeed(Tracer.Tracer, tracer),
+      ).pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(new Request(url)),
+        ),
+      );
+      expect(response.headers.location).toContain("private-receipt");
+    }
+    yield* Effect.yieldNow;
+    expect(spans.filter((span) => span.kind === "server")).toHaveLength(2);
+    const attributes = spans.flatMap((span) => [
+      span.name,
+      ...Array.from(span.attributes.values(), String),
+    ]);
+    expect(attributes.join("\n")).not.toContain("private-");
+  }),
+);
+
 describe("relay client listing routes", () => {
   it.effect("lists pending machines and preserves v1 and v2 device listing", () => {
     const iphone: RelayClientDeviceRecord = {
@@ -143,6 +182,7 @@ describe("relay client listing routes", () => {
               return Effect.succeed([iphone, android]);
             },
           }),
+          Layer.mock(PortalGrant, {}),
           Layer.mock(T3ChatAccounts.T3ChatAccounts, { available: false }),
           Layer.mock(ManagedTunnelLimits.ManagedTunnelLimits, {}),
           Layer.mock(HostRequests.HostRequests, {
@@ -241,6 +281,7 @@ describe("Cloudflare rate-limit retry hint", () => {
           Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
           Layer.mock(Devices.Devices, {}),
+          Layer.mock(PortalGrant, {}),
           Layer.mock(T3ChatAccounts.T3ChatAccounts, { available: false }),
           Layer.mock(ManagedTunnelLimits.ManagedTunnelLimits, {}),
           Layer.mock(HostRequests.HostRequests, {}),

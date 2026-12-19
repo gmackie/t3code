@@ -2,6 +2,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { agentTools } from "../mcp/resolveAgentTools.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
+import * as GmackoPortalRelay from "../mcp/GmackoPortalRelay.ts";
 import * as McpPortal from "../mcp/McpPortal.ts";
 import * as NodeURL from "node:url";
 import * as NetAddress from "effect/net/NetAddress";
@@ -1837,8 +1838,21 @@ it.live(
         mcpGatewayEnabled: true,
         gmackoPortalMachineServers: ["fixture"],
       });
+      let linked = false;
       const portalLayer = McpPortal.layer.pipe(
         Layer.provide(McpClientPool.layer.pipe(Layer.provide(serverSettingsLayer))),
+        Layer.provide(
+          Layer.succeed(GmackoPortalRelay.GmackoPortalRelay, {
+            list: Effect.sync(() =>
+              linked
+                ? {
+                    tools: [{ name: "portal_search_tools", inputSchema: {} }],
+                    call: () => Effect.succeed({ content: [] }),
+                  }
+                : undefined,
+            ),
+          }),
+        ),
       );
       const gatewayLayer = Layer.mock(McpGateway.McpGateway)({
         route: (input) =>
@@ -1889,6 +1903,19 @@ it.live(
         yield* settings.updateSettings({ gmackoPortalMachineServers: [] });
         assert.deepEqual((yield* discover).tools, []);
         assert.isTrue(yield* Effect.isFailure(call));
+        linked = true;
+        const search = portal.call(scope!, "gmacko.portal_search_tools", {}, false);
+        assert.deepEqual(
+          (yield* discover).tools.map((tool) => tool.name),
+          ["gmacko.portal_search_tools"],
+        );
+        assert.isTrue(yield* Effect.isSuccess(search));
+        yield* settings.updateProjectMcpServer(projectId, "gmacko", { enabled: false });
+        assert.deepEqual((yield* discover).tools, []);
+        assert.isTrue(yield* Effect.isFailure(search));
+        yield* settings.updateProjectMcpServer(projectId, "gmacko", null);
+        assert.isTrue(yield* Effect.isSuccess(search));
+        linked = false;
         yield* settings.updateSettings({ gmackoPortalMachineServers: ["fixture"] });
         assert.deepInclude((yield* call).structuredContent, { token: "portal-secret" });
 

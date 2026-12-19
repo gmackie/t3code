@@ -1,4 +1,3 @@
-import { GMACKO_SERVER, gmackoPortalConnection } from "@t3tools/client-runtime/gmacko-portal";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import { T, useGT, useMessages, Var } from "gt-react-native";
@@ -109,7 +108,6 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const busy = providerUpdateBlocked || providerBusy || updatingProviders.size > 0;
   const disabled = !allowed || busy;
   const version = config?.environment.serverVersion;
-  const portal = gmackoPortalConnection(config?.settings.mcpServers[GMACKO_SERVER]);
   const checkedRelease = release?.fromVersion === version ? release : null;
   const capabilities = config?.environment.capabilities;
   const managedPolicy = config?.managedPolicy;
@@ -365,16 +363,8 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     />
                   ) : null}
                 </SettingsSection>
-                {config && (portal || config.settings.gmackoPortalOnly) && connected && canRead ? (
-                  <GmackoPortalSection
-                    key={portal?.origin}
-                    environmentId={environmentId}
-                    origin={portal?.origin}
-                    enabled={portal?.enabled ?? false}
-                    canManage={canManageProviders}
-                    portalOnly={config.settings.gmackoPortalOnly}
-                    policy={managedPolicy}
-                  />
+                {config && connected && canRead ? (
+                  <GmackoPortalSection environmentId={environmentId} config={config} />
                 ) : null}
                 <SettingsSection title={gt`Providers`}>
                   <SettingsActionRow

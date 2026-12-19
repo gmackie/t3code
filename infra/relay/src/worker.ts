@@ -28,6 +28,8 @@ import {
   traceRelayHttpRequestWith,
   withoutCapturedParentSpan,
 } from "./http/Api.ts";
+import * as PortalGrant from "./portal/PortalGrant.ts";
+import { layerPortalApi } from "./http/portalApi.ts";
 import * as CloudMintSigner from "./auth/CloudMintSigner.ts";
 import * as RelayHttpApi from "./http/Api.ts";
 import { ManagedEndpointZone, RelayApiZone, RelayDeploymentConfig } from "./zone.ts";
@@ -108,6 +110,7 @@ const layerHttpPlatformNotSupported = Layer.succeed(HttpPlatform.HttpPlatform, {
 });
 
 const layerRelayApi = Layer.mergeAll(
+  layerPortalApi,
   RelayHttpApi.layerHealthApi,
   RelayHttpApi.layerMetadataApi,
   RelayHttpApi.layerMobileApi,
@@ -119,6 +122,7 @@ const layerRelayApi = Layer.mergeAll(
 );
 
 const CloudMintKeyPair = Alchemy.KeyPair("CloudMintKeyPair");
+const PortalGrantKey = Alchemy.makeRandom("PortalGrantKey", { bytes: 32 });
 const ApnsDeliveryJobSigningSecret = Alchemy.makeRandom("ApnsDeliveryJobSigningSecret", {
   bytes: 32,
 });
@@ -178,6 +182,7 @@ export const layer = Api.make(
     const cloudMintKeyPair = yield* CloudMintKeyPair;
     const relayApiZone = yield* RelayApiZone;
     const managedEndpointZone = yield* ManagedEndpointZone;
+    const randomPortalGrantKey = yield* PortalGrantKey;
     const randomApnsDeliveryJobSigningSecret = yield* ApnsDeliveryJobSigningSecret;
     const observability = yield* RelayObservability;
 
@@ -197,6 +202,7 @@ export const layer = Api.make(
         (value) => Redacted.value(value).trim().length > 0,
       ),
     );
+    const portalGrantKey = yield* randomPortalGrantKey;
     const apnsDeliveryJobSigningSecret = yield* randomApnsDeliveryJobSigningSecret;
     const apnsDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(apnsDeliveryQueue);
     const fcmDeliveryQueueSender = yield* Cloudflare.Queues.WriteQueue(fcmDeliveryQueue);
@@ -375,6 +381,7 @@ export const layer = Api.make(
     const loadSettings = Effect.gen(function* () {
       return RelayConfiguration.RelayConfiguration.of({
         relayIssuer: relayPublicOrigin,
+        portalGrantKey: yield* portalGrantKey,
         ...(fcmServiceAccount ? { fcmServiceAccount } : {}),
         apns: apnsCredentials,
         apnsDeliveryJobSigningSecret: yield* apnsDeliveryJobSigningSecret,
@@ -473,7 +480,7 @@ export const layer = Api.make(
           alchemyRuntimeContext,
         ).pipe(Layer.provide(t3RelayEndpointControlLayer)),
       ),
-      Layer.provideMerge(DpopProofs.layer),
+      Layer.provideMerge(Layer.mergeAll(PortalGrant.layer, DpopProofs.layer)),
       Layer.provideMerge(ApnsDeliveries.layer),
       Layer.provideMerge(
         FcmDeliveries.layer.pipe(
@@ -679,6 +686,7 @@ export const layer = Api.make(
               AgentActivityRows.AgentActivityRows.use((rows) => rows.prune),
               DeliveryAttempts.DeliveryAttempts.use((attempts) => attempts.pruneExpired),
               HostRequests.HostRequests.use((requests) => requests.pruneExpired),
+              PortalGrant.PortalGrant.use((portal) => portal.pruneExpired),
               LiveActivities.LiveActivities.use((activities) => activities.clearExpiredAggregates),
               Devices.Devices.use((devices) => devices.pruneTokenless),
               EnvironmentLinks.EnvironmentLinks.use((links) => links.pruneRevoked),

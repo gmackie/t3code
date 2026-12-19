@@ -11,6 +11,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import * as RelayConfiguration from "../Config.ts";
+import * as PortalGrant from "../portal/PortalGrant.ts";
 import * as RelayDb from "../db.ts";
 import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
@@ -124,6 +125,10 @@ const layerAccountDeletionTest = (fakeDb: RelayDb.RelayDb["Service"], calls: Arr
         Layer.succeed(RelayDb.RelayDb, fakeDb),
         Layer.succeed(RelayDb.RelayTransactions, { withTransaction: (effect) => effect }),
         Layer.succeed(RelayConfiguration.RelayConfiguration, config),
+        Layer.mock(PortalGrant.PortalGrant, {
+          deleteAccount: (userId) =>
+            Effect.sync(() => void calls.push(`disconnect-portal ${userId}`)),
+        }),
         Layer.mock(T3ChatAccounts.T3ChatAccounts, {
           available: true,
           getLink: () => Effect.succeed({} as never),
@@ -219,6 +224,7 @@ describe("AccountDeletion", () => {
         yield* accounts.deleteAccount({ userId: "user_1" });
         expect(calls.filter((call) => !call.startsWith("select"))).toEqual([
           "delete relay_host_requests user_1",
+          "disconnect-portal user_1",
           "clear 0123456789abcdef",
           "deprovision env-shared",
           "deprovision env-own",

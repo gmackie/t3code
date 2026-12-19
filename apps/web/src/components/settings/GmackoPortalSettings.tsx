@@ -120,7 +120,9 @@ export function GmackoPortalSettings({
         description={
           conflict
             ? gt`A server named gmacko already exists. Choose a different name for that server before adding the portal.`
-            : gt`Cloud tools stay available when this machine is offline. Local tools and credentials stay here.`
+            : portal
+              ? gt`Cloud tools stay available when this machine is offline. Local tools and credentials stay here.`
+              : gt`A separate portal on a machine overrides the shared sign-in, even when turned off.`
         }
         status={portal && status.error ? <span role="alert">{status.error}</span> : undefined}
         control={
@@ -186,7 +188,8 @@ export function GmackoPortalSettings({
           title={portalOnlyLabel}
           description={
             portalOnly &&
-            (!portal?.enabled || grant?.status === "signed-out" || grant?.status === "needs-auth")
+            portal &&
+            (!portal.enabled || grant?.status === "signed-out" || grant?.status === "needs-auth")
               ? gt`Only local T3 tools are available. Connect the portal for cloud tools or turn this off to restore other servers.`
               : gt`Agents use one MCP server, t3code-gmacko. Other servers and credentials stay saved.`
           }
@@ -223,10 +226,7 @@ export function GmackoPortalSettings({
                 <T>Remove Gmacko Portal MCP?</T>
               </DialogTitle>
               <DialogDescription>
-                <T>
-                  This disconnects the portal from this environment. Your cloud accounts stay
-                  connected in Gatekeeper.
-                </T>
+                {gt`This removes the separate sign-in. A linked machine will use the shared portal if connected.`}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>

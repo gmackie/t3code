@@ -72,7 +72,7 @@ import * as McpPortal from "../mcp/McpPortal.ts";
 import { isLiveCallerShell } from "../mcp/McpInvocationContext.ts";
 import * as McpClientPool from "../mcp/McpClientPool.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
-import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import { agentTools, allowsGmackoRelay, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
@@ -940,6 +940,12 @@ export const layerWithOptions = (
               cwd,
               projectId: shell.projectId,
               servers,
+              allowRelay: allowsGmackoRelay(
+                settings,
+                shell.projectId,
+                shell.toolOverrides,
+                serverSettings.value.managedPolicy,
+              ),
               requestSignIn,
               readOnly,
               allowBatch:

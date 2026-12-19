@@ -130,6 +130,7 @@ import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as McpPortal from "./mcp/McpPortal.ts";
 import * as McpClientPool from "./mcp/McpClientPool.ts";
 import * as GmackoPortalAdmin from "./mcp/GmackoPortalAdmin.ts";
+import * as GmackoPortalRelay from "./mcp/GmackoPortalRelay.ts";
 import * as McpRemoteAuth from "./mcp/McpRemoteAuth.ts";
 import * as McpRemoteAuthHttp from "./mcp/mcpRemoteAuthHttp.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
@@ -1533,6 +1534,13 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(layerRuntimeServices),
       Layer.provideMerge(
         Layer.merge(GmackoPortalAdmin.layer, McpPortal.layer).pipe(
+          Layer.provide(
+            GmackoPortalRelay.layer.pipe(
+              Layer.provide(layerCloudManagedEndpointRuntime),
+              Layer.provide(layerServerEnvironment),
+              Layer.provide(ServerSecretStore.layer),
+            ),
+          ),
           Layer.provide(McpClientPool.layer),
           Layer.provide(layerServerSettings),
         ),

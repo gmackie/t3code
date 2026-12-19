@@ -84,22 +84,33 @@ Use the portal for cloud accounts that should keep working when your computers a
 An authorized outside client connects to the portal's HTTPS `/mcp` endpoint and can use only
 cloud connections. Your Mac's commands, account tokens and environment variables stay on that Mac.
 
-1. In the portal, sign in with Nathan and choose **Connect account** under Gatekeeper. Connect the accounts you
-   want to use and enable each reviewed connection. You can disable a connection, revoke a client
-   under **Access**, or disconnect Gatekeeper later.
-2. In T3 Code on web or desktop, select the environment under **Settings → Tools → MCP servers**.
-   Under **Gmacko Portal MCP**, choose **Add portal**. Enter its HTTPS origin or `/mcp` URL and
-   the OAuth client ID if your operator provided one. Save and choose **Sign in**. You can leave
-   the Labs MCP gateway switch off. On mobile, open that environment's settings to manage sign-in
-   or open the portal.
-3. Choose **Manage portal** on web or desktop to review the tools visible to this environment.
-   With the relevant permissions you can enable or disable connections and destinations, revoke
-   client grants, and review recent activity. Choose **Open portal** to connect an account in
-   Gatekeeper. If a change is interrupted, refresh to check its outcome before trying again.
-4. Ask the agent to search the portal for a cloud tool. T3 adds an upstream named `gmacko` to
-   `t3code-gmacko`. The agent can use `gmacko.portal_search_tools`, inspect the matching schema
-   with `gmacko.portal_describe`, then use `gmacko.portal_call`. Cloud Code Mode can combine
-   enabled Gatekeeper tools. Use T3's local Code Mode to combine local tools.
+On mobile, open **Settings → Agents → Gmacko Portal MCP**. Sign in to gmackonnect, then
+choose **Sign in to shared portal**. Use the same Nathan account and keep the three portal
+permissions selected. Leave fleet access off. The gmackonnect relay stores the encrypted
+sign-in and forwards cloud tool calls. Every machine linked to that account, including ones
+you link later, can use the tools you allow without another portal sign-in.
+
+1. Choose **Open portal** to connect Gatekeeper and authorize the services you want to use.
+2. In **Manage portal → Tools**, expand a connection to enable it and choose individual tools.
+   Enabling a connection starts with reviewed reads. Previously paused tools stay paused.
+   Turning a tool off hides it and blocks calls across the portal account. A restricted tool
+   still needs permission from Gatekeeper. Refresh after an interrupted change.
+3. Ask the agent to search for a cloud tool. In `t3code-gmacko`, the agent can use
+   `gmacko.portal_search_tools`, inspect the schema with `gmacko.portal_describe`, then use
+   `gmacko.portal_call`. Cloud Code Mode can combine enabled Gatekeeper tools. Use T3's local
+   Code Mode to combine local tools.
+
+Use **Access** to revoke other clients and **Activity** to review recent calls. **Sign out of
+shared portal** removes shared access for all linked machines. Separate sign-ins and connected
+Gatekeeper accounts stay in place.
+
+For a local-only machine or a different portal, expand the machine on mobile and choose
+**Set up a separate portal**. On web or desktop, select the environment under
+**Settings → Tools → MCP servers** and choose **Add portal**. Enter the HTTPS origin or
+`/mcp` URL and an OAuth client ID if provided. Save and choose **Sign in**. You can leave
+the Labs MCP gateway switch off. A machine's own `gmacko` server takes precedence even when
+disabled. Remove that entry to use the shared sign-in again. Project, thread and organization
+restrictions still apply.
 
 Turn on **Use only the portal and local T3 tools** for an environment to give agents a single
 `t3code-gmacko` connection. It includes T3's built-in tools and the signed-in `gmacko` portal.

@@ -8,7 +8,7 @@ import {
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { describe, expect, it } from "vite-plus/test";
 
-import { listAgentTools, resolveAgentTools } from "./resolveAgentTools.ts";
+import { allowsGmackoRelay, listAgentTools, resolveAgentTools } from "./resolveAgentTools.ts";
 
 const projectId = ProjectId.make("project-a");
 const claude = ProviderInstanceId.make("claudeAgent");
@@ -94,6 +94,34 @@ describe("listAgentTools", () => {
 });
 
 describe("resolveAgentTools", () => {
+  it("never fills a disabled, managed or explicitly configured portal with an account grant", () => {
+    const empty = { ...DEFAULT_SERVER_SETTINGS, gmackoPortalOnly: true };
+    const policy = { organization: "Example", lockedSettings: [] };
+    const allowed = (overrides: Partial<ServerSettings>) =>
+      allowsGmackoRelay({ ...empty, ...overrides }, projectId, undefined, policy);
+    expect(allowed({})).toBe(true);
+    expect(allowed({ gmackoPortalOnly: false })).toBe(true);
+    expect(allowed({ mcpServers: { gmacko: settings.mcpServers.github } })).toBe(false);
+    expect(allowed({ mcpServers: { gmacko: settings.mcpServers.docs } })).toBe(false);
+    expect(allowed({ disabledAgentMcpServers: ["gmacko"] })).toBe(false);
+    expect(
+      allowed({
+        projectSettingsOverrides: {
+          [projectId]: { mcpServers: { gmacko: { enabled: false } } },
+        },
+      }),
+    ).toBe(false);
+    expect(allowsGmackoRelay(empty, projectId, { mcpServers: { gmacko: false } }, policy)).toBe(
+      false,
+    );
+    expect(
+      allowsGmackoRelay(empty, projectId, undefined, { ...policy, limits: { connect: false } }),
+    ).toBe(false);
+    expect(
+      allowsGmackoRelay(empty, projectId, undefined, { ...policy, lockedSettings: ["mcpServers"] }),
+    ).toBe(false);
+  });
+
   it("keeps hosted credentials within the selected project and endpoint", () => {
     const other = ProjectId.make("project-b");
     const name = "reports";

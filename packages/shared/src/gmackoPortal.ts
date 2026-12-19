@@ -1,6 +1,8 @@
 import {
   GmackoPortalHostedServer,
+  isManagedSettingPath,
   isValidMcpServerName,
+  type ManagedPolicySummary,
   type McpServerConfig,
   type McpServerProjectOverride,
   type ProjectId,
@@ -9,6 +11,19 @@ import {
 import * as Schema from "effect/Schema";
 
 export const GMACKO_SERVER = "gmacko";
+
+/** A saved machine configuration takes precedence even when it is disabled or signed out. */
+export function allowsSharedGmackoPortal(
+  settings: Pick<ServerSettings, "mcpServers" | "disabledAgentMcpServers">,
+  policy: ManagedPolicySummary | undefined,
+) {
+  return (
+    policy?.limits?.connect !== false &&
+    !isManagedSettingPath(policy, `mcpServers.${GMACKO_SERVER}`) &&
+    settings.mcpServers[GMACKO_SERVER] === undefined &&
+    !settings.disabledAgentMcpServers.includes(GMACKO_SERVER)
+  );
+}
 
 export function isGmackoMachineServer(
   name: string,

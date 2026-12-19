@@ -4,6 +4,8 @@ import {
   type AgentToolsList,
   type AgentToolsMcpServer,
   type AgentToolsSkill,
+  isManagedSettingPath,
+  type ManagedPolicySummary,
   mcpServerTransportSummary,
   type ProjectId,
   type ProviderInstanceId,
@@ -17,7 +19,11 @@ import {
   isSkillDisabled,
   isT3McpServer,
 } from "@t3tools/shared/agentTools";
-import { approvedGmackoServer } from "@t3tools/shared/gmackoPortal";
+import {
+  allowsSharedGmackoPortal,
+  approvedGmackoServer,
+  GMACKO_SERVER,
+} from "@t3tools/shared/gmackoPortal";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import {
@@ -35,6 +41,24 @@ function projectTools(settings: ServerSettings, projectId: ProjectId | null): Se
     ),
   );
   return { ...project, mcpServers };
+}
+
+/** Check raw settings before disabled or unavailable servers are filtered out. */
+export function allowsGmackoRelay(
+  settings: ServerSettings,
+  projectId: ProjectId,
+  overrides: ThreadToolOverrides | undefined,
+  policy: ManagedPolicySummary | undefined,
+) {
+  return (
+    allowsSharedGmackoPortal(settings, policy) &&
+    !isManagedSettingPath(
+      policy,
+      `projectSettingsOverrides.${projectId}.mcpServers.${GMACKO_SERVER}`,
+    ) &&
+    settings.projectSettingsOverrides[projectId]?.mcpServers?.[GMACKO_SERVER] === undefined &&
+    overrides?.mcpServers?.[GMACKO_SERVER] !== false
+  );
 }
 
 /**

@@ -764,6 +764,10 @@
       "types": "./src/oidcAuth.ts",
       "import": "./src/oidcAuth.ts"
     },
+    "./gmackoPortalAdmin": {
+      "types": "./src/gmackoPortalAdmin.ts",
+      "import": "./src/gmackoPortalAdmin.ts"
+    },
     "./gmackoPortal": {
       "types": "./src/gmackoPortal.ts",
       "import": "./src/gmackoPortal.ts"

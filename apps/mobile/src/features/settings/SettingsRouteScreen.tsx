@@ -1,3 +1,4 @@
+import { GMACKO_PORTAL_NAME } from "@t3tools/client-runtime/gmacko-portal";
 import { msg } from "gt-react-native";
 import { usesExpoPush } from "../agent-awareness/capabilities";
 import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
@@ -283,6 +284,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
       title: gt`Agents`,
       rows: [
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+        page("SettingsGmackoPortal", "cloud", GMACKO_PORTAL_NAME),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
       ],
