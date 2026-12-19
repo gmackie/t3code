@@ -28,6 +28,7 @@ const SECTIONS = [
       { id: "SettingsEnvironmentSourceControl", label: "Source control & issues" },
     ],
   },
+  { rows: [{ id: "SettingsLabs", label: "Labs" }] },
 ];
 
 function visible(query: string) {
@@ -50,6 +51,12 @@ describe("filterSettingsSections", () => {
     { query: "dark mode", expected: [["Interface", ["Appearance"]]] },
     { query: "vibration", expected: [["Interface", ["Chat"]]] },
     { query: "haptics", expected: [["Interface", ["Chat"]]] },
+    { query: "guest links", expected: [[null, ["Labs"]]] },
+    { query: "workflows", expected: [[null, ["Labs"]]] },
+    { query: "skipped runs", expected: [[null, ["Labs"]]] },
+    { query: "mcp gateway", expected: [[null, ["Labs"]]] },
+    { query: "simlock", expected: [[null, ["Labs"]]] },
+    { query: "workers ai", expected: [[null, ["Labs"]]] },
     { query: "read aloud", expected: [["Interface", ["Voice"]]] },
     { query: "linear server url", expected: [["Server settings", ["Source control & issues"]]] },
     {

@@ -3,6 +3,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   ProjectId,
   type ServerConfig,
@@ -11,6 +12,7 @@ import {
 
 import {
   clampAutoSettleDays,
+  parseWorkflowSkippedRunsKept,
   planAutoSettleSettingsSync,
   planMobileScopedSettingsClear,
   planMobileScopedSettingsPatch,
@@ -118,6 +120,25 @@ describe("scopedServerSettings", () => {
     );
     expect(sync.patch).toEqual({ sidebarAutoSettleAfterDays: 7, sidebarAutoSettleOnMerge: true });
     expect(sync.mismatches.map((m) => m.label)).toEqual(["Linux"]);
+  });
+
+  it("accepts the skipped run limits and rejects malformed history counts instead of clearing history", () => {
+    expect(parseWorkflowSkippedRunsKept("0")).toBe(0);
+    expect(parseWorkflowSkippedRunsKept(" 24 ")).toBe(24);
+    expect(parseWorkflowSkippedRunsKept(String(MAX_WORKFLOW_SKIPPED_RUNS_KEPT))).toBe(
+      MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
+    );
+    for (const input of [
+      "",
+      "  ",
+      "-1",
+      "0.5",
+      "1e2",
+      "23a",
+      String(MAX_WORKFLOW_SKIPPED_RUNS_KEPT + 1),
+    ]) {
+      expect(parseWorkflowSkippedRunsKept(input)).toBeNull();
+    }
   });
 
   it("toggles environment filter and clamps auto-settle days", () => {
