@@ -20,6 +20,7 @@ import {
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { assert, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -27,12 +28,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SchemaAST from "effect/SchemaAST";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
+import { resolveClefConfig } from "./clefConfig.ts";
 import { sourceControlHostSecretName } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as ServerConfig from "./config.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
@@ -1136,6 +1139,56 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           assert.isTrue(Option.isNone(yield* store.get(name)));
         }
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect("keeps Clef tokens private and switches complete credential pairs live", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const store = yield* ServerSecretStore.ServerSecretStore;
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const accountId = "a".repeat(32);
+      const startupAccount = "b".repeat(32);
+      const resolve = resolveClefConfig(Option.some(service)).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: { T3CODE_CLEF_ACCOUNT_ID: startupAccount, T3CODE_CLEF_API_TOKEN: "env-token" },
+            }),
+          ),
+        ),
+      );
+      assert.equal((yield* resolve)?.accountId, startupAccount);
+      const saved = yield* service.updateSettings({
+        clefCredentials: { accountId, apiToken: "first-token" },
+      });
+      const client = ServerSettingsModule.redactServerSettingsForClient(saved, {
+        secretReferences: true,
+      });
+      assert.deepEqual(client.clefCredentials, { accountId, apiToken: SECRET_REDACTED });
+      assert.notInclude(yield* fs.readFileString(settingsPath), "first-token");
+      yield* service.updateSettings({ clefCredentials: client.clefCredentials });
+      for (const clefCredentials of [
+        { accountId: startupAccount, apiToken: SECRET_REDACTED },
+        { accountId, apiToken: "" },
+        { accountId: "invalid", apiToken: "rejected-token" },
+        { accountId, apiToken: "invalid token" },
+      ]) {
+        const error = yield* Effect.flip(service.updateSettings({ clefCredentials }));
+        assert.notInclude(JSON.stringify(error), "rejected-token");
+      }
+      const current = yield* resolve;
+      assert.equal(current?.accountId, accountId);
+      assert.equal(Redacted.value(current!.token), "first-token");
+      yield* service.updateSettings({ clefCredentials: { accountId, apiToken: "new-token" } });
+      assert.equal(Redacted.value((yield* resolve)!.token), "new-token");
+      assert.isTrue(Option.isSome(yield* store.get("clef-apiToken")));
+      yield* service.updateSettings({ clefCredentials: { accountId: "", apiToken: "" } });
+      assert.isTrue(Option.isNone(yield* store.get("clef-apiToken")));
+      const fallback = yield* resolve;
+      assert.equal(fallback?.accountId, startupAccount);
+      assert.equal(Redacted.value(fallback!.token), "env-token");
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
   it.effect("moves saved provider credentials to the secret store when settings load", () =>

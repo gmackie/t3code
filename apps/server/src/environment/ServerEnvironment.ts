@@ -329,6 +329,7 @@ export const make = Effect.gen(function* () {
       htmlPreviewTheme: true,
       agentFeedback: true,
       clefRanking: (yield* clefConfig) !== undefined,
+      clefCredentials: true,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   };

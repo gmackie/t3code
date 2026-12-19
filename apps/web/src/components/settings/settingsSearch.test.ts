@@ -50,6 +50,8 @@ describe("searchSettings", () => {
   });
 
   it("matches titles, sections, and remembered setting details", () => {
+    expect(searchSettings("workers ai")[0]?.id).toBe("clef-ranking");
+    expect(searchSettings("cloudflare api token")[0]?.id).toBe("clef-ranking");
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
     expect(searchSettings("sharing", ITEMS).map((item) => item.id)).toEqual(["network-access"]);

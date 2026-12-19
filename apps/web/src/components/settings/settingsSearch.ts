@@ -660,7 +660,14 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Rank suggestions with Clef 2"),
     to: "/settings/labs",
     scope: "environment-defaults",
-    searchTerms: ["Cloudflare", "Workers AI", "Codex", "Claude"],
+    searchTerms: [
+      "Cloudflare",
+      "Workers AI",
+      "Codex",
+      "Claude",
+      msg("Cloudflare account ID"),
+      msg("Cloudflare API token"),
+    ],
   },
   {
     id: "background-compaction-beta",

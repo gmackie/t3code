@@ -5,7 +5,7 @@ import {
   toolOutputImages,
 } from "@t3tools/shared/toolOutput";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
-import { clefConfig } from "../../clefConfig.ts";
+import { resolveClefConfig } from "../../clefConfig.ts";
 import { rankPromptSuggestions } from "./clefRanking.ts";
 import { canRankPrompt, suggestionContext, usablePromptCandidates } from "./promptSuggestion.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
@@ -6833,6 +6833,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const clefConfig = resolveClefConfig(serverSettings);
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
@@ -12691,9 +12692,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           });
           const mode = yield* suggestionMode;
           if (mode === "off" || !(yield* isCurrent)) return;
-          const config = mode === "clef" && canRankPrompt(turn) ? yield* clefConfig : undefined;
           let text = suggestion;
-          if (config && adapterOptions.generatePromptAlternatives) {
+          if (
+            mode === "clef" &&
+            canRankPrompt(turn) &&
+            adapterOptions.generatePromptAlternatives &&
+            (yield* clefConfig) !== undefined
+          ) {
             const state = suggestionContext(
               turn,
               settled.assistant.latestCompletedText ?? settled.assistant.fallbackText,
@@ -12706,7 +12711,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             });
             if (!(yield* isCurrent) || (yield* suggestionMode) !== "clef") return;
             const candidates = usablePromptCandidates(turn, [suggestion, ...alternatives]);
-            const ranked = yield* rankPromptSuggestions(config, { ...state, candidates });
+            const ranked = yield* rankPromptSuggestions(yield* clefConfig, {
+              ...state,
+              candidates,
+            });
             text = ranked[0] ?? suggestion;
             if (!(yield* isCurrent) || (yield* suggestionMode) !== "clef") return;
           }

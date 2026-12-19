@@ -91,9 +91,11 @@ After a Claude or Codex turn completes, the empty composer shows a predicted nex
 - A standard suggestion uses one cached request against your plan's usage. Claude skips suggestions on the first turn and near usage limits.
 - Codex requires CLI version 0.165+ (update in **Settings → Providers**). Open Claude threads pick up the setting after restarting.
 
-For ranked suggestions, turn on **Settings → Labs → Rank suggestions with Clef 2**. Keep **Suggest next prompt** on. Codex requests five options at once. Claude requests four alternatives to its own suggestion in one additional call. Only the top suggestion appears. If ranking fails, the first usable suggestion appears instead.
+To rank suggestions, open **Settings → Labs → Rank suggestions with Clef 2**. Choose **Set up Workers AI** beside each server you want to use. Enter your [Cloudflare account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) and an [API token](https://dash.cloudflare.com/profile/api-tokens) with Workers AI access for that account. Save, then turn on ranking. Keep **Suggest next prompt** on.
 
-The server needs `T3CODE_CLEF_ACCOUNT_ID` and `T3CODE_CLEF_API_TOKEN` in its startup environment. Use an account token with Workers AI access and restart that server. Ranking sends up to five suggestions, the last 2,000 characters of your message and the last 4,000 characters of the reply to Cloudflare. It excludes attached files and prefixed handoff context. Workers AI usage may incur charges.
+Everyone using that server shares its Workers AI credentials. **Manage Workers AI** lets you replace or remove them without restarting. Saved credentials take precedence over `T3CODE_CLEF_ACCOUNT_ID` and `T3CODE_CLEF_API_TOKEN` in the server's startup environment. Removing saved credentials restores the startup pair if present. Otherwise, removal turns ranking off.
+
+Codex requests five options at once. Claude requests four alternatives to its own suggestion in one additional call. Ranking sends up to five suggestions, the last 2,000 characters of your message and the last 4,000 characters of the reply to Cloudflare. It excludes attached files and prefixed handoff context. Workers AI usage may incur charges. Only the top suggestion appears. If ranking fails, the first usable suggestion appears instead.
 
 ## Edit an earlier prompt
 
