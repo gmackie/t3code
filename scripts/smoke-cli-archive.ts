@@ -58,6 +58,38 @@ const runExecutable = Effect.fn("runExecutable")(function* (
   return { stdout, stderr, exitCode };
 });
 
+export const checkArchiveReadiness = Effect.fn("checkArchiveReadiness")(function* (port: number) {
+  const httpClient = yield* HttpClient.HttpClient;
+  // On a cold Mac the CLI can listen before it can serve the extracted web assets.
+  // Allow the same startup window as an SSH archive launch, keeping each probe bounded.
+  const mac = (yield* HostProcess.Platform) === "darwin";
+  const timeoutSeconds = mac ? 60 : 30;
+  const probe = httpClient.execute(HttpClientRequest.get(`http://127.0.0.1:${String(port)}/`)).pipe(
+    Effect.match({
+      onSuccess: (response) => response.status,
+      onFailure: (error) => error.reason._tag,
+    }),
+    Effect.timeoutOrElse({
+      duration: Duration.seconds(mac ? 5 : 2),
+      orElse: () => Effect.succeed("probe timed out"),
+    }),
+  );
+  let last = "no response";
+  return yield* Effect.gen(function* () {
+    while (true) {
+      const result = yield* probe;
+      if (result === 200) return null;
+      last = typeof result === "number" ? `HTTP ${result}` : result;
+      yield* Effect.sleep(Duration.millis(250));
+    }
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.seconds(timeoutSeconds),
+      orElse: () => Effect.succeed(`no 200 from / within ${timeoutSeconds}s (last probe: ${last})`),
+    }),
+  );
+});
+
 const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   readonly archive: string;
   readonly expectVersion: string;
@@ -170,35 +202,19 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     ),
   );
   const output = yield* Effect.forkScoped(
-    Effect.all([collect(server.stdout), collect(server.stderr)]),
+    Effect.all([collect(server.stdout), collect(server.stderr)], { concurrency: "unbounded" }),
   );
-  const httpClient = yield* HttpClient.HttpClient;
-  // Probes can hang during server initialization; bound each request as SSH readiness does.
-  const probe = httpClient.execute(HttpClientRequest.get(`http://127.0.0.1:${String(port)}/`)).pipe(
-    Effect.map((response) => response.status === 200),
-    Effect.timeout(Duration.seconds(2)),
-    Effect.orElseSucceed(() => false),
-  );
-  const pollUntilReady = Effect.gen(function* () {
-    while (!(yield* probe)) {
-      yield* Effect.sleep(Duration.millis(250));
-    }
-    return true;
-  });
-  const ready = yield* pollUntilReady.pipe(
-    Effect.timeout(Duration.seconds(30)),
-    Effect.orElseSucceed(() => false),
-  );
+  const readinessFailure = yield* checkArchiveReadiness(port);
   yield* server.kill({ killSignal: "SIGTERM" }).pipe(Effect.ignore);
   yield* server.exitCode.pipe(Effect.timeout(Duration.seconds(10)), Effect.ignore);
   const [stdout, stderr] = yield* Fiber.join(output).pipe(
     Effect.timeout(Duration.seconds(5)),
     Effect.orElseSucceed(() => ["", ""] as const),
   );
-  if (!ready) {
+  if (readinessFailure !== null) {
     return yield* new CliArchiveSmokeError({
       step: "serving from the extracted archive",
-      detail: `no 200 from / within 30s\n${stdout}${stderr}`,
+      detail: `${readinessFailure}\n${stdout}${stderr}`,
     });
   }
   yield* Effect.log(
