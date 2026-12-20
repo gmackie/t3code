@@ -111,7 +111,7 @@ export const portalFixture = Effect.gen(function* () {
   );
   // PGlite exposes one session. Serialize transactions just as the grant's row lock does in production.
   const lock = yield* Semaphore.make(1);
-  const service = (options: RelayConfiguration.RelayConfiguration["Service"]) =>
+  const service = (options: RelayConfiguration.RelayConfiguration["Service"], http = client) =>
     Effect.service(PortalGrant.PortalGrant).pipe(
       Effect.provide(
         PortalGrant.layer.pipe(
@@ -119,7 +119,7 @@ export const portalFixture = Effect.gen(function* () {
             Layer.mergeAll(
               layer,
               RelayConfiguration.layer(options),
-              Layer.succeed(HttpClient.HttpClient, client),
+              Layer.succeed(HttpClient.HttpClient, http),
               Layer.succeed(RelayDb.RelayTransactions, {
                 withTransaction: lock.withPermits(1),
               }),
