@@ -1,3 +1,10 @@
+import type { SettingsPageName } from "../settings-navigation";
+
+// A row only has the page name, so its destination must accept navigation without params.
+type SettingsRowPage = {
+  [Name in SettingsPageName]: undefined extends ReactNavigation.RootParamList[Name] ? Name : never;
+}[SettingsPageName];
+
 /** Settings pages a Settings row opens. */
 export const SETTINGS_PAGE_TARGETS = [
   "SettingsEnvironments",
@@ -26,7 +33,7 @@ export const SETTINGS_PAGE_TARGETS = [
   "SettingsDiagnostics",
   "SettingsOpenSourceLicenses",
   "SettingsUsage",
-] as const;
+] as const satisfies readonly SettingsRowPage[];
 
 export type SettingsPageTarget = (typeof SETTINGS_PAGE_TARGETS)[number];
 

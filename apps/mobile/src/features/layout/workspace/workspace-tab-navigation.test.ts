@@ -74,6 +74,20 @@ describe("opening a workspace tab", () => {
     }
   });
 
+  it("restores the portal beside the Settings list after switching tabs", () => {
+    const selections = workspaceSelectionsIn(
+      [home, settings, { name: "SettingsGmackoPortal" }],
+      {},
+    );
+    const restored = workspaceTabNavigationState(
+      { routes: [home, thread] },
+      "settings",
+      selections,
+      columns,
+    );
+    expect(names(restored)).toEqual(["Home", "Settings", "SettingsGmackoPortal"]);
+  });
+
   it("reopens a tab's page under the key it had, so its kept screen is reused", () => {
     const columnsAvailable = { columns: true, check: available };
     let selections = workspaceSelectionsIn([home, thread], {});
