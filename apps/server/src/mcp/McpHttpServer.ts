@@ -82,10 +82,13 @@ import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   CODEX_DIRECT_ONLY_T3_TOOL_SET,
+  T3_MCP_PORTAL_DIRECT_TOOLS,
   MCP_DIRECT_TOOLS_HEADER,
-  MCP_TOOL_EXPOSURE_HEADER,
-  parseMcpToolExposureMode,
 } from "@t3tools/provider-core/server/mcpSession";
+import * as McpPortal from "./McpPortal.ts";
+import { executeCode } from "./McpCodeMode.ts";
+import { authorizeRoute, ROUTE_NAME, routeRequest } from "./GmackoRoute.ts";
+import { CODE_MODE_DIRECT_ONLY, CODE_MODE_TOOL, PORTAL_CALL_TOOL } from "./McpPortalTools.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
@@ -451,16 +454,41 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Effect.timeoutOption(FORGE_LOOKUP_WAIT),
             Effect.map(Option.getOrUndefined),
           );
-    const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
+      ...(limited.thread
+        ? {
+            credentialActive: registry
+              .resolve(token)
+              .pipe(
+                Effect.map(
+                  (active) =>
+                    active !== undefined &&
+                    active.thread.providerSessionId === limited.thread?.providerSessionId,
+                ),
+              ),
+          }
+        : limited.client?.linked && Option.isSome(clients)
+          ? {
+              credentialActive: clients.value
+                .authenticate(request)
+                .pipe(
+                  Effect.map(
+                    (active) =>
+                      active?.client?.linked === true &&
+                      active.client.sessionId === limited.client?.sessionId &&
+                      active.client.access === limited.client?.access &&
+                      active.environmentId === limited.environmentId,
+                  ),
+                ),
+            }
+          : {}),
       linkedEnvironments: linksDisabled === undefined,
       agentFeedback,
       workflows,
       threadGroups,
       origin,
       ...(forge === undefined ? {} : { forge }),
-      ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });
   // Untraced: a span here would wrap the tool call; the HTTP server span already covers it.
@@ -1865,158 +1893,230 @@ const layerToolExposure = Layer.effect(
   McpToolExposure.McpToolExposure,
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
-    return McpToolExposure.make(
-      () =>
-        server.tools.map(({ tool, annotations }) => ({
-          name: tool.name,
-          description: tool.description ?? "",
-          inputSchema: tool.inputSchema,
-          isEnabled: () => isToolRegistrationEnabled(annotations),
-        })),
-      () => server.notifications["notifications/tools/list_changed"]({}),
+    return McpToolExposure.make(() =>
+      server.tools.map(({ tool, annotations }) => ({
+        name: tool.name,
+        description: tool.description ?? "",
+        inputSchema: tool.inputSchema,
+        isEnabled: () => isToolRegistrationEnabled(annotations),
+      })),
     );
   }),
 );
 
 const isMcpInternalError = Schema.is(McpSchema.InternalError);
 
-/**
- * Runs a deferred T3 MCP tool by name for ACP harnesses that freeze their tool list
- * per turn. Registered directly on `McpServer` so image results pass through intact.
- */
+// Direct and composed calls use the same route, including enabled-when checks and result capture.
 const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* () {
   const server = yield* McpServer.McpServer;
+  const portal = yield* Effect.serviceOption(McpPortal.McpPortal);
   const annotations = Context.make(
     McpSchema.EnabledWhen,
     McpInvocationContext.hiddenFromOutsideClients,
   );
-  yield* server.addTool({
-    tool: new McpSchema.Tool({
-      name: McpToolExposure.TOOL_CALL,
-      description:
-        "Invoke any T3 Code MCP tool by exact name (find schemas with tool_search first).",
-      inputSchema: {
-        type: "object",
-        properties: {
-          name: { type: "string", description: "Exact T3 MCP tool name." },
-          arguments: { type: "object", description: "Arguments object for that tool." },
-        },
-        required: ["name"],
-      },
-      annotations: {
-        readOnlyHint: false,
-        openWorldHint: false,
-      },
-    }),
-    annotations,
-    handle: (payload) =>
-      Effect.withFiber((fiber) => {
-        const invocation = Context.getOrUndefined(
-          fiber.context,
-          McpInvocationContext.McpInvocationContext,
+  const dispatch = (
+    payload: unknown,
+    batch: boolean,
+  ): Effect.Effect<McpSchema.CallToolResult, McpSchema.InternalError | McpSchema.InvalidParams> =>
+    Effect.withFiber((fiber) => {
+      const invocation = Context.getOrUndefined(
+        fiber.context,
+        McpInvocationContext.McpInvocationContext,
+      );
+      if (invocation?.thread === undefined) {
+        return Effect.fail(
+          new McpSchema.InvalidParams({
+            message: "tool_call requires an active T3 thread session.",
+          }),
         );
-        if (invocation?.thread === undefined) {
-          return Effect.fail(
+      }
+      const record =
+        typeof payload === "object" && payload !== null && !Array.isArray(payload)
+          ? (payload as Record<string, unknown>)
+          : undefined;
+      const name = typeof record?.name === "string" ? record.name.trim() : "";
+      if (name.length === 0) {
+        return Effect.fail(new McpSchema.InvalidParams({ message: "name is required." }));
+      }
+      if (
+        name === McpToolExposure.TOOL_CALL ||
+        name === McpToolExposure.TOOL_SEARCH ||
+        name === CODE_MODE_TOOL.name ||
+        (batch && CODE_MODE_DIRECT_ONLY.has(name))
+      ) {
+        return Effect.fail(
+          new McpSchema.InvalidParams({
+            message: `Cannot invoke '${name}' via ${batch ? "code_mode" : "tool_call"}.`,
+          }),
+        );
+      }
+      const rawArgs = record?.arguments;
+      if (
+        rawArgs !== undefined &&
+        (typeof rawArgs !== "object" || rawArgs === null || Array.isArray(rawArgs))
+      ) {
+        return Effect.fail(
+          new McpSchema.InvalidParams({ message: "arguments must be a JSON object." }),
+        );
+      }
+      if (name.includes(".") && Option.isSome(portal)) {
+        const scope = { ...invocation, thread: invocation.thread };
+        const args = (rawArgs as Record<string, unknown> | undefined) ?? {};
+        if (name !== ROUTE_NAME) return portal.value.call(scope, name, args, batch);
+        const route = routeRequest(args);
+        const refuse = () =>
+          Effect.fail(
             new McpSchema.InvalidParams({
-              message: "tool_call requires an active T3 thread session.",
+              message: "Use tool_call with an approved linked environment and operation.",
             }),
           );
-        }
-        const record =
-          typeof payload === "object" && payload !== null && !Array.isArray(payload)
-            ? (payload as Record<string, unknown>)
-            : undefined;
-        const name = typeof record?.name === "string" ? record.name.trim() : "";
-        if (name.length === 0) {
-          return Effect.fail(new McpSchema.InvalidParams({ message: "name is required." }));
-        }
-        if (name === McpToolExposure.TOOL_CALL || name === McpToolExposure.TOOL_SEARCH) {
-          return Effect.fail(
-            new McpSchema.InvalidParams({ message: `Cannot invoke '${name}' via tool_call.` }),
-          );
-        }
-        const rawArgs = record?.arguments;
-        if (
-          rawArgs !== undefined &&
-          (typeof rawArgs !== "object" || rawArgs === null || Array.isArray(rawArgs))
-        ) {
-          return Effect.fail(
-            new McpSchema.InvalidParams({ message: "arguments must be a JSON object." }),
-          );
-        }
-        const requestContext = Context.getOrUndefined(fiber.context, McpSchema.McpRequestContext);
-        const client =
-          Context.getOrUndefined(fiber.context, McpSchema.McpServerClient) ??
-          McpSchema.McpServerClient.of({
-            clientId: 0,
-            clientCapabilities: requestContext?.clientCapabilities ?? {},
-            clientInfo: requestContext?.clientInfo ?? enabledWhenFallbackClient.clientInfo,
+        if (!route || batch || route.request.id === invocation.environmentId) return refuse();
+        return portal.value.call(scope, name, route.request, false).pipe(
+          Effect.flatMap((result) => {
+            const call = !result.isError && authorizeRoute(route, result.structuredContent);
+            return call ? dispatch(call, false) : refuse();
+          }),
+        );
+      }
+      if (
+        name === "pull_request_create" &&
+        !Context.getOrUndefined(fiber.context, McpSchema.McpServerClient)
+      ) {
+        return Effect.fail(
+          new McpSchema.InvalidParams({
+            message:
+              "Call pull_request_create directly so the client can complete push-hook approval.",
+          }),
+        );
+      }
+      const requestContext = Context.getOrUndefined(fiber.context, McpSchema.McpRequestContext);
+      const client =
+        Context.getOrUndefined(fiber.context, McpSchema.McpServerClient) ??
+        McpSchema.McpServerClient.of({
+          clientId: 0,
+          clientCapabilities: requestContext?.clientCapabilities ?? {},
+          clientInfo: requestContext?.clientInfo ?? enabledWhenFallbackClient.clientInfo,
+          protocolVersion: enabledWhenFallbackClient.protocolVersion,
+          initializePayload: {
             protocolVersion: enabledWhenFallbackClient.protocolVersion,
-            initializePayload: {
-              protocolVersion: enabledWhenFallbackClient.protocolVersion,
-              capabilities: requestContext?.clientCapabilities ?? {},
-              clientInfo: requestContext?.clientInfo ?? enabledWhenFallbackClient.clientInfo,
-            },
-            getClient: Effect.die("Stateless MCP requests do not expose a client RPC handle."),
-          });
-        return server
-          .callTool({
-            name,
-            arguments: (rawArgs as Record<string, unknown> | undefined) ?? {},
-          })
-          .pipe(
-            Effect.provideService(McpSchema.McpServerClient, client),
-            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
-            Effect.catch(
-              (
-                error,
-              ): Effect.Effect<
-                McpSchema.CallToolResult,
-                McpSchema.InternalError | McpSchema.InvalidParams
-              > => {
-                if (isMcpInvalidParams(error)) {
-                  const entry = server.tools.find(
-                    (candidate) =>
-                      candidate.tool.name === name &&
-                      isToolRegistrationEnabled(candidate.annotations, client.initializePayload),
-                  );
-                  if (entry !== undefined) {
-                    return Effect.succeed(
-                      new McpSchema.CallToolResult({
-                        isError: true,
-                        content: [
-                          {
-                            type: "text",
-                            text: `${error.message}\nExpected inputSchema: ${encodeJsonText(entry.tool.inputSchema)}`,
-                          },
-                        ],
-                      }),
-                    );
-                  }
-                  return Effect.fail(error);
-                }
-                return Effect.fail(
-                  isMcpInternalError(error)
-                    ? error
-                    : new McpSchema.InternalError({ message: error.message }),
+            capabilities: requestContext?.clientCapabilities ?? {},
+            clientInfo: requestContext?.clientInfo ?? enabledWhenFallbackClient.clientInfo,
+          },
+          getClient: Effect.die("Stateless MCP requests do not expose a client RPC handle."),
+        });
+      return server
+        .callTool({
+          name,
+          arguments: (rawArgs as Record<string, unknown> | undefined) ?? {},
+        })
+        .pipe(
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+          Effect.catch(
+            (
+              error,
+            ): Effect.Effect<
+              McpSchema.CallToolResult,
+              McpSchema.InternalError | McpSchema.InvalidParams
+            > => {
+              if (isMcpInvalidParams(error)) {
+                const entry = server.tools.find(
+                  (candidate) =>
+                    candidate.tool.name === name &&
+                    isToolRegistrationEnabled(candidate.annotations, client.initializePayload),
                 );
-              },
-            ),
+                if (entry !== undefined) {
+                  return Effect.succeed(
+                    new McpSchema.CallToolResult({
+                      isError: true,
+                      content: [
+                        {
+                          type: "text",
+                          text: `${error.message}\nExpected inputSchema: ${encodeJsonText(entry.tool.inputSchema)}`,
+                        },
+                      ],
+                    }),
+                  );
+                }
+                return Effect.fail(error);
+              }
+              return Effect.fail(
+                isMcpInternalError(error)
+                  ? error
+                  : new McpSchema.InternalError({ message: error.message }),
+              );
+            },
+          ),
+        );
+    });
+  yield* server.addTool({
+    tool: new McpSchema.Tool({
+      ...PORTAL_CALL_TOOL,
+      annotations: { readOnlyHint: false, openWorldHint: true },
+    }),
+    annotations,
+    handle: (payload) => dispatch(payload, false),
+  });
+  yield* server.addTool({
+    tool: new McpSchema.Tool({
+      ...CODE_MODE_TOOL,
+      annotations: { readOnlyHint: false, openWorldHint: true },
+    }),
+    annotations,
+    handle: Effect.fn("McpHttpServer.codeMode")(function* (payload: unknown) {
+      const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+      const caller = Option.getOrUndefined(scope);
+      if (
+        !caller?.thread ||
+        caller.client ||
+        !Predicate.isObject(payload) ||
+        typeof payload.code !== "string"
+      ) {
+        return yield* new McpSchema.InvalidParams({
+          message: "code_mode requires a thread and a JavaScript body.",
+        });
+      }
+      return yield* executeCode(payload.code, (name, args) =>
+        Effect.gen(function* () {
+          if (caller.credentialActive && !(yield* caller.credentialActive)) {
+            return yield* new McpSchema.InvalidParams({
+              message: "This thread credential has expired.",
+            });
+          }
+          // MCP reserves top-level _meta for the client, outside the model's context.
+          const { _meta: _clientOnly, ...result } = yield* dispatch(
+            { name, arguments: args },
+            true,
           );
-      }),
+          return result;
+        }),
+      ).pipe(
+        Effect.map(
+          (value) =>
+            new McpSchema.CallToolResult({
+              content: [{ type: "text", text: encodeJsonText(value) }],
+              structuredContent: { value },
+            }),
+        ),
+        Effect.catchTags({
+          CodeModeError: (error) =>
+            Effect.succeed(
+              new McpSchema.CallToolResult({
+                isError: true,
+                content: [{ type: "text", text: error.message }],
+              }),
+            ),
+        }),
+      );
+    }),
   });
 });
 
-/**
- * A provider session sending `MCP_TOOL_EXPOSURE_HEADER` (`deferred` or `deferred-proxy`)
- * lists only its core set (plus any tools dynamically loaded in `deferred` mode).
- * Calls are never gated, and every other client lists everything except `tool_search`/`tool_call`.
- */
+// Provider sessions see one compact toolbox. Outside clients retain their negotiated catalog.
 const layerDeferredListing = McpServer.visibility(
-  Effect.gen(function* () {
-    const exposure = yield* McpToolExposure.McpToolExposure;
-    // Untraced: it runs once per tool on every list request.
-    return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
+  // Untraced: it runs once per tool on every list request.
+  Effect.succeed(
+    Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
       if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
       const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
@@ -2027,20 +2127,21 @@ const layerDeferredListing = McpServer.visibility(
       ) {
         return false;
       }
-      const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
-      if (mode === undefined || providerSessionId === undefined) {
-        return target !== McpToolExposure.TOOL_SEARCH && target !== McpToolExposure.TOOL_CALL;
-      }
-      return exposure.isListed(providerSessionId, target, mode);
-    });
-  }),
+      if (providerSessionId !== undefined) return T3_MCP_PORTAL_DIRECT_TOOLS.includes(target);
+      return (
+        target !== McpToolExposure.TOOL_SEARCH &&
+        target !== McpToolExposure.TOOL_CALL &&
+        target !== CODE_MODE_TOOL.name
+      );
+    }),
+  ),
   { global: true },
 );
 
-/** Outside layerTools: the clients its budget measures never list `tool_search` or `tool_call`. */
+/** Registered separately so the portal and the tools it searches share one registry. */
 export const layerToolSearch = Layer.mergeAll(
   toolkitRegistration(ToolSearchToolkit, ToolSearchHandlers.layer),
-  Layer.effectDiscard(registerToolCall()),
+  Layer.effectDiscard(withToolAllowlist(registerToolCall())),
   layerDeferredListing,
 ).pipe(Layer.provide(layerToolExposure));
 

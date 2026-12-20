@@ -1595,6 +1595,15 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 個のツールを使用しました"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -3775,15 +3784,6 @@
       "plural",
       {
         "other": ["コードを ", ["count"], " 回検索しました"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 個のツールを使用しました"]
       }
     ]
   ],
@@ -17219,6 +17219,60 @@
   "220a3b2250bb47ef": "Approve this code in ForgeGraph. This page updates once you do.",
   "b5485ddce0cb03be": "Open ",
   "505a2a9deaa8fa0e": "Sign out",
+  "b35682794f0edef1": "接続",
+  "0010f5e691c73936": "アクセス",
+  "8de84d7ab5e88855": "ポータルを読み込み中…",
+  "cd3df00908fbfcb7": "変更を保存中…",
+  "70e246d478e18870": "ポータルを読み込めませんでした。サインイン状態を確認して更新してください。",
+  "e94ef693dd949453": "変更を確認できませんでした。再試行の前に更新して現在の状態を確認してください。",
+  "27b239063507d6a6": "管理者が Gatekeeper のリリースを確認するまで、クラウドへの呼び出しは一時停止されます。",
+  "346d6ee6daa7005b": "ポータルを開いて Gatekeeper に再接続してください。",
+  "386c6cda64e8c687": "ポータルを開いて Gatekeeper に接続してください。",
+  "3291d0052af0c591": "有効にしたクラウドツールは、マシンがオフラインでも使用できます。",
+  "4d47d02a75896567": "これらの環境にタスクを送信できるのは、有効なリンクがある承認済みの T3 セッションのみです。",
+  "26577d2aeb2ef8c9": "権限を取り消すと、クライアントは再度サインインするまでアクセスできません。",
+  "a36b8e312d0b9fb7": "ポータルの最近のリクエストと判定。",
+  "3011a0819c5507a6": "利用可能なクラウド接続がありません。",
+  "3ac04fbf42960254": "このアカウントに登録された環境はありません。",
+  "04836d1519fbb3c7": "確認が必要なクライアントの権限はありません。",
+  "cec41fa687d919f3": "最近のアクティビティはありません。",
+  "d5042c871aa6729a": "有効",
+  "e42fd25c651cf773": "無効",
+  "8e704e4ef8a59c09": [["label"], " のアクセス権を取り消しますか？"],
+  "3dc122445054cf19": [["label"], " を有効にしますか？"],
+  "1bab18ac2d5e7e60": [["label"], " を無効にしますか？"],
+  "c2fa9c6ee2f533a2": "このクライアントがポータルを使用するには再度サインインが必要です。",
+  "39b93a9f31590748": "承認済みの T3 セッションは、有効なリンクを介してここにタスクを送信できます。",
+  "f3ff61f762765672": "ポータルからここへの新しいタスクの送信を停止します。",
+  "73cf32dcb4068ae5": "認証されたクライアントは、このアカウントで承認済みのツールを呼び出せるようになります。",
+  "6af1775214c29449": "認証されたクライアントは、この接続にアクセスできなくなります。",
+  "c55b3ad9f49b5275": "ポータルを管理",
+  "11b484786eb15bbf": "取り消し済み",
+  "2543655df54b5176": "有効",
+  "b493ac6c51e4c198": "Tools not saved",
+  "583495c7c1217493": "ポータルとローカルの T3 ツールのみを使用",
+  "338f4a10f586b454": "クラウド接続",
+  "9a4a61a6389b1a4f": "gmacko という名前のサーバーはすでに存在します。ポータルを追加する前に、そのサーバーの名前を変更してください。",
+  "e0ada05bf270b269": "このマシンがオフラインでもクラウドツールは利用できます。ローカルのツールと認証情報はこのマシンに残ります。",
+  "6674e30c55f8fabe": "マシンに個別のポータルが設定されている場合、無効でも共有サインインより優先されます。",
+  "ab1b16856e63684c": "Gmacko Portal MCP を有効にする",
+  "5446c1cb8c11dbe9": "現在利用できるのはローカルの T3 ツールのみです。クラウドツールを使うにはポータルに接続してください。他のサーバーを再び使うにはこの設定をオフにしてください。",
+  "1aa432dfc3bd9a6f": "エージェントは MCP サーバー t3code-gmacko のみを使用します。他のサーバーの設定と認証情報は保存されます。",
+  "db9498b0dca22f38": "ポータルを開く",
+  "111a44209dc6e701": "削除",
+  "b20ca2df8dc67229": "ポータルを追加",
+  "83c0ee869a988ab2": "Gmacko Portal MCP を削除しますか？",
+  "48d0ba283375380e": "個別のサインインを解除します。共有ポータルが接続されている場合、リンク済みのマシンはそちらを使用します。",
+  "b8d259031207ba68": "Gmacko Portal MCP を編集",
+  "4a8ad1fabcdcfafb": "Gmacko Portal MCP を追加",
+  "a577bdd1ddf70952": "保存後にサインインすると、この環境のエージェントがクラウドツールを検索して呼び出せるようになります。",
+  "ca4c2ed2ec61afb5": "ポータルの URL",
+  "9a088552ce163c9d": "認証情報やクエリパラメーターを含まない HTTPS オリジンまたはその /mcp エンドポイントを入力してください。",
+  "a3b127c8b7e8360a": "OAuth クライアント ID（任意）",
+  "df12826d089b29c4": "追加の権限",
+  "4d7349f7c7696fb9": "ポータルの接続を管理",
+  "b5725d1cefd2d555": "環境を表示",
+  "1e321dd6bf2ea05c": "複数の環境にまたがる作業を調整",
   "375c5642e04914da": [["label"], " returned HTTP ", ["status"]],
   "92cbd4e6af2e291f": ["HTTP ", ["status"], " · ", ["duration"], "ms"],
   "b0edb8fe70593185": ["Failed to reach ", ["label"]],
@@ -18103,7 +18157,6 @@
   "ef0e6fc93fbefb08": [["name"], " をプロジェクトに追加"],
   "6d08f0285e2bbf34": "フォルダーを追加",
   "b7820a37d8ff1918": "このフォルダー内のリポジトリは、そこに置かれた時点でプロジェクトの一部になります。別の場所にあるリポジトリを取り込むには、フォルダーを追加してください。",
-  "111a44209dc6e701": "削除",
   "daafb41c2b3c066f": "ワークスペースファイルに記載",
   "2c5c798252f91fdc": "追加",
   "7e4d1ce9725c2327": "このプロジェクトのマシン上の任意の場所にあるリポジトリまたはフォルダーを追跡します。",
@@ -18766,8 +18819,6 @@
   "d2163c2201ff8bd5": "バッテリー",
   "422555fc3d8132fd": "外部電源",
   "964dfac8128e3c84": "低電力モード",
-  "d5042c871aa6729a": "有効",
-  "e42fd25c651cf773": "無効",
   "8d60a0a27c146cab": "アイドル",
   "2cca418a60f63106": "アクティブ",
   "e55b6868eba798d4": "セッション",
@@ -19170,7 +19221,6 @@
   "b751a2090c6d9411": "スケジュールされた各実行の前に実行されます。終了コードが 0 の場合のみエージェントが開始します。",
   "a64cd4ce499fb678": "有効",
   "a8fad08ceff4e04f": "無効にしたタスクは保存されたままですが、実行されません。",
-  "b493ac6c51e4c198": "Tools not saved",
   "55db88923c290413": "Could not update tools.",
   "264de0074dc82b2a": ["Edit ", ["value0"]],
   "6b5aadecca829d02": "Add MCP server",
@@ -20978,7 +21028,7 @@
   "2880a29c178f24e6": "Servers added here reach supported agents, next to the servers each agent already loads from its own config.",
   "fcbe439797124da1": "Inherited",
   "25618c7c4e307d35": "Adding or editing servers needs permission to manage providers on this environment.",
-  "d44b4a2cba94c8fc": "Servers you add here are given to Claude, Codex, Cursor, OpenCode, Grok and other ACP\n          agents. Pi, Muse and external OpenCode 1 servers aren't supported. Changes apply to new\n          sessions; use Restart agent session to pick them up in an open thread.",
+  "95750879af533188": "対応するエージェントは t3code-gmacko を通じて有効なサーバーを検出します。変更が反映されない場合は、エージェントのセッションを再起動してください。",
   "795f6b613f378165": "Remove",
   "9c1700b84322a1b7": "New agent sessions use the environment configuration again, and this project's stored secrets are deleted. To stop using this server, turn off its inherited project switch.",
   "b6cd5b70da4370cc": "New agent sessions stop getting this server, and its stored secrets are deleted.",
@@ -20988,6 +21038,14 @@
   "2d4a1aca2898edb6": "From plugin",
   "b35f3e01cce70c76": "Reset",
   "be53fcb88a74fd09": "Edit",
+  "d4a2be87621b33d3": "ポータルとローカルの T3 ツールのみ利用できます",
+  "ee389f8f8961371d": "他のサーバーの設定は保存されています。再び使用するには、各環境の MCP 設定でポータルのみに制限する設定をオフにしてください。",
+  "2ba93709460b4c92": "一部の環境ではポータルとローカルの T3 ツールのみを使用しています",
+  "0ba3d21b5158cfcc": [
+    "変更は保存されますが、",
+    ["environments"],
+    " のエージェントへの適用は保留されます。"
+  ],
   "e0c6bf2e687a49b1": [
     [
       "count",
@@ -21444,7 +21502,6 @@
   "b5833e5aa46f8faa": "共有とアクセス",
   "aba29d437ae25c42": "環境設定",
   "6eefc4a4a2fea182": "コード",
-  "b35682794f0edef1": "接続",
   "b9ffed6cd6a28aed": [["label"], " のアカウントとトークン"],
   "867dca6444e71536": [["label"], " の認証情報"],
   "02c2801b9dccd002": "すべて ローカル ファイル 未コミット 変更 編集済み 追跡 無視 env ビルド 出力 クリーンアップ any local files uncommitted",

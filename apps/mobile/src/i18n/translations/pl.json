@@ -6949,6 +6949,18 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Wykorzystano ", ["count"], " narzędzia"],
+        "many": ["Wykorzystano ", ["count"], " narzędzi"],
+        "one": ["Wykorzystano ", ["count"], " narzędzie"],
+        "other": ["Wykorzystano ", ["count"], " narzędzi"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -9643,18 +9655,6 @@
         "many": ["Przeszukano kod ", ["count"], " razy"],
         "one": ["Przeszukano kod ", ["count"], " raz"],
         "other": ["Przeszukano kod ", ["count"], " razy"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Wykorzystano ", ["count"], " narzędzia"],
-        "many": ["Wykorzystano ", ["count"], " narzędzi"],
-        "one": ["Wykorzystano ", ["count"], " narzędzie"],
-        "other": ["Wykorzystano ", ["count"], " narzędzi"]
       }
     ]
   ],
@@ -13516,6 +13516,66 @@
   "ebecc712208e02ad": [["address"], " · znaleziono automatycznie"],
   "5a6ecd53c23f1ef1": [["address"], " · sparowano bezpośrednio"],
   "369d06ab8037283f": "Dotyczy trasy oznaczonej W użyciu. Inne trasy mogą mieć inne uprawnienia i nie zostały sprawdzone.",
+  "35e9d9c323b7cc93": "Zaloguj się do gmackonnect, aby korzystać ze wspólnego portalu na swoich maszynach.",
+  "c346e10b0e87fd57": "Agenci na wszystkich maszynach połączonych z Twoim kontem gmackonnect teraz lub w przyszłości będą mogli korzystać z dozwolonych przez Ciebie narzędzi.",
+  "d206076d0efacb3a": "Wylogować się z portalu na wszystkich maszynach?",
+  "473ce459069c0edf": "Połączyć portal ze wszystkimi maszynami?",
+  "c6925cd74e8079f5": "Spowoduje to usunięcie wspólnego dostępu do portalu. Oddzielne sesje na poszczególnych maszynach pozostaną aktywne.",
+  "2d5989254e557e9c": "gmackonnect przechowuje wspólną sesję i przekazuje wywołania narzędzi w chmurze. Zachowaj tylko trzy wstępnie zaznaczone uprawnienia portalu i pozostaw dostęp do floty maszyn wyłączony.",
+  "54df066314590d61": "Zaloguj się do wspólnego portalu",
+  "dd72f2723a926595": "Nie udało się potwierdzić wspólnego dostępu do portalu. Spróbuj ponownie, aby sprawdzić konto.",
+  "35f79fa25e01f4fb": "Otwórz portal",
+  "8365ed025e8ed1ce": "Wyloguj się ze wspólnego portalu",
+  "8e704e4ef8a59c09": ["Cofnąć dostęp dla ", ["label"], "?"],
+  "3dc122445054cf19": ["Włączyć ", ["label"], "?"],
+  "1bab18ac2d5e7e60": ["Wyłączyć ", ["label"], "?"],
+  "c3634a39f8c033a6": "Unieważnij",
+  "4a28b56ab348075e": "Włącz",
+  "deac3ea8d60804a3": "Wyłącz",
+  "6d094f19f872ffda": "Narzędzia",
+  "0010f5e691c73936": "Dostęp",
+  "27b239063507d6a6": "Wywołania w chmurze są wstrzymane, dopóki operator nie zweryfikuje wersji Gatekeeper.",
+  "346d6ee6daa7005b": "Otwórz portal, aby ponownie połączyć się z Gatekeeper.",
+  "386c6cda64e8c687": "Otwórz portal, aby połączyć się z Gatekeeper.",
+  "b6b4839e027d82fd": "Zarządzaj portalem",
+  "475627fd57333b5e": "Zmiany dotyczą wszystkich klientów korzystających z tego konta w portalu.",
+  "70e246d478e18870": "Nie udało się wczytać portalu. Sprawdź stan logowania i odśwież widok.",
+  "e94ef693dd949453": "Nie udało się potwierdzić zmiany. Przed ponowną próbą odśwież widok, aby sprawdzić aktualny stan.",
+  "3011a0819c5507a6": "Brak dostępnych połączeń z chmurą.",
+  "9603fcb65bdac63f": "Włącz połączenie",
+  "f175638101242a7c": "Początkowo włączone są tylko zweryfikowane operacje odczytu. Wstrzymane narzędzia pozostają wstrzymane.",
+  "6af1775214c29449": "Upoważnieni klienci utracą dostęp do tego połączenia.",
+  "39b93a9f31590748": "Zatwierdzone sesje T3 będą mogły wysyłać tu zadania przez aktywne połączenie.",
+  "f3ff61f762765672": "Portal przestanie wysyłać tu nowe zadania.",
+  "9cf4d5aa7762b02f": "Cofnięto",
+  "c2fa9c6ee2f533a2": "Ten klient będzie musiał ponownie się zalogować, aby skorzystać z portalu.",
+  "a076f08e4b0f0d19": "Może wprowadzać zmiany",
+  "751750b87b7b41bd": "Może usuwać dane",
+  "22f522e84edf9556": "Ograniczony dostęp",
+  "abf353ad9fc0ef97": "Nieznane",
+  "8ac7383058617d75": "Dostępne",
+  "80ba7ed8621b08af": "Niezweryfikowane działanie",
+  "6d6030aa3792aaed": [["effect"], " · ", ["availability"]],
+  "45b98c5e33e6efb4": [
+    ["effect"],
+    ". Upoważnieni klienci mogą korzystać z tego narzędzia, jeśli mają odpowiednie uprawnienia."
+  ],
+  "a1620ab5c12ed3cf": "Narzędzie zostanie ukryte, a jego wywołania przez wszystkich klientów tego konta zostaną zablokowane.",
+  "9a4a61a6389b1a4f": "Serwer o nazwie gmacko już istnieje. Zmień jego nazwę przed dodaniem portalu.",
+  "ab1b16856e63684c": "Włącz Gmacko Portal MCP",
+  "43553e09133fac85": "Usunąć Gmacko Portal MCP?",
+  "48d0ba283375380e": "Oddzielna sesja zostanie zakończona. Powiązana maszyna będzie korzystać ze wspólnego portalu, jeśli jest on połączony.",
+  "65336b23a9d27c0b": "Skonfiguruj oddzielny portal",
+  "583495c7c1217493": "Używaj tylko portalu i lokalnych narzędzi T3",
+  "5446c1cb8c11dbe9": "Dostępne są tylko lokalne narzędzia T3. Połącz portal, aby używać narzędzi w chmurze, lub wyłącz tę opcję, aby przywrócić pozostałe serwery.",
+  "1aa432dfc3bd9a6f": "Agenci używają jednego serwera MCP, t3code-gmacko. Pozostałe serwery i dane logowania pozostają zapisane.",
+  "d7b13a988c1ac761": "Adres URL portalu",
+  "fea4ee4eb903e920": "Podaj bazowy adres HTTPS lub jego punkt końcowy /mcp bez danych logowania i parametrów zapytania.",
+  "b42dc812ac4bb612": "Identyfikator klienta OAuth (opcjonalnie)",
+  "aa253eb10d48e0c1": "Zarządzaj połączeniami portalu",
+  "bff2902e223cba59": "Wyświetl środowiska",
+  "5f26ffec211fe87b": "Koordynuj pracę w wielu środowiskach",
+  "cfd9a6b717d46a8a": "Dodaj portal",
   "09b131a81b2a523b": "Nie udało się rozpocząć logowania przez OpenRouter. Spróbuj ponownie.",
   "02157f2744ed96c4": "OpenRouter nie zaakceptował tego logowania. Zaloguj się ponownie.",
   "293d38ac52586556": "Nie udało się połączyć z OpenRouter. Spróbuj ponownie.",
@@ -13734,6 +13794,10 @@
     },
     " podczas wysyłania."
   ],
+  "6674e30c55f8fabe": "Oddzielny portal na maszynie ma pierwszeństwo przed wspólnym logowaniem, nawet gdy jest wyłączony.",
+  "6cecf6b05caea42f": "Brak środowisk",
+  "01b7b4768d977681": "Oddzielny",
+  "9d05421baf6e6d4b": "Lokalne",
   "06cd6b2977eca575": "Dotyczy kompozytora, gdy podłączona jest klawiatura sprzętowa.",
   "594e7e2af13a8e52": "Telefony pokazują pierwsze cztery włączone sekcje; paski tabletów Android pokazują wszystkie włączone sekcje. Pozostałe sekcje pojawiają się na górze Ustawień. Ukryte sekcje pojawiają się tylko tutaj. Ustawienia zawsze są na końcu. Zapisane na tym urządzeniu.",
   "e4ae57e5f7524e2b": "Wybierz linki widoczne w nawigacji. Ustawienia są zawsze widoczne. Zapisano na tym urządzeniu.",
@@ -13998,6 +14062,8 @@
   "fdd539ba2fe4dd04": "uśpij",
   "0fd8b9a4441ca901": "automatyczne wznawianie",
   "4fa5f8de74277060": "zachowanie wątków",
+  "8a21dcd857c9e5fc": "widoczność narzędzi",
+  "c9de05741a93107d": "narzędzia w chmurze",
   "71f9ecae9e2b676f": "współautorzy",
   "b97458947ebf9019": "klonuj do folderów hosta",
   "1760c55a7a195c2c": "pamięć podręczna klonów",

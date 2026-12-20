@@ -122,11 +122,14 @@ interface StoredSignIn {
   /** Registered clients by redirect URL, since each origin registers its own. */
   clients: Record<string, OAuthClientInformationMixed>;
   discovery?: OAuthDiscoveryState;
-  /** The public client and requested scopes associated with a device grant. */
+  /** Requested client and scopes at consent, independent of issuer defaults and token rotation. */
+  grantConfig?: string;
+  /** Older versions only recorded the configuration for device grants. */
   deviceGrant?: string;
 }
 
 interface PendingSignIn {
+  readonly projectId: ProjectId | null;
   readonly record: StoredSignIn;
   readonly server: McpOAuthServer;
   readonly redirectUrl: string;
@@ -160,11 +163,10 @@ const secretName = (server: McpOAuthServer) =>
     .digest("hex")
     .slice(0, 32)}`;
 
-const deviceGrantFor = (server: McpOAuthServer) =>
-  JSON.stringify([
-    server.transport.auth.clientId,
-    [...new Set(server.transport.auth.scopes)].sort(),
-  ]);
+const normalizedScopes = (scopes: readonly string[]) => [...new Set(scopes)].sort();
+
+const grantConfigFor = (server: McpOAuthServer) =>
+  JSON.stringify([server.transport.auth.clientId, normalizedScopes(server.transport.auth.scopes)]);
 
 const tokenIsFresh = (record: StoredSignIn, now: number) => {
   const lifetime = record.tokens?.expires_in;
@@ -200,10 +202,28 @@ function grantClient(
     : { client_id: server.transport.auth.clientId };
 }
 
+function matchesConsent(server: McpOAuthServer, record: StoredSignIn): boolean {
+  const bound = record.grantConfig ?? record.deviceGrant;
+  if (bound !== undefined) return bound === grantConfigFor(server);
+
+  // Legacy browser grants did not retain the requested scopes. Do not assume
+  // that a scoped grant can serve a different client or a narrower request.
+  const { clientId, scopes } = server.transport.auth;
+  const registered =
+    record.redirectUrl === undefined ? undefined : record.clients[record.redirectUrl];
+  const client = clientId ?? registered?.client_id;
+  if (record.grantClientId !== undefined && client !== record.grantClientId) return false;
+  return (
+    scopes.length === 0 &&
+    !(registered && "scope" in registered && registered.scope) &&
+    !record.tokens?.scope
+  );
+}
+
 // Older builds marked temporary issuer failures as needs-auth. Settings and
 // tool calls can still use that grant if T3 has everything needed to renew it.
 const needsSignIn = (server: McpOAuthServer, record: StoredSignIn) =>
-  (record.deviceGrant !== undefined && record.deviceGrant !== deviceGrantFor(server)) ||
+  !matchesConsent(server, record) ||
   (record.needsAuth === true &&
     (!record.tokens?.refresh_token || !record.redirectUrl || !grantClient(record, server)));
 
@@ -457,13 +477,13 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
           if (
             deviceAttempts.get(key) !== cancelled ||
             secretName(current) !== key ||
-            deviceGrantFor(current) !== deviceGrantFor(server)
+            grantConfigFor(current) !== grantConfigFor(server)
           ) {
             return yield* fail(server.name, "This sign-in is no longer active.");
           }
           const record = yield* load(server);
           record.discovery = challenge.discovery;
-          record.deviceGrant = deviceGrantFor(server);
+          record.grantConfig = grantConfigFor(server);
           record.grantId = NodeCrypto.randomUUID();
           if (server.transport.auth.clientId !== undefined)
             record.grantClientId = server.transport.auth.clientId;
@@ -478,6 +498,7 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
 
   const prepareBrowserSignIn = Effect.fn("McpRemoteAuth.prepareBrowserSignIn")(function* (
     server: McpOAuthServer,
+    projectId: ProjectId | null,
     redirectUrl: string,
   ) {
     const state = NodeCrypto.randomBytes(24).toString("base64url");
@@ -487,7 +508,7 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
         secretName(server),
         load(server).pipe(
           Effect.map((record) => {
-            const entry = { server, record, redirectUrl, codeVerifier: "", done };
+            const entry = { server, projectId, record, redirectUrl, codeVerifier: "", done };
             pending.set(state, entry);
             return entry;
           }),
@@ -508,8 +529,9 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
     delete record.tokens;
     const registered = record.clients[redirectUrl];
     const scope = registered && "scope" in registered ? registered.scope : undefined;
-    const registeredScopes = new Set(scope?.split(/\s+/u));
-    if (server.transport.auth.scopes.some((item) => !registeredScopes.has(item))) {
+    const registeredScopes = normalizedScopes(scope?.split(/\s+/u).filter(Boolean) ?? []);
+    const requestedScopes = normalizedScopes(server.transport.auth.scopes);
+    if (registeredScopes.join(" ") !== requestedScopes.join(" ")) {
       delete record.clients[redirectUrl];
     }
     yield* Effect.raceFirst(runAuth(server, provider), Deferred.await(done));
@@ -538,7 +560,7 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
         const redirectUrl = yield* redirectUrlFor(server.name, input.callbackOrigin);
         if (isGitHubHostedMcp(server.transport.url))
           return yield* signInWithDevice(server, projectId, redirectUrl);
-        return yield* prepareBrowserSignIn(server, redirectUrl);
+        return yield* prepareBrowserSignIn(server, projectId, redirectUrl);
       }),
     );
 
@@ -575,6 +597,15 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
         if (iss === null ? issRequired : iss !== metadata?.issuer) {
           return yield* fail(server.name, "The sign-in came back from an unexpected issuer.");
         }
+        const check = Effect.gen(function* () {
+          const current = yield* findServer(server.name, entry.projectId, false);
+          if (
+            secretName(current) !== secretName(server) ||
+            grantConfigFor(current) !== grantConfigFor(server)
+          )
+            return yield* fail(server.name, "This sign-in is no longer active.");
+        });
+        yield* check;
         const provider = makeProvider(
           server,
           record,
@@ -583,6 +614,8 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
           { codeVerifier: entry.codeVerifier },
         );
         yield* runAuth(server, provider, code);
+        yield* check;
+        record.grantConfig = grantConfigFor(server);
         record.grantId = NodeCrypto.randomUUID();
         const current = yield* load(server);
         const registered = record.clients[entry.redirectUrl];

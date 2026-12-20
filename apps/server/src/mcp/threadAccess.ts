@@ -10,7 +10,6 @@ import {
   OrchestratorMcpFailure,
   orchestratorMcpReadOnlySubagentSend,
   type ProjectId,
-  type ProviderInstanceId,
   type ProviderInteractionMode,
   type RuntimeMode,
   ThreadId,
@@ -22,7 +21,6 @@ import {
   threadLinkCandidates,
   threadLinkRefs,
 } from "@t3tools/shared/threadLinks";
-import { hasPendingBackgroundSubagent } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
@@ -253,19 +251,7 @@ export const assertSendableThread = (
       )
     : Effect.void;
 
-/** Background subagents retain credentials until provider exit; archived threads and other instances cannot act. */
-export const isLiveCallerShell = (
-  shell: Pick<
-    OrchestrationV2ThreadShell,
-    "archivedAt" | "activeRunId" | "providerInstanceId" | "pendingBackgroundTasks"
-  > | null,
-  providerInstanceId: ProviderInstanceId | undefined,
-) =>
-  shell !== null &&
-  shell.archivedAt === null &&
-  shell.providerInstanceId === providerInstanceId &&
-  (shell.activeRunId !== null ||
-    hasPendingBackgroundSubagent(shell.pendingBackgroundTasks, providerInstanceId));
+export const isLiveCallerShell = McpInvocationContext.isLiveCallerShell;
 
 /** Thread callers need a live run or its background subagent in an unarchived thread. OAuth clients rely on their session and ceiling. */
 export function assertLiveCaller({ caller, scope }: Caller) {

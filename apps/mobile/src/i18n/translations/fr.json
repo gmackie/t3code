@@ -6559,6 +6559,16 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " outil utilisé"],
+        "other": [["count"], " outils utilisés"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -8893,16 +8903,6 @@
       {
         "one": ["Recherche dans le code effectuée ", ["count"], " fois"],
         "other": ["Recherche dans le code effectuée ", ["count"], " fois"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " outil utilisé"],
-        "other": [["count"], " outils utilisés"]
       }
     ]
   ],
@@ -12531,6 +12531,66 @@
   "ebecc712208e02ad": [["address"], " · trouvée automatiquement"],
   "5a6ecd53c23f1ef1": [["address"], " · associé directement"],
   "369d06ab8037283f": "S’applique à la route marquée Utilisée. Les autres routes peuvent avoir des autorisations différentes et n’ont pas été vérifiées.",
+  "35e9d9c323b7cc93": "Connectez-vous à gmackonnect pour partager le portail entre vos machines.",
+  "c346e10b0e87fd57": "Les agents de toutes les machines liées à votre compte gmackonnect, maintenant ou à l’avenir, pourront utiliser les outils que vous autorisez.",
+  "d206076d0efacb3a": "Se déconnecter du portail sur toutes les machines ?",
+  "473ce459069c0edf": "Connecter le portail à toutes les machines ?",
+  "c6925cd74e8079f5": "L’accès partagé au portail sera supprimé. Les sessions individuelles de chaque machine resteront ouvertes.",
+  "2d5989254e557e9c": "gmackonnect conserve votre session partagée et relaie les appels aux outils cloud. Gardez uniquement les trois autorisations présélectionnées du portail et laissez l’accès au parc de machines désactivé.",
+  "54df066314590d61": "Se connecter au portail partagé",
+  "dd72f2723a926595": "Impossible de confirmer l’accès partagé au portail. Réessayez pour vérifier votre compte.",
+  "35f79fa25e01f4fb": "Ouvrir le portail",
+  "8365ed025e8ed1ce": "Se déconnecter du portail partagé",
+  "8e704e4ef8a59c09": ["Révoquer l’accès de ", ["label"], " ?"],
+  "3dc122445054cf19": ["Activer ", ["label"], " ?"],
+  "1bab18ac2d5e7e60": ["Désactiver ", ["label"], " ?"],
+  "c3634a39f8c033a6": "Révoquer",
+  "4a28b56ab348075e": "Activer",
+  "deac3ea8d60804a3": "Désactiver",
+  "6d094f19f872ffda": "Outils",
+  "0010f5e691c73936": "Accès",
+  "27b239063507d6a6": "Les appels au cloud sont suspendus jusqu’à ce que l’opérateur vérifie la version de Gatekeeper.",
+  "346d6ee6daa7005b": "Ouvrez le portail pour reconnecter Gatekeeper.",
+  "386c6cda64e8c687": "Ouvrez le portail pour connecter Gatekeeper.",
+  "b6b4839e027d82fd": "Gérer le portail",
+  "475627fd57333b5e": "Les modifications s’appliquent à tous les clients qui utilisent ce compte du portail.",
+  "70e246d478e18870": "Impossible de charger le portail. Vérifiez votre connexion et actualisez la page.",
+  "e94ef693dd949453": "Impossible de confirmer la modification. Actualisez la page pour vérifier l’état actuel avant de réessayer.",
+  "3011a0819c5507a6": "Aucune connexion cloud disponible.",
+  "9603fcb65bdac63f": "Activer la connexion",
+  "f175638101242a7c": "Au départ, seules les opérations de lecture vérifiées sont activées. Les outils suspendus le restent.",
+  "6af1775214c29449": "Les clients autorisés perdront l’accès à cette connexion.",
+  "39b93a9f31590748": "Les sessions T3 approuvées pourront envoyer des tâches ici via une liaison active.",
+  "f3ff61f762765672": "Le portail n’enverra plus de nouvelles tâches ici.",
+  "9cf4d5aa7762b02f": "Révoqué",
+  "c2fa9c6ee2f533a2": "Ce client devra se reconnecter pour utiliser le portail.",
+  "a076f08e4b0f0d19": "Peut apporter des modifications",
+  "751750b87b7b41bd": "Peut supprimer des données",
+  "22f522e84edf9556": "Accès restreint",
+  "abf353ad9fc0ef97": "Inconnu",
+  "8ac7383058617d75": "Disponible",
+  "80ba7ed8621b08af": "Effet non vérifié",
+  "6d6030aa3792aaed": [["effect"], " · ", ["availability"]],
+  "45b98c5e33e6efb4": [
+    ["effect"],
+    ". Les clients autorisés peuvent utiliser cet outil s’ils disposent des droits nécessaires."
+  ],
+  "a1620ab5c12ed3cf": "L’outil sera masqué et les appels de tous les clients de ce compte seront bloqués.",
+  "9a4a61a6389b1a4f": "Un serveur nommé gmacko existe déjà. Renommez-le avant d’ajouter le portail.",
+  "ab1b16856e63684c": "Activer Gmacko Portal MCP",
+  "43553e09133fac85": "Supprimer Gmacko Portal MCP ?",
+  "48d0ba283375380e": "La session individuelle sera fermée. Une machine liée utilisera le portail partagé s’il est connecté.",
+  "65336b23a9d27c0b": "Configurer un portail distinct",
+  "583495c7c1217493": "Utiliser uniquement le portail et les outils T3 locaux",
+  "5446c1cb8c11dbe9": "Seuls les outils T3 locaux sont disponibles. Connectez le portail pour utiliser les outils cloud ou désactivez cette option pour rétablir les autres serveurs.",
+  "1aa432dfc3bd9a6f": "Les agents utilisent un seul serveur MCP, t3code-gmacko. Les autres serveurs et les identifiants restent enregistrés.",
+  "d7b13a988c1ac761": "URL du portail",
+  "fea4ee4eb903e920": "Saisissez une origine HTTPS ou son point de terminaison /mcp, sans identifiants ni paramètres de requête.",
+  "b42dc812ac4bb612": "ID client OAuth (facultatif)",
+  "aa253eb10d48e0c1": "Gérer les connexions du portail",
+  "bff2902e223cba59": "Afficher les environnements",
+  "5f26ffec211fe87b": "Coordonner le travail entre les environnements",
+  "cfd9a6b717d46a8a": "Ajouter un portail",
   "09b131a81b2a523b": "Impossible de lancer la connexion avec OpenRouter. Réessayez.",
   "02157f2744ed96c4": "OpenRouter n’a pas accepté cette connexion. Reconnectez-vous.",
   "293d38ac52586556": "Impossible de joindre OpenRouter. Réessayez.",
@@ -12747,6 +12807,10 @@
     },
     " pendant l’envoi."
   ],
+  "6674e30c55f8fabe": "Un portail distinct configuré sur une machine a priorité sur la session partagée, même lorsqu’il est désactivé.",
+  "6cecf6b05caea42f": "Aucun environnement",
+  "01b7b4768d977681": "Distinct",
+  "9d05421baf6e6d4b": "Local",
   "06cd6b2977eca575": "S’applique à la zone de saisie quand un clavier physique est connecté.",
   "594e7e2af13a8e52": "Les téléphones affichent les quatre premières sections activées ; les barres latérales des tablettes Android affichent toutes les sections activées. Les sections restantes apparaissent en haut des Paramètres. Les sections masquées n’apparaissent qu’ici. Paramètres reste toujours en dernier. Enregistré sur cet appareil.",
   "e4ae57e5f7524e2b": "Choisissez les liens de navigation. Les paramètres restent toujours visibles. Enregistré sur cet appareil.",
@@ -13006,6 +13070,8 @@
   "fdd539ba2fe4dd04": "report",
   "0fd8b9a4441ca901": "reprise automatique",
   "4fa5f8de74277060": "comportement des fils",
+  "8a21dcd857c9e5fc": "visibilité des outils",
+  "c9de05741a93107d": "outils cloud",
   "71f9ecae9e2b676f": "co-auteurs",
   "b97458947ebf9019": "cloner dans des dossiers par hôte",
   "1760c55a7a195c2c": "cache de clonage",

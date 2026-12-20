@@ -101,7 +101,9 @@ export class McpGateway extends Context.Service<
 >()("t3/mcp/McpGateway") {}
 
 const asUpstream = (server: ResolvedMcpServer): McpGatewayUpstream | undefined =>
-  server.transport.type === "http" && parseCredentialDestination(server.transport.url) !== undefined
+  server.transport.type === "http" &&
+  server.transport.auth === undefined &&
+  parseCredentialDestination(server.transport.url) !== undefined
     ? { name: server.name, transport: server.transport }
     : undefined;
 
@@ -204,7 +206,12 @@ const make = Effect.gen(function* () {
       // A changed or raced route ends the displaced binding's relays immediately.
       yield* Deferred.succeed(displaced.revoked, undefined);
     }
-    return agentTools(servers, input.tools.disabledSkills, input.tools.disabledAgentMcpServers);
+    return agentTools(
+      servers,
+      input.tools.disabledSkills,
+      input.tools.disabledAgentMcpServers,
+      input.tools.portalOnly,
+    );
   });
 
   const signInTarget = Effect.fn("McpGateway.signInTarget")(function* (

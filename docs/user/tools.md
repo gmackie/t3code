@@ -2,9 +2,10 @@
 
 **Settings → Tools** controls what agents can use on an environment: the skills they load and the
 MCP servers T3 Code gives them. Pick a project in the settings crumb to change them for that
-project only. Codex and other agents that can resume a conversation pick up changes on the next
-turn in the same thread. If background work keeps the session busy, let it finish and try again.
-For agents that can’t resume, use **Restart agent session** in the command palette.
+project only. Turning off a server blocks new calls from open threads immediately. Agents that can
+resume a conversation pick up new servers and configuration changes on the next turn. If background
+work keeps the session busy, let it finish and try again. For agents that can’t resume, use
+**Restart agent session** in the command palette.
 
 ## Skills
 
@@ -31,9 +32,17 @@ until the file is fixed. The server log says what it couldn't read.
 
 ## MCP servers
 
-The **MCP servers** tab lists servers T3 Code adds to supported agent sessions, next to its own
-`t3-code` server and the servers each agent already loads from its own config, which keep working
-unchanged. T3 Code never edits those config files.
+The **MCP servers** tab controls which servers your agents can reach through T3 Code. Supported
+agents connect to one MCP server, `t3code-gmacko`. T3 Code starts local commands, connects to remote
+servers and keeps their credentials on the environment. Servers an agent loads from its own config
+still work independently. T3 Code leaves those files alone.
+
+Ask your agent to find a tool by server name or describe what you want it to do. The agent uses
+`tool_search` to discover tools and `tool_call` to call one by its full name, such as `docs.search`.
+In Code Mode (`code_mode`), it can combine calls and filter results in isolated JavaScript. For
+example, it can search two issue trackers and return a single list of open bugs. The script has no
+direct access to files or the network. In Plan mode or when the agent needs approval, it uses
+`tool_call` for connected servers so you can review each operation.
 
 **Add server** takes a command (such as `npx -y @playwright/mcp`) or a URL. Pasting the JSON
 snippet from a server's documentation fills in the form. Environment variables and headers are
@@ -69,24 +78,122 @@ ask an agent to set its keys again. T3 Code reads a value you write as written: 
 file reaches the server as written. Header values and OAuth client secrets show hidden in the app,
 and the next settings save moves them to the secret store.
 
+### Gmacko Portal MCP
+
+Use the portal for cloud accounts that should keep working when your computers are offline.
+An authorized outside client connects to the portal's HTTPS `/mcp` endpoint and can use only
+cloud connections. Your Mac's commands, account tokens and environment variables stay on that Mac.
+
+On mobile, open **Settings → Agents → Gmacko Portal MCP**. Sign in to gmackonnect, then
+choose **Sign in to shared portal**. Use the same Nathan account and keep the three portal
+permissions selected. Leave fleet access off. The gmackonnect relay stores the encrypted
+sign-in and forwards cloud tool calls. Every machine linked to that account, including ones
+you link later, can use the tools you allow without another portal sign-in.
+
+1. Choose **Open portal** to connect Gatekeeper and authorize the services you want to use.
+2. In **Manage portal → Tools**, expand a connection to enable it and choose individual tools.
+   Enabling a connection starts with reviewed reads. Previously paused tools stay paused.
+   Turning a tool off hides it and blocks calls across the portal account. A restricted tool
+   still needs permission from Gatekeeper. Refresh after an interrupted change.
+3. Ask the agent to search for a cloud tool. In `t3code-gmacko`, the agent can use
+   `gmacko.portal_search_tools`, inspect the schema with `gmacko.portal_describe`, then use
+   `gmacko.portal_call`. Cloud Code Mode can combine enabled Gatekeeper tools. Use T3's local
+   Code Mode to combine local tools.
+
+Use **Access** to revoke other clients and **Activity** to review recent calls. **Sign out of
+shared portal** removes shared access for all linked machines. Separate sign-ins and connected
+Gatekeeper accounts stay in place.
+
+For a local-only machine or a different portal, expand the machine on mobile and choose
+**Set up a separate portal**. On web or desktop, select the environment under
+**Settings → Tools → MCP servers** and choose **Add portal**. Enter the HTTPS origin or
+`/mcp` URL and an OAuth client ID if provided. Save and choose **Sign in**. You can leave
+the Labs MCP gateway switch off. A machine's own `gmacko` server takes precedence even when
+disabled. Remove that entry to use the shared sign-in again. Project, thread and organization
+restrictions still apply.
+
+Turn on **Use only the portal and local T3 tools** for an environment to give agents a single
+`t3code-gmacko` connection. It includes T3's built-in tools and the signed-in `gmacko` portal.
+Other saved servers, project overrides and separate computer and browser MCP connections are
+paused. If the portal is offline or removed, local T3 tools remain available. Turn the switch off
+to restore the saved servers. Start a fresh session to apply the change to an already running agent.
+
+You can also ask a local agent in Full Access and Default mode to turn portal-only mode on or
+off for this environment. It can check the current mode and list saved servers without changing
+their settings. To retain selected machine tools behind the single portal, include their saved names
+in the same update, for example `{"name":"gmacko","server":{"portalOnly":true,"machineServers":["docs","build"]}}`.
+Only enabled environment-level stdio and loopback servers without plugins or OAuth qualify. The
+tools run on their host and never appear in the cloud catalog. Linked calls still need explicit
+grants.
+
+For a saved HTTPS server that needs a local header, add `hostedServers` to the same update.
+Each entry needs its saved name and exact HTTPS URL. Include `projectId` inside the entry for
+a project-specific connection. For example, `{"name":"reports","url":"https://analytics.example.com/mcp","projectId":"project-reports"}`
+keeps that connection in its original project. Its credentials stay with T3. The cloud portal
+cannot use it. Each mode update clears any list you omit, including when you use the Settings switch.
+
+T3 also suppresses native MCP connections where the provider supports it. Providers that load
+their own plugins or enforce managed configuration can still expose tools independently.
+
+**Manage portal connections**, **View environments** and **Orchestrate work across environments**
+are additional permissions. Sign out before editing the URL or permissions and sign in again
+afterward. Removing the portal from one T3 environment leaves the Gatekeeper account connected.
+
+To route work, use a T3 client registered for fleet access, enable the destination in the portal
+and approve the link in T3. A T3 session can read a linked environment, launch a thread, change
+preferences, toggle an MCP server or request an update with `gmacko.portal_environment_route`.
+Only the destination ID and operation go to the cloud. T3 sends the input over the live link and
+the destination checks its own permissions. If the Mac is offline, the operation cannot run.
+
+### Share a local tool with a linked environment
+
+By default a local command belongs to this environment. To let a trusted T3 peer call selected
+tools directly, use an approved full-access link and a full-access thread in default mode.
+Full-access links can also start work on the destination. Grant them only to trusted machines.
+
+1. On the calling environment, ask the agent to use `t3_linked_mcp` with `action: "identify"`
+   and the destination's `environmentId`. Check the returned session ID against
+   `t3 auth session list --json` on the destination.
+2. On the destination, set `T3CODE_MCP_LINK_GRANTS_FILE` to the absolute path of a JSON file
+   the owner controls. Start the T3 server with that setting. For example, this grants one
+   incoming session access to the `lookup` tool on the enabled `docs` command server.
+
+   ```json
+   { "incoming-session-id": { "docs": ["lookup"] } }
+   ```
+
+3. Ask the agent to list or call the shared tool with `t3_linked_mcp`, the same environment ID
+   and the server name. The command runs on the destination. Only approved tool names on
+   environment-wide stdio servers are eligible. The destination starts a fresh process for each
+   request in T3's working directory. Tool results go back to the calling thread. Any edit to
+   the grants file interrupts active shared calls. Remove a grant, disable the server or revoke
+   the link to stop further calls.
+
+### Control the T3 instance
+
+Agents can manage MCP servers, preferences, threads and devices on the selected T3 server.
+Turning an MCP server off preserves its configuration. Removing it deletes that entry.
+Two optional capabilities require explicit host configuration and full access.
+
+- To let an agent stage or apply an update, start the server with `T3CODE_MCP_ALLOW_UPDATES=1`.
+  Ask for an update check first. Installation requires the exact newer version on the current
+  release track. Only a supported background service can stage a version. Applying an update
+  may disconnect the session. Recheck the running version before retrying.
+- To allow Rex, start a local Rex session and set `T3CODE_REX_SESSION` to its full session ID
+  before starting T3. An agent can list blocks, run a command in a new pane and capture output
+  in that session. Leave this unset to keep Rex unavailable.
+
 ### Servers that sign in with OAuth
 
-Hosted servers such as Linear, Sentry or ForgeGraph sign you in with your account instead of a key.
-Turn on **Sign in with OAuth** for a URL server (pasting a snippet that gives only a URL turns it on
-for you), save, then use **Sign in** on its row. Your browser opens the server's sign-in page and
-returns to T3 Code when you approve. The environment keeps the sign-in and refreshes it, so every
-agent session on that environment uses the account you signed in with; agents never see the token.
-If a refresh stops working the row shows **Reconnect**, and **Sign out** removes access.
+For a URL server added to an environment, turn on **Settings → Labs → MCP gateway**. Under
+**Settings → Tools → MCP servers**, choose **Sign in** on its row. You can also sign in from a
+notice in the thread when your agent looks up that server or tries to use it. Approve access in
+your browser, then paste the final page's address into the sign-in dialog, even if the page
+doesn't load. Ask your agent to retry the tool. T3 Code keeps and refreshes the sign-in.
 
-The sign-in page returns to the address your client uses to reach the environment. Some servers only
-accept `https` or `localhost` return addresses, so on a plain-http remote connection sign in from
-the desktop app on that machine, or over an `https` address. A project that points the server at a
-different URL signs in separately.
-
-Without **Sign in with OAuth**, Claude and Codex sign in to the server themselves: the first agent
-session that uses one shows a notice with a **Sign in** button. Some servers, such as Google's, only
-accept a client you registered with them yourself. In Settings → Tools, fill in **OAuth client**, or give that client's ID and secret under `oauth`,
-the secret as a `${NAME}` variable or saved by an agent like any other key:
+Leave **Client registration** on **Automatic** when the server can register clients. For servers
+that require your own client, choose **Manual** and enter the client ID and any required secret.
+You can also configure the client under `oauth` in the settings file.
 
 ```json
 {
@@ -102,9 +209,15 @@ the secret as a `${NAME}` variable or saved by an agent like any other key:
 }
 ```
 
-With **Settings → Labs → MCP gateway** on, T3 Code signs in to such servers itself, and every agent
-that gets your servers reaches them through T3 Code, which keeps the sign-in out of the agent's
-config. With it off, only Claude and Codex use `oauth`; other agents connect without it.
+When the server form shows **Sign in with OAuth**, turn that on, save, then choose **Sign in**
+on its row. This flow works independently of the Labs gateway. For a server inherited from the
+environment, select the project in **Settings → Tools** to find its sign-in controls. Use
+**Reconnect** if the grant expires or **Sign out** to remove access.
+
+In this flow the browser returns to the address your client uses to reach the environment. Some
+servers only accept `https` or `localhost` return addresses. On a plain HTTP remote connection, sign
+in from the desktop app on that machine or over an `https` address. A project that points the
+server at a different URL signs in separately.
 
 GitHub’s hosted MCP server uses a device code. Use the public client ID of your own device-enabled
 GitHub OAuth app in the server’s OAuth settings. Select **Sign in**, enter the code shown by T3
@@ -115,10 +228,8 @@ With a project selected, servers you add belong to that project. Giving one the 
 environment server replaces it for the project, which is how to point a project at a different
 account. Inherited servers can be switched off for the project without removing them elsewhere.
 
-Claude, Codex, Cursor, Grok Build, OpenCode and ACP agents get these servers. ACP agents that don't
-support URL servers only get command servers, plus servers T3 Code signed in to through the MCP gateway. Pi and Muse aren't supported yet. OpenCode 1
-connections using an external server URL don't receive these servers: that server retains dynamic
-configuration after the T3 session ends. Configure MCP in that external server directly.
+OpenCode connections that use an external server URL don't receive the portal because that server
+retains dynamic configuration after the T3 session ends. Configure MCP on that server directly.
 
 ## Plugins
 

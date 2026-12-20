@@ -12,8 +12,8 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 /**
  * MCP servers and skill switches that T3 applies to every provider session.
  *
- * A server here is injected into each session next to the built-in `t3-code`
- * server; T3 never writes a provider's own config files. Servers a provider
+ * T3 routes these servers through the thread's built-in MCP portal and
+ * never writes a provider's own config files. Servers a provider
  * already loads from its own config keep working untouched.
  */
 
@@ -26,9 +26,10 @@ const MCP_SERVER_NAME_PATTERN = /^[a-z][a-z0-9_-]*$/;
 const MCP_SERVER_NAME_MAX_CHARS = 48;
 /** T3's own server, which every session already gets. */
 const T3_MCP_SERVER_NAME = "t3-code";
-/** Reserved for T3's own servers: Codex also gets a direct-only `t3-code-direct`. */
+/** Keep legacy aliases reserved for providers restoring a saved session. */
 const RESERVED_MCP_SERVER_NAMES: ReadonlySet<string> = new Set([
   T3_MCP_SERVER_NAME,
+  "t3code-gmacko",
   "t3-code-direct",
 ]);
 
@@ -279,6 +280,80 @@ export type McpOAuthStatusInput = typeof McpOAuthStatusInput.Type;
 /** Statuses for every OAuth server in the effective settings, by name. */
 export const McpOAuthStatusResult = Schema.Record(McpServerName, McpOAuthStatus);
 export type McpOAuthStatusResult = typeof McpOAuthStatusResult.Type;
+
+const portalId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+const portalGrantId = Schema.String.check(Schema.isPattern(/^[^\s\p{Cc}]{1,256}$/u));
+const portalTool = Schema.String.check(Schema.isPattern(/^[\w.-]{1,128}$/u));
+const portalTools = Schema.Array(portalTool).check(Schema.isMaxLength(200));
+const portalField = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
+const portalEntry = { id: portalId, label: portalField, enabled: Schema.Boolean };
+
+export const GmackoPortalInput = Schema.Union([
+  Schema.Struct({ endpoint: portalField, action: Schema.Literal("status") }),
+  Schema.Struct({
+    endpoint: portalField,
+    action: Schema.Literals(["connection", "environment"]),
+    id: portalId,
+    enabled: Schema.Boolean,
+  }),
+  Schema.Struct({
+    endpoint: portalField,
+    action: Schema.Literal("tool"),
+    id: portalId,
+    tool: portalTool,
+    enabled: Schema.Boolean,
+  }),
+  Schema.Struct({ endpoint: portalField, action: Schema.Literal("revoke"), id: portalGrantId }),
+]);
+export type GmackoPortalInput = typeof GmackoPortalInput.Type;
+
+export const GmackoPortalStatus = Schema.Struct({
+  endpoint: portalField,
+  connections: Schema.Array(
+    Schema.Struct({
+      ...portalEntry,
+      tools: portalTools,
+      /** Managers see all reviewed tools, including paused ones. Others see only eligible tools. */
+      pausedTools: Schema.optionalKey(portalTools),
+      /** Gatekeeper policy can limit availability even for tools the user has enabled. */
+      eligibleTools: Schema.optionalKey(portalTools),
+      effects: Schema.optionalKey(
+        Schema.Record(portalTool, Schema.Literals(["read", "write", "destructive"])).check(
+          Schema.isMaxProperties(200),
+        ),
+      ),
+    }),
+  ).check(Schema.isMaxLength(128)),
+  environments: Schema.Array(Schema.Struct(portalEntry)).check(Schema.isMaxLength(128)),
+  grants: Schema.Array(
+    Schema.Struct({
+      id: portalGrantId,
+      clientId: portalField,
+      revoked: Schema.Boolean,
+    }),
+  ).check(Schema.isMaxLength(100)),
+  activity: Schema.Array(
+    Schema.Struct({
+      at: portalField,
+      action: portalField,
+      target: portalField,
+      outcome: portalField,
+    }),
+  ).check(Schema.isMaxLength(100)),
+  gatekeeper: Schema.optionalKey(
+    Schema.Struct({
+      connected: Schema.Boolean,
+      reconnect: Schema.optionalKey(Schema.Boolean),
+      reviewRequired: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+  canManageConnections: Schema.Boolean,
+  canEnableConnections: Schema.optionalKey(Schema.Boolean),
+  canManageTools: Schema.optionalKey(Schema.Boolean),
+  canManageEnvironments: Schema.Boolean,
+  canRevoke: Schema.Boolean,
+});
+export type GmackoPortalStatus = typeof GmackoPortalStatus.Type;
 
 export const McpOAuthServerInput = Schema.Struct({
   server: McpServerName,

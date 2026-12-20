@@ -80,6 +80,23 @@ describe("fallbackTextGenerationModelSelection", () => {
 });
 
 describe("serverSettings helpers", () => {
+  it("does not reactivate old machine permissions when a client switches portal mode", () => {
+    const selected = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      gmackoPortalOnly: true,
+      gmackoPortalMachineServers: ["docs"],
+      gmackoPortalHostedServers: [{ name: "reports", url: "https://analytics.example.test/mcp" }],
+    });
+    expect(applyServerSettingsPatch(selected, { idleCompaction: "off" })).toMatchObject({
+      gmackoPortalMachineServers: ["docs"],
+      gmackoPortalHostedServers: selected.gmackoPortalHostedServers,
+    });
+    const off = applyServerSettingsPatch(selected, { gmackoPortalOnly: false });
+    expect(applyServerSettingsPatch(off, { gmackoPortalOnly: true })).toMatchObject({
+      gmackoPortalMachineServers: [],
+      gmackoPortalHostedServers: [],
+    });
+  });
+
   it("translates a shipped client's idle compaction switch into a mode", () => {
     const off = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { idleCompaction: "off" });
     expect([off.idleCompaction, off.compactIdleThreads]).toEqual(["off", false]);

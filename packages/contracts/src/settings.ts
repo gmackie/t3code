@@ -1533,6 +1533,26 @@ export const CloudSpeechCredentials = Schema.Struct({
   elevenlabs: CloudSpeechCredential,
 });
 
+export const GmackoPortalHostedServer = Schema.Struct({
+  name: McpServerName.check(Schema.makeFilter((name) => name !== "gmacko")),
+  url: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(2048),
+    Schema.makeFilter((value) => {
+      if (!/^https:\/\/[^\s?#@{}\\]+$/u.test(value)) return false;
+      try {
+        const url = new URL(value);
+        return (
+          url.href === value && !/^(?:localhost\.?|127\..*|\[::1\]|0\.0\.0\.0)$/u.test(url.hostname)
+        );
+      } catch {
+        return false;
+      }
+    }),
+  ),
+  projectId: Schema.optionalKey(ProjectId),
+});
+export type GmackoPortalHostedServer = typeof GmackoPortalHostedServer.Type;
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1692,6 +1712,13 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Beta: agents reach HTTP MCP servers T3 signed in to through T3, which adds the sign-in. */
   mcpGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  gmackoPortalOnly: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  gmackoPortalMachineServers: Schema.Array(McpServerName).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  gmackoPortalHostedServers: Schema.Array(GmackoPortalHostedServer).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   /** MCP servers whose sign-in notice the user turned off; new threads no longer show it. */
   dismissedMcpSignIns: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -2408,6 +2435,9 @@ export const ServerSettingsPatch = Schema.Struct({
   clefCredentials: Schema.optionalKey(ClefCredentials),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),
   mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
+  gmackoPortalOnly: Schema.optionalKey(Schema.Boolean),
+  gmackoPortalMachineServers: Schema.optionalKey(Schema.Array(McpServerName)),
+  gmackoPortalHostedServers: Schema.optionalKey(Schema.Array(GmackoPortalHostedServer)),
   dismissedMcpSignIns: Schema.optionalKey(Schema.Array(Schema.String)),
   disabledAgentMcpServers: Schema.optionalKey(Schema.Array(Schema.String)),
   backgroundActivity: Schema.optionalKey(
@@ -2525,7 +2555,14 @@ export function requiredScopesForServerSettingsPatch(
   let changesAccess = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
+    if (
+      key === "gmackoPortalOnly" ||
+      key === "gmackoPortalMachineServers" ||
+      key === "gmackoPortalHostedServers"
+    ) {
+      changesSettings = true;
+      changesProviders = true;
+    } else if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
       changesAccess = true;
     } else if (
       key === "providers" ||

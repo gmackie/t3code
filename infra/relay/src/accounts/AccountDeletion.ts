@@ -17,6 +17,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as RelayConfiguration from "../Config.ts";
 import { RELAY_DPOP_ACCESS_TOKEN_TTL } from "../auth/RelayTokens.ts";
+import * as PortalGrant from "../portal/PortalGrant.ts";
 import * as RelayDb from "../db.ts";
 import * as AccountEmails from "./AccountEmails.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
@@ -47,6 +48,7 @@ export class AccountDeletionFailed extends Schema.TaggedError<AccountDeletionFai
       "deprovision",
       "delete-rows",
       "unlink-t3chat",
+      "disconnect-portal",
     ]),
     cause: Schema.Defect(),
   },
@@ -102,6 +104,7 @@ const make = Effect.gen(function* () {
   const db = yield* RelayDb.RelayDb;
   const transactions = yield* RelayDb.RelayTransactions;
   const config = yield* RelayConfiguration.RelayConfiguration;
+  const portal = yield* PortalGrant.PortalGrant;
   const t3Chat = yield* T3ChatAccounts.T3ChatAccounts;
   const inbox = yield* HookInbox.HookInbox;
   const emails = yield* AccountEmails.AccountEmails;
@@ -122,6 +125,7 @@ const make = Effect.gen(function* () {
       .delete(relayHostRequests)
       .where(eq(relayHostRequests.approverUserId, userId))
       .pipe(Effect.mapError(fail("list-environments")));
+    yield* portal.deleteAccount(userId).pipe(Effect.mapError(fail("disconnect-portal")));
     const [links, allocations] = yield* Effect.all([
       db
         .select({

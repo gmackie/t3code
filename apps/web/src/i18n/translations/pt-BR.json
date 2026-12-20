@@ -1726,6 +1726,16 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usou ", ["count"], " ferramenta"],
+        "other": ["Usou ", ["count"], " ferramentas"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -4091,16 +4101,6 @@
       {
         "one": ["Pesquisou no código ", ["count"], " vez"],
         "other": ["Pesquisou no código ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Usou ", ["count"], " ferramenta"],
-        "other": ["Usou ", ["count"], " ferramentas"]
       }
     ]
   ],
@@ -18111,6 +18111,60 @@
   "220a3b2250bb47ef": "Approve this code in ForgeGraph. This page updates once you do.",
   "b5485ddce0cb03be": "Open ",
   "505a2a9deaa8fa0e": "Sign out",
+  "b35682794f0edef1": "Conexões",
+  "0010f5e691c73936": "Acesso",
+  "8de84d7ab5e88855": "Carregando o portal…",
+  "cd3df00908fbfcb7": "Salvando alteração…",
+  "70e246d478e18870": "Não foi possível carregar o portal. Verifique se você está conectado e atualize a página.",
+  "e94ef693dd949453": "Não foi possível confirmar a alteração. Atualize a página para verificar o estado atual antes de tentar novamente.",
+  "27b239063507d6a6": "As chamadas à nuvem estão pausadas até que o operador verifique a versão do Gatekeeper.",
+  "346d6ee6daa7005b": "Abra o portal para reconectar o Gatekeeper.",
+  "386c6cda64e8c687": "Abra o portal para conectar o Gatekeeper.",
+  "3291d0052af0c591": "As ferramentas de nuvem ativadas funcionam mesmo quando seus computadores estão offline.",
+  "4d47d02a75896567": "Somente sessões do T3 aprovadas com um vínculo ativo podem enviar tarefas a esses ambientes.",
+  "26577d2aeb2ef8c9": "Ao revogar uma permissão, o cliente perde o acesso até entrar novamente.",
+  "a36b8e312d0b9fb7": "Solicitações e decisões recentes do portal.",
+  "3011a0819c5507a6": "Nenhuma conexão com a nuvem disponível.",
+  "3ac04fbf42960254": "Nenhum ambiente registrado para esta conta.",
+  "04836d1519fbb3c7": "Nenhuma permissão de cliente para revisar.",
+  "cec41fa687d919f3": "Nenhuma atividade recente.",
+  "d5042c871aa6729a": "Ativado",
+  "e42fd25c651cf773": "Desativado",
+  "8e704e4ef8a59c09": ["Revogar o acesso de ", ["label"], "?"],
+  "3dc122445054cf19": ["Ativar ", ["label"], "?"],
+  "1bab18ac2d5e7e60": ["Desativar ", ["label"], "?"],
+  "c2fa9c6ee2f533a2": "Este cliente precisará entrar novamente para usar o portal.",
+  "39b93a9f31590748": "Sessões do T3 aprovadas poderão enviar tarefas para cá por meio de um vínculo ativo.",
+  "f3ff61f762765672": "O portal deixará de enviar novas tarefas para cá.",
+  "73cf32dcb4068ae5": "Clientes autorizados poderão chamar as ferramentas aprovadas desta conta.",
+  "6af1775214c29449": "Clientes autorizados perderão o acesso a esta conexão.",
+  "c55b3ad9f49b5275": "Gerenciar portal",
+  "11b484786eb15bbf": "Revogado",
+  "2543655df54b5176": "Ativo",
+  "b493ac6c51e4c198": "Tools not saved",
+  "583495c7c1217493": "Usar apenas o portal e as ferramentas locais do T3",
+  "338f4a10f586b454": "Conexões na nuvem",
+  "9a4a61a6389b1a4f": "Já existe um servidor chamado gmacko. Renomeie esse servidor antes de adicionar o portal.",
+  "e0ada05bf270b269": "As ferramentas na nuvem continuam disponíveis quando este computador está offline. As ferramentas e credenciais locais ficam aqui.",
+  "6674e30c55f8fabe": "Um portal separado na máquina tem prioridade sobre o login compartilhado, mesmo quando desativado.",
+  "ab1b16856e63684c": "Ativar Gmacko Portal MCP",
+  "5446c1cb8c11dbe9": "Só as ferramentas locais do T3 estão disponíveis. Conecte o portal para usar as ferramentas na nuvem ou desative esta opção para restaurar os outros servidores.",
+  "1aa432dfc3bd9a6f": "Os agentes usam um único servidor MCP, t3code-gmacko. Os outros servidores e as credenciais continuam salvos.",
+  "db9498b0dca22f38": "Abrir portal",
+  "111a44209dc6e701": "Remover",
+  "b20ca2df8dc67229": "Adicionar portal",
+  "83c0ee869a988ab2": "Remover Gmacko Portal MCP?",
+  "48d0ba283375380e": "Isso encerra a sessão individual. A máquina vinculada usará o portal compartilhado se ele estiver conectado.",
+  "b8d259031207ba68": "Editar Gmacko Portal MCP",
+  "4a8ad1fabcdcfafb": "Adicionar Gmacko Portal MCP",
+  "a577bdd1ddf70952": "Depois de salvar, entre na sua conta para que os agentes deste ambiente possam encontrar e usar suas ferramentas na nuvem.",
+  "ca4c2ed2ec61afb5": "URL do portal",
+  "9a088552ce163c9d": "Informe uma origem HTTPS ou o endpoint /mcp correspondente, sem credenciais nem parâmetros de consulta.",
+  "a3b127c8b7e8360a": "ID do cliente OAuth (opcional)",
+  "df12826d089b29c4": "Permissões adicionais",
+  "4d7349f7c7696fb9": "Gerenciar conexões do portal",
+  "b5725d1cefd2d555": "Ver ambientes",
+  "1e321dd6bf2ea05c": "Coordenar o trabalho entre ambientes",
   "375c5642e04914da": [["label"], " returned HTTP ", ["status"]],
   "92cbd4e6af2e291f": ["HTTP ", ["status"], " · ", ["duration"], "ms"],
   "b0edb8fe70593185": ["Failed to reach ", ["label"]],
@@ -19003,7 +19057,6 @@
   "ef0e6fc93fbefb08": ["Adicionar ", ["name"], " ao projeto"],
   "6d08f0285e2bbf34": "Adicionar pasta",
   "b7820a37d8ff1918": "Os repositórios dentro desta pasta fazem parte do projeto assim que estão lá. Adicione uma pasta para trazer um de outro lugar.",
-  "111a44209dc6e701": "Remover",
   "daafb41c2b3c066f": "No arquivo de workspace",
   "2c5c798252f91fdc": "Adicionar",
   "7e4d1ce9725c2327": "Rastreie um repositório ou uma pasta em qualquer lugar da máquina deste projeto.",
@@ -19691,8 +19744,6 @@
   "d2163c2201ff8bd5": "Bateria",
   "422555fc3d8132fd": "Energia externa",
   "964dfac8128e3c84": "Modo de pouca energia",
-  "d5042c871aa6729a": "Ativado",
-  "e42fd25c651cf773": "Desativado",
   "8d60a0a27c146cab": "Ocioso",
   "2cca418a60f63106": "Ativo",
   "e55b6868eba798d4": "Sessão",
@@ -20090,7 +20141,6 @@
   "b751a2090c6d9411": "Executa antes de cada execução agendada. O agente só começa se o script terminar com 0.",
   "a64cd4ce499fb678": "Ativado",
   "a8fad08ceff4e04f": "Tarefas desativadas continuam salvas, mas não são executadas.",
-  "b493ac6c51e4c198": "Tools not saved",
   "55db88923c290413": "Could not update tools.",
   "264de0074dc82b2a": ["Edit ", ["value0"]],
   "6b5aadecca829d02": "Add MCP server",
@@ -21918,7 +21968,7 @@
   "2880a29c178f24e6": "Servers added here reach supported agents, next to the servers each agent already loads from its own config.",
   "fcbe439797124da1": "Inherited",
   "25618c7c4e307d35": "Adding or editing servers needs permission to manage providers on this environment.",
-  "d44b4a2cba94c8fc": "Servers you add here are given to Claude, Codex, Cursor, OpenCode, Grok and other ACP\n          agents. Pi, Muse and external OpenCode 1 servers aren't supported. Changes apply to new\n          sessions; use Restart agent session to pick them up in an open thread.",
+  "95750879af533188": "Os agentes compatíveis encontram os servidores ativados pelo t3code-gmacko. Se uma alteração não aparecer, reinicie a sessão do agente.",
   "795f6b613f378165": "Remove",
   "9c1700b84322a1b7": "New agent sessions use the environment configuration again, and this project's stored secrets are deleted. To stop using this server, turn off its inherited project switch.",
   "b6cd5b70da4370cc": "New agent sessions stop getting this server, and its stored secrets are deleted.",
@@ -21928,6 +21978,14 @@
   "2d4a1aca2898edb6": "From plugin",
   "b35f3e01cce70c76": "Reset",
   "be53fcb88a74fd09": "Edit",
+  "d4a2be87621b33d3": "Apenas o portal e as ferramentas locais do T3 estão disponíveis",
+  "ee389f8f8961371d": "Os outros servidores continuam salvos. Para voltar a usá-los, desative o modo de acesso exclusivo pelo portal nas configurações de MCP de cada ambiente.",
+  "2ba93709460b4c92": "Alguns ambientes usam apenas o portal e as ferramentas locais do T3",
+  "0ba3d21b5158cfcc": [
+    "As alterações são salvas, mas ficam em pausa para os agentes de ",
+    ["environments"],
+    "."
+  ],
   "e0c6bf2e687a49b1": [
     [
       "count",
@@ -22382,7 +22440,6 @@
   "b5833e5aa46f8faa": "Compartilhamento",
   "aba29d437ae25c42": "Preferências",
   "6eefc4a4a2fea182": "Código",
-  "b35682794f0edef1": "Conexões",
   "b9ffed6cd6a28aed": ["Contas e token do ", ["label"]],
   "867dca6444e71536": ["Credenciais do ", ["label"]],
   "02c2801b9dccd002": "quaisquer arquivos locais alterações sem commit arquivos rastreados editados ignorados env saída de build limpeza",

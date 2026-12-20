@@ -1,11 +1,11 @@
 # T3 Connect
 
-T3 Connect uses Clerk for cloud identity. The relay manages environment links, bootstrap
+T3 Connect uses Clerk or a configured OIDC issuer for cloud identity. The relay manages environment links, bootstrap
 credentials, and managed tunnel allocations. With the default Cloudflare provider, regular HTTP and WebSocket traffic goes directly from
 clients to the environment's tunnel hostname. The opt-in T3 relay provider instead carries application
 traffic through an edge Worker and a per-environment Durable Object.
 
-The one forwarded exception is automation webhooks
+The relay also forwards automation webhooks
 ([`HookForwarder.ts`](../../infra/relay/src/hooks/HookForwarder.ts)), which give senders a stable
 URL while leaving token/signature verification to the environment and keeping bodies/tokens out of
 traces. Opt-in offline holding stores raw webhook requests in a per-link Durable Object
@@ -16,6 +16,14 @@ Deployment and Clerk configuration live in the [Connect setup runbook](../operat
 
 ## The relay is a trusted broker
 
+- **Shared portal access.** On the Nathan deployment, a separate, opt-in OAuth grant lets
+  linked environments use cloud tools. Nathan rotates refresh tokens, so copying one to every
+  machine would make them invalidate each other's sign-in. The relay holds the encrypted grant,
+  serializes refreshes per account, and sees the arguments and results of shared cloud calls.
+  Each discovery and call requires an active link for the host key and user. Calls bind to
+  the grant version returned by discovery. Account management requires the user's own bearer
+  credential. No machine receives the shared tokens or can use its host credential to administer
+  the account or route work to peers.
 - **DPoP-bound bootstrap minting.** For a linked user, the relay asks the environment to mint a
   one-time bootstrap credential bound to the client's DPoP key. The client redeems it directly with
   the environment for an [environment session](./04_environment-auth.md). The relay never sees session

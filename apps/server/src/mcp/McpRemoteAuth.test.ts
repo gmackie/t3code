@@ -334,6 +334,7 @@ it.effect("recovers an existing renewable grant that an older T3 marked needs-au
     const remoteAuth = yield* signedIn;
     const [key, bytes] = [...stored][0]!;
     const record = JSON.parse(new TextDecoder().decode(bytes));
+    delete record.grantConfig;
     delete record.grantClientId;
     delete record.grantId;
     stored.set(key, new TextEncoder().encode(JSON.stringify({ ...record, needsAuth: true })));
@@ -357,6 +358,7 @@ it.effect("requires consent when a flagged legacy grant cannot be renewed", () =
     const server = yield* remoteAuth.resolveServer("linear", null);
     const [key, bytes] = [...stored][0]!;
     const record = JSON.parse(new TextDecoder().decode(bytes));
+    delete record.grantConfig;
     delete record.grantClientId;
     for (const missing of [
       { clients: {} },
@@ -473,6 +475,48 @@ it.effect(
   },
 );
 
+it.effect("binds browser consent to the requested scopes and public client", () => {
+  const provider = makeProvider();
+  return Effect.gen(function* () {
+    const settings = yield* ServerSettingsService;
+    const auth = yield* McpRemoteAuth.McpRemoteAuth;
+    const original = yield* auth.resolveServer("linear", null);
+    const configure = (scopes: readonly string[], clientId = "portal") =>
+      settings.updateSettings({
+        mcpServers: {
+          linear: {
+            enabled: true,
+            transport: { ...original.transport, auth: { type: "oauth", clientId, scopes } },
+          },
+        },
+      });
+    yield* configure(["portal:read", "portal:manage"]);
+    yield* signedIn;
+    yield* configure(["portal:manage", "portal:read", "portal:read"]);
+    assert.equal((yield* auth.status({})).linear?.status, "connected");
+    const pending = yield* startSignIn();
+    yield* configure(["portal:read"]);
+    assert.equal((yield* auth.status({})).linear?.status, "needs-auth");
+    const restricted = yield* auth.resolveServer("linear", null);
+    assert.isTrue(yield* Effect.isFailure(auth.accessToken(restricted)));
+    assert.isTrue(yield* Effect.isFailure(auth.refresh(restricted)));
+    const callback = new URLSearchParams({
+      state: pending.authorizationUrl.searchParams.get("state")!,
+      code: "good-code",
+      iss: "https://auth.example",
+    });
+    assert.isTrue(yield* Effect.isFailure(auth.complete(callback)));
+    assert.isTrue(yield* Effect.isFailure(Fiber.join(pending.fiber)));
+    assert.lengthOf(provider.seen.tokenGrants, 1);
+    yield* signedIn;
+    yield* configure(["portal:read"], "another-client");
+    assert.equal((yield* auth.status({})).linear?.status, "needs-auth");
+    assert.isTrue(
+      yield* Effect.isFailure(auth.accessToken(yield* auth.resolveServer("linear", null))),
+    );
+  }).pipe(Effect.provide(layer(provider)));
+});
+
 it.effect("keeps refreshing the original grant until consent for expanded scopes completes", () => {
   const provider = makeProvider();
   return Effect.gen(function* () {
@@ -514,6 +558,13 @@ it.effect("keeps refreshing the original grant until consent for expanded scopes
     assert.equal(provider.seen.tokenGrants.length, count);
     assert.equal((yield* remoteAuth.refresh(updated)).accessToken, "at-4");
     assert.equal(provider.seen.tokenGrants.at(-1)?.get("client_id"), "client-2");
+
+    yield* settings.updateSettings({
+      mcpServers: { linear: { enabled: true, transport: original.transport } },
+    });
+    assert.equal((yield* remoteAuth.status({})).linear?.status, "needs-auth");
+    yield* signedIn;
+    assert.equal(provider.seen.tokenGrants.at(-1)?.get("client_id"), "client-3");
   }).pipe(Effect.provide(layer(provider)));
 });
 
@@ -527,6 +578,7 @@ it.effect(
       const server = yield* auth.resolveServer("linear", null);
       const [key, bytes] = [...stored][0]!;
       const old = JSON.parse(new TextDecoder().decode(bytes));
+      delete old.grantConfig;
       delete old.grantClientId;
       stored.set(key, new TextEncoder().encode(JSON.stringify(old)));
       const pinned = {

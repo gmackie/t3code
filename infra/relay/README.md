@@ -22,6 +22,7 @@ The relay currently owns:
 - Listing linked environments and registered mobile devices for an account.
 - Registering mobile notification preferences and APNs or FCM tokens.
 - Receiving published agent activity and delivering notifications or Live Activity updates.
+- Brokering optional shared Gmacko Portal access for Nathan accounts.
 - Persisting relay state and exposing relay-specific traces for diagnostics.
 
 The environment server and relay have separate credentials and trust boundaries. Read
@@ -112,6 +113,18 @@ The stack's `PublishClientConfig` action ([`src/clientConfig.ts`](./src/clientCo
 deployed relay URL and tracing configuration into the repository-root `.env`, so subsequent source
 builds point at the relay that was just deployed without copying values manually. It runs only when
 one of those outputs changed, and `T3CODE_RELAY_CLIENT_CONFIG_ENV` redirects it to another file.
+
+### Shared Gmacko Portal rollout
+
+The shared sign-in requires `OIDC_ISSUER=https://id.gmac.io/api/auth` and a matching
+`OIDC_AUDIENCE`. Deploy the relay before updating hosts and mobile. With an external
+`RELAY_DATABASE_URL`, apply the [portal migration](./migrations/postgres/20261219144244_portal_grants/migration.sql)
+to that database before deploying the Worker. Alchemy handles the managed PlanetScale migrations.
+
+Keep the stage's Alchemy `PortalGrantKey` and public HTTPS relay origin stable. Both are
+needed to decrypt existing grants. Nathan redirects to `/v1/portal/callback` on that origin.
+Verify with a test account that a newly linked host discovers the same cloud tools and that
+unlinking it removes access while the original host keeps working.
 
 ### Deployment CI
 

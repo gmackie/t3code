@@ -20,6 +20,7 @@ const SECTIONS = [
       { id: "SettingsVoice", label: "Voice" },
     ],
   },
+  { title: "Agents", rows: [{ id: "SettingsGmackoPortal", label: "Gmacko Portal MCP" }] },
   { title: "Code", rows: [{ id: "SettingsProjectOverview", label: "Projects" }] },
   {
     title: "Server settings",
@@ -47,6 +48,8 @@ describe("filterSettingsSections", () => {
         section.rows.map((row) => row.label),
       ]),
     },
+    { query: "tool disclosure", expected: [["Agents", ["Gmacko Portal MCP"]]] },
+    { query: "oauth", expected: [["Agents", ["Gmacko Portal MCP"]]] },
     { query: "appear", expected: [["Interface", ["Appearance"]]] },
     { query: "dark mode", expected: [["Interface", ["Appearance"]]] },
     { query: "vibration", expected: [["Interface", ["Chat"]]] },

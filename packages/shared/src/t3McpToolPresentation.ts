@@ -6,6 +6,7 @@ export interface T3McpToolPresentation {
 }
 
 export type T3McpToolSummaryAction =
+  | "portal"
   | "capabilities"
   | "delegate"
   | "task-status"
@@ -119,14 +120,8 @@ function tool(
   return { displayName, labels, icon, summaryAction };
 }
 
-// Codex registers "t3-code-direct" for T3 tools kept out of Code Mode.
-const T3_MCP_SERVER_ALIASES = new Set([
-  "t3-code",
-  "t3_code",
-  "t3code",
-  "t3-code-direct",
-  "t3_code_direct",
-]);
+// Retain the original server names for recorded calls. OpenCode scopes its server per thread.
+const T3_MCP_SERVER = /^(?:t3code[-_]gmacko(?:-[a-f0-9]{16})?|t3[-_]?code|t3[-_]code[-_]direct)$/i;
 
 // `server: null` removes the server, so that call reads as a removal.
 const MCP_SERVER_REMOVE = tool(
@@ -140,7 +135,14 @@ const PULL_REQUEST_SEARCH = tool(
   "pull-request",
 );
 
+const PORTAL_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
+  tool_search: tool(["Find", "Finding", "Found", "MCP tools"], "portal"),
+  tool_call: tool(["Call", "Calling", "Called", "an MCP tool"], "portal"),
+  code_mode: tool(["Run", "Running", "Ran", "Code Mode"], "portal"),
+};
+
 const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
+  ...PORTAL_TOOLS,
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",
@@ -462,6 +464,9 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   t3_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   t3_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
+  t3_environment_update: tool(["Manage", "Managing", "Managed", "a T3 server update"], "portal"),
+  t3_linked_mcp: tool(["Use", "Using", "Used", "a linked MCP tool"], "portal"),
+  t3_rex: tool(["Use", "Using", "Used", "a Rex terminal"], "portal"),
   t3_environment_read: tool(
     ["Read", "Reading", "Read", "environment preferences"],
     "environment-read",
@@ -616,22 +621,20 @@ function parseT3McpToolName(value: string): string | null {
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
     const { server, tool } = mcpMatch.groups;
-    return server !== undefined &&
-      tool !== undefined &&
-      T3_MCP_SERVER_ALIASES.has(server.toLowerCase())
-      ? tool
-      : null;
+    return server !== undefined && tool !== undefined && T3_MCP_SERVER.test(server) ? tool : null;
   }
 
-  const namespaceMatch =
-    /^(?<server>t3[-_]code[-_]direct|t3-code|t3_code|t3code)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
-      label,
-    );
-  if (namespaceMatch?.groups) {
+  const namespaceMatch = /^(?<server>[\w-]+)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(label);
+  if (namespaceMatch?.groups?.server && T3_MCP_SERVER.test(namespaceMatch.groups.server)) {
     return namespaceMatch.groups.tool ?? null;
   }
 
-  const prefixed = /^(?:mcp[-_]{1,2})?t3[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
+  const prefixed =
+    /^(?:mcp[-_]{1,2})?(?:t3code[-_]gmacko(?:-[a-f0-9]{16})?|t3[-_ ]?code)(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(
+      label,
+    );
+  // Native tools also use these generic names. Require a server-qualified call.
+  if (!prefixed && Object.hasOwn(PORTAL_TOOLS, label)) return null;
   const candidate = prefixed?.groups?.tool ?? label;
   if (Object.hasOwn(T3_MCP_TOOLS, candidate)) return candidate;
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
@@ -653,6 +656,27 @@ type SummaryInput = Readonly<Record<string, unknown>>;
 const asSummaryInput = (input: unknown): SummaryInput | undefined =>
   typeof input === "object" && input !== null ? (input as SummaryInput) : undefined;
 
+// Only a qualified portal call can stand in for a T3 operation in the transcript.
+// Connected server.tool names, proxy recursion and malformed inputs retain the wrapper.
+export function t3McpPortalTarget(toolName: string | null | undefined, input: unknown) {
+  if (
+    !toolName ||
+    !toolName.includes("tool_call") ||
+    resolveT3McpToolName(toolName) !== "tool_call"
+  )
+    return undefined;
+  const fields = asSummaryInput(input);
+  const name = typeof fields?.name === "string" ? fields.name.trim() : "";
+  if (!Object.hasOwn(T3_MCP_TOOLS, name) || Object.hasOwn(PORTAL_TOOLS, name)) return undefined;
+  const args = fields?.arguments === undefined ? {} : asSummaryInput(fields.arguments);
+  if (!args || Array.isArray(args)) return undefined;
+  return {
+    name,
+    input: args,
+    toolName: normalizeT3McpToolLabel(toolName).slice(0, -"tool_call".length) + name,
+  };
+}
+
 /** Action tools present each call as the single-purpose tool its action replaced. */
 const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefined>> = {
   preview_act: (action) => `preview_${action}`,
@@ -669,9 +693,10 @@ export function resolveT3McpToolDefinition(
   toolName: string | null | undefined,
   input?: unknown,
 ): T3McpToolDefinition | null {
-  const name = toolName == null ? null : resolveT3McpToolName(toolName);
+  const nested = t3McpPortalTarget(toolName, input);
+  const name = nested?.name ?? (toolName == null ? null : resolveT3McpToolName(toolName));
   if (name === null || !Object.hasOwn(T3_MCP_TOOLS, name)) return null;
-  const fields = asSummaryInput(input);
+  const fields = nested?.input ?? asSummaryInput(input);
   if (name === "pull_request_list") {
     const query = fields?.query ?? asSummaryInput(fields?.args)?.query;
     if (typeof query === "string" && query.trim() !== "") return PULL_REQUEST_SEARCH;
@@ -700,8 +725,9 @@ export function resolveT3McpSummaryAction(
 ): T3McpToolSummaryAction | null {
   const definition = resolveT3McpToolDefinition(toolName, input);
   if (definition === null) return null;
-  const summarize = ACTION_SUMMARIES[resolveT3McpToolName(toolName!) ?? ""];
-  const fields = asSummaryInput(input);
+  const nested = t3McpPortalTarget(toolName, input);
+  const summarize = ACTION_SUMMARIES[nested?.name ?? resolveT3McpToolName(toolName!) ?? ""];
+  const fields = nested?.input ?? asSummaryInput(input);
   return (fields && summarize?.(fields)) ?? definition.summaryAction;
 }
 

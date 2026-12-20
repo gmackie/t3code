@@ -142,14 +142,11 @@ describe("Antigravity Auto", () => {
         options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
       });
       for (const t3Call of [
-        request("Run mcp_t3-code_t3_thread_list?"),
-        request("Run mcp_t3-code_tool_search?"),
-        request("Run mcp_t3-code_tool_call?", { name: "preview_status", arguments: {} }),
-        request("MCP Tool delegate_task", { ServerName: "t3-code", ToolName: "delegate_task" }),
-        request("MCP Tool tool_call", {
-          ServerName: "t3-code",
-          ToolName: "tool_call",
-          Arguments: { name: "preview_status", arguments: {} },
+        request("Run mcp_t3code-gmacko_t3_thread_wait?"),
+        request("Run mcp_t3code-gmacko_t3_background_wait"),
+        request("MCP Tool delegate_task", {
+          ServerName: "t3code-gmacko",
+          ToolName: "delegate_task",
         }),
       ]) {
         expect(antigravityPermissionDisposition(policy, t3Call)).toBe("allow");
@@ -167,29 +164,35 @@ describe("Antigravity Auto", () => {
         // Names no server, so another MCP server's tool of the same name looks identical.
         request("Running preview_status"),
         request("Running tool_call"),
-        request("Run mcp_t3-code_tool_call?"),
-        request("Run mcp_t3-code_tool_call?", { name: "tool_call", arguments: {} }),
-        request("Run mcp_t3-code_tool_call?", { name: "tool_search", arguments: {} }),
-        request("Run mcp_t3-code_tool_call?", { name: "unknown_tool", arguments: {} }),
+        request("Run mcp_t3-code_delegate_task?"),
+        request("MCP Tool delegate_task", { ServerName: "t3-code", ToolName: "delegate_task" }),
+        request("Run mcp_t3code-gmacko_tool_search?"),
+        request("Run mcp_t3code-gmacko_tool_call?", { name: "preview_status", arguments: {} }),
+        request("Run mcp_t3code-gmacko_code_mode?", { code: "return 1" }),
+        request("Run mcp_t3code-gmacko_t3_thread_list"),
+        request("Run mcp_t3code-gmacko_pull_request_create"),
         request("MCP Tool tool_call", {
-          ServerName: "t3-code",
+          ServerName: "t3code-gmacko",
           ToolName: "tool_call",
-          Arguments: { name: "unknown_tool", arguments: {} },
+          Arguments: { name: "docs.lookup", arguments: {} },
         }),
         request("Run mcp_github_create_issue"),
-        request("MCP Tool preview_status", { ServerName: "other", ToolName: "preview_status" }),
+        request("MCP Tool delegate_task", { ServerName: "other", ToolName: "delegate_task" }),
         request("MCP Tool tool_call", { ServerName: "other", ToolName: "tool_call" }),
-        request("Run mcp_t3-code_preview_status", {
-          CommandLine: "Run mcp_t3-code_preview_status",
+        request("Run mcp_t3code-gmacko_delegate_task", {
+          CommandLine: "Run mcp_t3code-gmacko_delegate_task",
         }),
         // A directly called tool's rawInput is its own arguments, whatever their names.
         request("Run mcp_github_create_issue", {
-          ServerName: "t3-code",
+          ServerName: "t3code-gmacko",
           ToolName: "delegate_task",
         }),
-        request("Running create_issue", { ServerName: "t3-code", ToolName: "delegate_task" }),
+        request("Running create_issue", { ServerName: "t3code-gmacko", ToolName: "delegate_task" }),
         // call_mcp_tool is titled for the tool it calls.
-        request("MCP Tool create_issue", { ServerName: "t3-code", ToolName: "delegate_task" }),
+        request("MCP Tool create_issue", {
+          ServerName: "t3code-gmacko",
+          ToolName: "delegate_task",
+        }),
       ]) {
         expect(antigravityPermissionDisposition(policy, otherCall)).toBe("ask");
       }

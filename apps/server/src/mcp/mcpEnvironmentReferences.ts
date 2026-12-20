@@ -1,5 +1,13 @@
 import type { McpServerVariable, ResolvedMcpServer } from "@t3tools/contracts";
 
+// Policy compares the original transport, even when its values came from the login shell.
+const configured = Symbol("configuredMcpServer");
+export function configuredMcpServer(
+  server: ResolvedMcpServer & { readonly [configured]?: ResolvedMcpServer },
+): ResolvedMcpServer {
+  return server[configured] ?? server;
+}
+
 // `${NAME}` and `${NAME:-default}` as in Claude Code's .mcp.json, and `${env:NAME}` as in Cursor's.
 export const REFERENCE = /\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
 
@@ -84,7 +92,9 @@ export function expandEnvironmentReferences(
       missing.push(...[...unset].map((name) => `${server.name} ${name}`));
       return [];
     }
-    return [{ ...server, transport }];
+    const result = { ...server, transport };
+    Object.defineProperty(result, configured, { value: server });
+    return [result];
   });
   return { servers: expanded, missing };
 }

@@ -1312,7 +1312,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/tools",
     scope: "project-defaults",
     searchTerms: [
-      "model context protocol mcp add server command url stdio http headers env tools agents",
+      "model context protocol mcp add server command url stdio http headers env tools agents gmacko portal cloud gatekeeper",
     ],
   },
   {

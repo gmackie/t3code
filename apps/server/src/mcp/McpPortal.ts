@@ -1,0 +1,338 @@
+import type { ProjectId, ResolvedMcpServer, ThreadId } from "@t3tools/contracts";
+import { GMACKO_SERVER } from "@t3tools/shared/gmackoPortal";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
+import { McpSchema } from "effect/ai";
+
+import * as GmackoPortalRelay from "./GmackoPortalRelay.ts";
+import { ROUTE_NAME, routeTool } from "./GmackoRoute.ts";
+import * as McpClientPool from "./McpClientPool.ts";
+import type { McpThreadCaller, McpThreadInvocationScope } from "./McpInvocationContext.ts";
+import type { SearchableTool } from "./McpToolExposure.ts";
+
+export interface PortalAccess {
+  readonly cwd: string;
+  readonly projectId?: ProjectId;
+  readonly servers: ReadonlyArray<ResolvedMcpServer>;
+  readonly allowRelay?: boolean;
+  readonly readOnly: boolean;
+  readonly allowBatch: boolean;
+  readonly requestSignIn?: (server: string) => Effect.Effect<void>;
+}
+
+interface Binding {
+  readonly owner: McpThreadCaller;
+  readonly refresh: Effect.Effect<boolean> | undefined;
+  readonly access: Effect.Effect<PortalAccess | undefined>;
+  readonly revoked: Deferred.Deferred<void>;
+}
+
+export class McpPortal extends Context.Service<
+  McpPortal,
+  {
+    readonly bind: (
+      owner: McpThreadCaller,
+      access: Binding["access"],
+      refresh?: Binding["refresh"],
+    ) => Effect.Effect<void>;
+    readonly refresh: (threadId: ThreadId) => Effect.Effect<boolean>;
+    readonly revokeCredential: (credentialId: string) => Effect.Effect<void>;
+    readonly forgetThread: (id: ThreadId) => Effect.Effect<void>;
+    readonly discover: (
+      scope: McpThreadInvocationScope,
+      query?: string,
+    ) => Effect.Effect<{
+      readonly tools: ReadonlyArray<SearchableTool>;
+      readonly unavailableServers: ReadonlyArray<string>;
+    }>;
+    readonly call: (
+      scope: McpThreadInvocationScope,
+      name: string,
+      args: Record<string, unknown>,
+      batch: boolean,
+    ) => Effect.Effect<McpSchema.CallToolResult, McpSchema.InvalidParams>;
+  }
+>()("t3/mcp/McpPortal") {}
+
+const canList = (tool: McpClientPool.McpPoolTool, access: PortalAccess) => {
+  const meta = tool._meta;
+  const visibility =
+    Predicate.isObject(meta) && Predicate.isObject(meta.ui) ? meta.ui.visibility : undefined;
+  if (Array.isArray(visibility) && !visibility.includes("model")) return false;
+  return (
+    !access.readOnly ||
+    (Predicate.isObject(tool.annotations) && tool.annotations.readOnlyHint === true)
+  );
+};
+
+type Target =
+  | ResolvedMcpServer
+  | {
+      readonly name: typeof GMACKO_SERVER;
+      readonly relay: GmackoPortalRelay.GmackoPortalRelay["Service"];
+    };
+
+const fleetClient = (server: Target, permission: "fleet:read" | "fleet:manage") =>
+  "transport" in server &&
+  server.transport.type === "http" &&
+  server.transport.url.startsWith("https://") &&
+  server.transport.auth?.scopes.includes(permission);
+
+const unavailable = () =>
+  new McpSchema.InvalidParams({
+    message:
+      "This MCP tool is unavailable to the current thread. Search again or check Settings → Tools.",
+  });
+const decodeResult = Schema.decodeUnknownEffect(McpSchema.CallToolResult);
+const make = Effect.gen(function* () {
+  const pool = yield* McpClientPool.McpClientPool;
+  const relay = Option.getOrUndefined(
+    yield* Effect.serviceOption(GmackoPortalRelay.GmackoPortalRelay),
+  );
+  const allowsRelay = (access: PortalAccess) =>
+    access.allowRelay && !access.servers.some((server) => server.name === GMACKO_SERVER);
+  const targets = (access: PortalAccess): ReadonlyArray<Target> =>
+    relay && allowsRelay(access)
+      ? [...access.servers, { name: GMACKO_SERVER, relay }]
+      : access.servers;
+  const stillAllowed = (target: Target, access: PortalAccess) =>
+    "relay" in target
+      ? allowsRelay(access)
+      : access.servers.some(
+          (candidate) =>
+            candidate.name === target.name &&
+            JSON.stringify(candidate.transport) === JSON.stringify(target.transport),
+        );
+  const bindings = new Map<ThreadId, Binding>();
+  const retire = Effect.fnUntraced(function* (binding: Binding) {
+    if (bindings.get(binding.owner.threadId) === binding) bindings.delete(binding.owner.threadId);
+    yield* Deferred.succeed(binding.revoked, undefined);
+    yield* pool.closeSession(binding.owner.providerSessionId);
+  });
+  const current = Effect.fnUntraced(function* (scope: McpThreadInvocationScope) {
+    const binding = bindings.get(scope.thread.threadId);
+    if (
+      !binding ||
+      scope.client ||
+      scope.toolAllowlist ||
+      binding.owner.providerSessionId !== scope.thread.providerSessionId ||
+      binding.owner.providerInstanceId !== scope.thread.providerInstanceId
+    )
+      return undefined;
+    const access = yield* binding.access;
+    if (!access || bindings.get(scope.thread.threadId) !== binding) return undefined;
+    return {
+      binding,
+      access,
+      session: {
+        threadId: binding.owner.threadId,
+        credentialId: binding.owner.providerSessionId,
+        cwd: access.cwd,
+        projectId: access.projectId,
+      },
+    };
+  });
+  const forgetThread = Effect.fn("McpPortal.forgetThread")(function* (id: ThreadId) {
+    const binding = bindings.get(id);
+    if (binding) yield* retire(binding);
+  });
+  // The listing and call share the exact target, including the relay's grant version.
+  const list = Effect.fnUntraced(function* (
+    server: Target,
+    session: Parameters<typeof pool.listTools>[1],
+  ) {
+    if ("relay" in server) return yield* server.relay.list;
+    const tools = yield* pool.listTools(server, session);
+    return {
+      tools,
+      call: (name: string, args: Record<string, unknown>) =>
+        pool.callTool(server, { name, arguments: args }, session),
+    };
+  });
+  return McpPortal.of({
+    bind: Effect.fn("McpPortal.bind")(function* (owner, access, refresh) {
+      const previous = bindings.get(owner.threadId);
+      const revoked = yield* Deferred.make<void>();
+      bindings.set(owner.threadId, { owner, access, revoked, refresh });
+      if (previous) {
+        yield* Deferred.succeed(previous.revoked, undefined);
+        if (previous.owner.providerSessionId !== owner.providerSessionId) {
+          yield* pool.closeSession(previous.owner.providerSessionId);
+        }
+      }
+    }),
+    forgetThread,
+    refresh: Effect.fn("McpPortal.refresh")(function* (threadId) {
+      const binding = bindings.get(threadId);
+      if (!binding?.refresh) return false;
+      return yield* binding.refresh.pipe(
+        Effect.raceFirst(Deferred.await(binding.revoked).pipe(Effect.as(false))),
+      );
+    }),
+    revokeCredential: Effect.fn("McpPortal.revokeCredential")(function* (credentialId) {
+      for (const binding of bindings.values()) {
+        if (binding.owner.providerSessionId === credentialId) yield* retire(binding);
+      }
+    }),
+    discover: Effect.fn("McpPortal.discover")(function* (scope, query = "") {
+      const source = yield* current(scope);
+      const empty = { tools: [], unavailableServers: [] };
+      if (!source) return empty;
+      const { binding, access, session } = source;
+      const prefix = /^([a-z][a-z0-9_-]*)\.\S+$/i.exec(query.trim())?.[1]?.toLowerCase();
+      const all = targets(access);
+      const servers = prefix ? all.filter((server) => server.name === prefix) : all;
+      if (servers.length === 0) return empty;
+      const catalogs = new Map<string, ReadonlyArray<McpClientPool.McpPoolTool>>();
+      const needsAuth = new Set<string>();
+      // One deadline for all servers. Keep fast results even if another server never answers.
+      yield* Effect.forEach(
+        servers,
+        (server) =>
+          list(server, session).pipe(
+            Effect.match({
+              onSuccess: (catalog) => {
+                catalogs.set(server.name, catalog?.tools ?? []);
+              },
+              onFailure: (error) => {
+                if (error._tag === "McpServerNeedsAuthError") needsAuth.add(server.name);
+              },
+            }),
+          ),
+        { concurrency: 4, discard: true },
+      ).pipe(Effect.timeoutOption("5 seconds"), Effect.raceFirst(Deferred.await(binding.revoked)));
+      const live = yield* current(scope);
+      if (
+        !live ||
+        live.binding !== binding ||
+        live.session.cwd !== session.cwd ||
+        live.session.projectId !== session.projectId
+      )
+        return empty;
+      const tools: SearchableTool[] = [];
+      const unavailableServers: string[] = [];
+      for (const server of servers) {
+        if (!stillAllowed(server, live.access)) continue;
+        const catalog = catalogs.get(server.name);
+        if (catalog === undefined) {
+          if (
+            needsAuth.has(server.name) &&
+            live.access.requestSignIn &&
+            (prefix === server.name || query.trim().toLowerCase() === server.name)
+          ) {
+            yield* live.access.requestSignIn(server.name);
+          }
+          if (unavailableServers.length < 10)
+            unavailableServers.push(
+              needsAuth.has(server.name) ? server.name + " (sign in required)" : server.name,
+            );
+          continue;
+        }
+        for (const tool of catalog) {
+          const name = server.name + "." + tool.name;
+          if (!canList(tool, live.access)) continue;
+          if (name === ROUTE_NAME) {
+            if (fleetClient(server, "fleet:read")) {
+              tools.push(routeTool(!live.access.readOnly && !!fleetClient(server, "fleet:manage")));
+            }
+          } else if (name !== "gmacko.code_mode" || live.access.allowBatch)
+            tools.push({
+              name,
+              description: tool.description ?? "",
+              inputSchema: tool.inputSchema,
+            });
+        }
+      }
+      return { tools, unavailableServers };
+    }),
+    call: Effect.fn("McpPortal.call")(function* (scope, name, args, batch) {
+      const index = name.indexOf(".");
+      const source = yield* current(scope);
+      if (index <= 0 || !source) return yield* unavailable();
+      const { binding, session, access } = source;
+      const server = targets(access).find((entry) => entry.name === name.slice(0, index));
+      if (!server || (name === ROUTE_NAME && (!fleetClient(server, "fleet:read") || batch)))
+        return yield* unavailable();
+      const toolName = name.slice(index + 1);
+      const dispatch = Effect.gen(function* () {
+        const catalog = yield* list(server, session);
+        if (!catalog) return yield* unavailable();
+        const tool = catalog.tools.find((candidate) => candidate.name === toolName);
+        // A server can change its catalog while the call is waiting. Recheck the live
+        // thread and the exact target after discovery, including per-call mode limits.
+        const live = yield* current(scope);
+        if (
+          !live ||
+          live.binding !== binding ||
+          live.session.cwd !== session.cwd ||
+          live.session.projectId !== session.projectId ||
+          !tool ||
+          !canList(tool, live.access) ||
+          !stillAllowed(server, live.access)
+        ) {
+          return yield* unavailable();
+        }
+        // A server's readOnlyHint cannot replace per-operation approval.
+        if (
+          name === ROUTE_NAME &&
+          args.operation !== "read" &&
+          (live.access.readOnly || !fleetClient(server, "fleet:manage"))
+        ) {
+          return yield* unavailable();
+        }
+        if ((batch || name === "gmacko.code_mode") && !live.access.allowBatch) {
+          return yield* new McpSchema.InvalidParams({
+            message: "Use tool_call for this operation so the provider can request approval.",
+          });
+        }
+        const result = yield* catalog.call(toolName, args);
+        if (!result) {
+          return yield* new McpSchema.InvalidParams({
+            message: "T3 could not confirm the portal result. Check for changes before retrying.",
+          });
+        }
+        return yield* decodeResult(result).pipe(
+          Effect.mapError((cause) =>
+            Object.defineProperty(
+              new McpSchema.InvalidParams({
+                message: "The MCP server returned an invalid tool result.",
+              }),
+              "cause",
+              { value: cause },
+            ),
+          ),
+        );
+      });
+      return yield* dispatch.pipe(
+        Effect.tapErrorTag("McpServerNeedsAuthError", () =>
+          Effect.gen(function* () {
+            const latest = yield* current(scope);
+            if (
+              latest?.binding === binding &&
+              latest.access.requestSignIn &&
+              latest.access.servers.some((target) => target.name === server.name)
+            ) {
+              yield* latest.access.requestSignIn(server.name);
+            }
+          }),
+        ),
+        Effect.catchTags({
+          McpClientPoolError: (error) =>
+            Effect.fail(new McpSchema.InvalidParams({ message: error.message })),
+          McpServerNeedsAuthError: (error) =>
+            Effect.fail(new McpSchema.InvalidParams({ message: error.message })),
+        }),
+        Effect.raceFirst(
+          Deferred.await(binding.revoked).pipe(Effect.andThen(() => Effect.fail(unavailable()))),
+        ),
+      );
+    }),
+  });
+});
+
+export const layer = Layer.effect(McpPortal, make);

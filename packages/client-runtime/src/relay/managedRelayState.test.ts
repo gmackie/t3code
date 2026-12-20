@@ -4,18 +4,21 @@ import {
   type RelayClientEnvironmentRecord,
 } from "@t3tools/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 import { AtomRegistry } from "effect/reactivity";
 import { afterEach, vi } from "vite-plus/test";
 
+import { layerRemoteHttpClient } from "../rpc/http.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import {
   createManagedRelaySession,
   deregisterManagedRelayEnvironment,
   ManagedRelaySessionError,
   managedRelaySessionAtom,
+  requestManagedRelayPortal,
   setManagedRelaySession,
 } from "./managedRelayState.ts";
 
@@ -94,14 +97,50 @@ function setSession() {
   });
 }
 
-function clerkToken(expiresAtSeconds: number): string {
+function clerkToken(expiresAtSeconds: number, sub?: string): string {
   const encode = (value: unknown) =>
     btoa(JSON.stringify(value)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
-  return `${encode({ alg: "RS256" })}.${encode({ exp: expiresAtSeconds })}.c2lnbmF0dXJl`;
+  return `${encode({ alg: "RS256" })}.${encode({ exp: expiresAtSeconds, sub })}.c2lnbmF0dXJl`;
 }
 
 describe("createManagedRelayQueryManager", () => {
   afterEach(resetRegistry);
+
+  it.effect("sends a portal receipt only with the same signed-in session and account", () => {
+    const calls: Request[] = [];
+    const token = clerkToken(4_102_444_800, "account-1");
+    const finish = { action: "finish", receipt: "r".repeat(43) } as const;
+    const http = layerRemoteHttpClient((input, init) => {
+      calls.push(new Request(input, init));
+      return Promise.resolve(Response.json({ version: "active" }));
+    });
+    return Effect.gen(function* () {
+      const account = { accountId: "account-1", readClerkToken: () => Promise.resolve(token) };
+      setManagedRelaySession(registry, account);
+      const current = registry.get(managedRelaySessionAtom)!;
+      expect(yield* requestManagedRelayPortal(registry, current, finish)).toEqual({
+        version: "active",
+      });
+      expect(calls[0]?.url).toBe("https://relay.example.test/v1/client/gmacko-portal");
+      expect(calls[0]?.redirect).toBe("error");
+      expect(calls[0]?.headers.get("authorization")).toBe(`Bearer ${token}`);
+      expect(yield* Effect.promise(() => calls[0]!.json())).toEqual(finish);
+
+      setManagedRelaySession(registry, null);
+      setManagedRelaySession(registry, account);
+      const stale = yield* Effect.exit(requestManagedRelayPortal(registry, current, finish));
+      expect(stale._tag === "Failure" && Cause.hasInterruptsOnly(stale.cause)).toBe(true);
+
+      setManagedRelaySession(registry, { ...account, accountId: "account-2" });
+      const switched = registry.get(managedRelaySessionAtom)!;
+      const wrongToken = yield* Effect.exit(requestManagedRelayPortal(registry, switched, finish));
+      expect(wrongToken._tag === "Failure" && Cause.hasInterruptsOnly(wrongToken.cause)).toBe(true);
+      expect(calls).toHaveLength(1);
+    }).pipe(
+      Effect.provideService(ManagedRelay.ManagedRelayClient, createClient()),
+      Effect.provide(http),
+    );
+  });
 
   it.effect("rejects deregistration after the account changes", () =>
     Effect.gen(function* () {

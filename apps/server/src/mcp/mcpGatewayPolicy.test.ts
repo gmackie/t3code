@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, McpServerName } from "@t3tools/contracts";
 
-import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
+import { gatewayCandidate, gatewayStillAllows } from "./mcpGatewayPolicy.ts";
 
 const settingsWith = (url: string, authorization: string) => ({
   ...DEFAULT_SERVER_SETTINGS,
@@ -36,6 +36,15 @@ it("allows a route whose config is the configured one with its references expand
   assert.isTrue(
     gatewayStillAllows(settingsWith("https://notes.example/mcp", "Bearer abc123"), thread, routed),
   );
+  const loopback = {
+    ...settingsWith("http://127.0.0.1:5000/mcp", "Bearer local"),
+    gmackoPortalMachineServers: ["notes"],
+  };
+  const previous = gatewayCandidate(loopback, thread, "notes");
+  assert.isDefined(previous);
+  const restricted = { ...loopback, gmackoPortalOnly: true };
+  assert.isFalse(gatewayStillAllows(restricted, thread, previous!));
+  assert.isUndefined(gatewayCandidate(restricted, thread, "notes"));
   // A changed literal ends the route, as before.
   assert.isFalse(
     gatewayStillAllows(settingsWith("https://notes.example/mcp", "Bearer other"), thread, routed),

@@ -6466,6 +6466,16 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Använde ", ["count"], " verktyg"],
+        "other": ["Använde ", ["count"], " verktyg"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -8756,16 +8766,6 @@
       {
         "one": ["Sökte i kod ", ["count"], " gång"],
         "other": ["Sökte i kod ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Använde ", ["count"], " verktyg"],
-        "other": ["Använde ", ["count"], " verktyg"]
       }
     ]
   ],
@@ -12356,6 +12356,66 @@
   "ebecc712208e02ad": [["address"], " · hittad automatiskt"],
   "5a6ecd53c23f1ef1": [["address"], " · parkopplad direkt"],
   "369d06ab8037283f": "Gäller rutten som är markerad Används. Andra rutter kan ha andra behörigheter och har inte kontrollerats.",
+  "35e9d9c323b7cc93": "Logga in på gmackonnect för att dela portalen mellan dina datorer.",
+  "c346e10b0e87fd57": "Agenter på alla datorer som är eller senare blir kopplade till ditt gmackonnect-konto kan använda de verktyg du tillåter.",
+  "d206076d0efacb3a": "Logga ut från portalen på alla datorer?",
+  "473ce459069c0edf": "Ansluta alla datorer till portalen?",
+  "c6925cd74e8079f5": "Den delade åtkomsten till portalen tas bort. Separata inloggningar på enskilda datorer förblir aktiva.",
+  "2d5989254e557e9c": "gmackonnect sparar din delade inloggning och vidarebefordrar anrop till molnverktyg. Behåll bara de tre förvalda portalbehörigheterna och låt åtkomsten till datorparken vara avstängd.",
+  "54df066314590d61": "Logga in på den delade portalen",
+  "dd72f2723a926595": "Det gick inte att bekräfta delad åtkomst till portalen. Försök igen för att kontrollera ditt konto.",
+  "35f79fa25e01f4fb": "Öppna portalen",
+  "8365ed025e8ed1ce": "Logga ut från den delade portalen",
+  "8e704e4ef8a59c09": ["Återkalla åtkomst för ", ["label"], "?"],
+  "3dc122445054cf19": ["Aktivera ", ["label"], "?"],
+  "1bab18ac2d5e7e60": ["Inaktivera ", ["label"], "?"],
+  "c3634a39f8c033a6": "Återkalla",
+  "4a28b56ab348075e": "Aktivera",
+  "deac3ea8d60804a3": "Inaktivera",
+  "6d094f19f872ffda": "Verktyg",
+  "0010f5e691c73936": "Åtkomst",
+  "27b239063507d6a6": "Molnanrop är pausade tills operatören har verifierat Gatekeeper-versionen.",
+  "346d6ee6daa7005b": "Öppna portalen för att ansluta Gatekeeper igen.",
+  "386c6cda64e8c687": "Öppna portalen för att ansluta Gatekeeper.",
+  "b6b4839e027d82fd": "Hantera portalen",
+  "475627fd57333b5e": "Ändringarna gäller alla klienter som använder det här portalkontot.",
+  "70e246d478e18870": "Det gick inte att läsa in portalen. Kontrollera att du är inloggad och uppdatera sidan.",
+  "e94ef693dd949453": "Det gick inte att bekräfta ändringen. Uppdatera sidan för att kontrollera aktuellt läge innan du försöker igen.",
+  "3011a0819c5507a6": "Inga molnanslutningar tillgängliga.",
+  "9603fcb65bdac63f": "Aktivera anslutning",
+  "f175638101242a7c": "Till en början aktiveras bara granskade läsåtgärder. Pausade verktyg förblir pausade.",
+  "6af1775214c29449": "Behöriga klienter förlorar åtkomsten till den här anslutningen.",
+  "39b93a9f31590748": "Godkända T3-sessioner kan skicka uppgifter hit via en aktiv länk.",
+  "f3ff61f762765672": "Portalen slutar skicka nya uppgifter hit.",
+  "9cf4d5aa7762b02f": "Återkallad",
+  "c2fa9c6ee2f533a2": "Klienten måste logga in igen för att använda portalen.",
+  "a076f08e4b0f0d19": "Kan göra ändringar",
+  "751750b87b7b41bd": "Kan radera data",
+  "22f522e84edf9556": "Begränsad åtkomst",
+  "abf353ad9fc0ef97": "Okänd",
+  "8ac7383058617d75": "Tillgänglig",
+  "80ba7ed8621b08af": "Effekten har inte granskats",
+  "6d6030aa3792aaed": [["effect"], " · ", ["availability"]],
+  "45b98c5e33e6efb4": [
+    ["effect"],
+    ". Behöriga klienter kan använda verktyget när behörigheterna tillåter det."
+  ],
+  "a1620ab5c12ed3cf": "Det här döljer verktyget och blockerar anrop från alla klienter på det här kontot.",
+  "9a4a61a6389b1a4f": "Det finns redan en server som heter gmacko. Byt namn på den innan du lägger till portalen.",
+  "ab1b16856e63684c": "Aktivera Gmacko Portal MCP",
+  "43553e09133fac85": "Ta bort Gmacko Portal MCP?",
+  "48d0ba283375380e": "Den separata inloggningen tas bort. En länkad dator använder den delade portalen om den är ansluten.",
+  "65336b23a9d27c0b": "Konfigurera en separat portal",
+  "583495c7c1217493": "Använd bara portalen och lokala T3-verktyg",
+  "5446c1cb8c11dbe9": "Bara lokala T3-verktyg är tillgängliga. Anslut portalen för att använda molnverktyg eller stäng av inställningen för att återställa övriga servrar.",
+  "1aa432dfc3bd9a6f": "Agenterna använder en enda MCP-server, t3code-gmacko. Övriga servrar och inloggningsuppgifter finns kvar.",
+  "d7b13a988c1ac761": "Portalens URL",
+  "fea4ee4eb903e920": "Ange en HTTPS-basadress eller dess /mcp-slutpunkt utan inloggningsuppgifter eller frågeparametrar.",
+  "b42dc812ac4bb612": "OAuth-klient-ID (valfritt)",
+  "aa253eb10d48e0c1": "Hantera portalanslutningar",
+  "bff2902e223cba59": "Visa miljöer",
+  "5f26ffec211fe87b": "Samordna arbete mellan miljöer",
+  "cfd9a6b717d46a8a": "Lägg till portal",
   "09b131a81b2a523b": "Det gick inte att börja logga in med OpenRouter. Försök igen.",
   "02157f2744ed96c4": "OpenRouter godtog inte den här inloggningen. Logga in igen.",
   "293d38ac52586556": "Det gick inte att nå OpenRouter. Försök igen.",
@@ -12572,6 +12632,10 @@
     },
     " när du skickar."
   ],
+  "6674e30c55f8fabe": "En separat portal på en dator har företräde framför den delade inloggningen även när portalen är avstängd.",
+  "6cecf6b05caea42f": "Inga miljöer",
+  "01b7b4768d977681": "Separat",
+  "9d05421baf6e6d4b": "Lokal",
   "06cd6b2977eca575": "Gäller inmatningsfältet när ett fysiskt tangentbord är anslutet.",
   "594e7e2af13a8e52": "Telefoner visar de fyra första aktiverade avsnitten; Android-surfplattors sidolist visar alla aktiverade avsnitt. Återstående avsnitt visas överst i Inställningar. Dolda avsnitt visas bara här. Inställningar ligger alltid sist. Sparas på den här enheten.",
   "e4ae57e5f7524e2b": "Välj länkarna i navigeringen. Inställningar visas alltid. Sparas på den här enheten.",
@@ -12831,6 +12895,8 @@
   "fdd539ba2fe4dd04": "snooza",
   "0fd8b9a4441ca901": "återuppta automatiskt",
   "4fa5f8de74277060": "trådbeteende",
+  "8a21dcd857c9e5fc": "verktygens synlighet",
+  "c9de05741a93107d": "molnverktyg",
   "71f9ecae9e2b676f": "medförfattare",
   "b97458947ebf9019": "klona till värdmappar",
   "1760c55a7a195c2c": "klonings-cache",

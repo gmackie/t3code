@@ -1521,6 +1521,15 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已使用 ", ["count"], " 个工具"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -3549,15 +3558,6 @@
       "plural",
       {
         "other": ["已搜索代码 ", ["count"], " 次"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["已使用 ", ["count"], " 个工具"]
       }
     ]
   ],
@@ -16845,6 +16845,60 @@
   "220a3b2250bb47ef": "Approve this code in ForgeGraph. This page updates once you do.",
   "b5485ddce0cb03be": "Open ",
   "505a2a9deaa8fa0e": "Sign out",
+  "b35682794f0edef1": "连接",
+  "0010f5e691c73936": "访问权限",
+  "8de84d7ab5e88855": "正在加载门户…",
+  "cd3df00908fbfcb7": "正在保存更改…",
+  "70e246d478e18870": "无法加载门户。请检查登录状态并刷新。",
+  "e94ef693dd949453": "无法确认更改。请刷新以检查当前状态，然后再试。",
+  "27b239063507d6a6": "在运维人员验证 Gatekeeper 版本之前，云端调用将暂停。",
+  "346d6ee6daa7005b": "请打开门户，重新连接 Gatekeeper。",
+  "386c6cda64e8c687": "请打开门户，连接 Gatekeeper。",
+  "3291d0052af0c591": "即使你的计算机处于离线状态，已启用的云端工具也能正常使用。",
+  "4d47d02a75896567": "只有具备有效连接且已获批准的 T3 会话才能向这些环境发送任务。",
+  "26577d2aeb2ef8c9": "撤销授权后，该客户端将失去访问权限，直到重新登录。",
+  "a36b8e312d0b9fb7": "门户最近的请求和决策。",
+  "3011a0819c5507a6": "没有可用的云端连接。",
+  "3ac04fbf42960254": "此账号尚未注册任何环境。",
+  "04836d1519fbb3c7": "没有需要查看的客户端授权。",
+  "cec41fa687d919f3": "暂无近期活动。",
+  "d5042c871aa6729a": "已启用",
+  "e42fd25c651cf773": "已停用",
+  "8e704e4ef8a59c09": ["撤销 ", ["label"], " 的访问权限？"],
+  "3dc122445054cf19": ["启用 ", ["label"], "？"],
+  "1bab18ac2d5e7e60": ["禁用 ", ["label"], "？"],
+  "c2fa9c6ee2f533a2": "此客户端需要重新登录才能使用门户。",
+  "39b93a9f31590748": "已获批准的 T3 会话可以通过有效连接向此处发送任务。",
+  "f3ff61f762765672": "门户将停止向此处发送新任务。",
+  "73cf32dcb4068ae5": "获得授权的客户端将能够调用此账号已批准的工具。",
+  "6af1775214c29449": "获得授权的客户端将失去对此连接的访问权限。",
+  "c55b3ad9f49b5275": "管理门户",
+  "11b484786eb15bbf": "已撤销",
+  "2543655df54b5176": "有效",
+  "b493ac6c51e4c198": "Tools not saved",
+  "583495c7c1217493": "仅使用门户和本地 T3 工具",
+  "338f4a10f586b454": "云端连接",
+  "9a4a61a6389b1a4f": "已存在名为 gmacko 的服务器。请先将该服务器重命名，再添加门户。",
+  "e0ada05bf270b269": "即使此计算机离线，云端工具仍可使用。本地工具和凭据会保留在此计算机上。",
+  "6674e30c55f8fabe": "机器上的独立门户优先于共享登录，即使该门户已关闭也是如此。",
+  "ab1b16856e63684c": "启用 Gmacko Portal MCP",
+  "5446c1cb8c11dbe9": "目前只能使用本地 T3 工具。连接门户即可使用云端工具，关闭此选项即可恢复其他服务器。",
+  "1aa432dfc3bd9a6f": "智能体仅使用一个 MCP 服务器 t3code-gmacko。其他服务器配置和凭据仍会保留。",
+  "db9498b0dca22f38": "打开门户",
+  "111a44209dc6e701": "移除",
+  "b20ca2df8dc67229": "添加门户",
+  "83c0ee869a988ab2": "移除 Gmacko Portal MCP？",
+  "48d0ba283375380e": "这会退出独立登录的会话。如果共享门户已连接，关联的机器将使用共享门户。",
+  "b8d259031207ba68": "编辑 Gmacko Portal MCP",
+  "4a8ad1fabcdcfafb": "添加 Gmacko Portal MCP",
+  "a577bdd1ddf70952": "保存后请登录，以便此环境中的智能体查找和调用你的云端工具。",
+  "ca4c2ed2ec61afb5": "门户 URL",
+  "9a088552ce163c9d": "请输入 HTTPS 源地址或其 /mcp 端点，不要包含凭据或查询参数。",
+  "a3b127c8b7e8360a": "OAuth 客户端 ID（可选）",
+  "df12826d089b29c4": "其他权限",
+  "4d7349f7c7696fb9": "管理门户连接",
+  "b5725d1cefd2d555": "查看环境",
+  "1e321dd6bf2ea05c": "协调跨环境工作",
   "375c5642e04914da": [["label"], " returned HTTP ", ["status"]],
   "92cbd4e6af2e291f": ["HTTP ", ["status"], " · ", ["duration"], "ms"],
   "b0edb8fe70593185": ["Failed to reach ", ["label"]],
@@ -17716,7 +17770,6 @@
   "ef0e6fc93fbefb08": ["将 ", ["name"], " 添加到项目"],
   "6d08f0285e2bbf34": "添加文件夹",
   "b7820a37d8ff1918": "此文件夹内的仓库一旦存在即属于该项目。添加文件夹可引入其他位置的仓库。",
-  "111a44209dc6e701": "移除",
   "daafb41c2b3c066f": "在工作区文件中",
   "2c5c798252f91fdc": "添加",
   "7e4d1ce9725c2327": "跟踪此项目所在机器上任意位置的仓库或文件夹。",
@@ -18369,8 +18422,6 @@
   "d2163c2201ff8bd5": "电池",
   "422555fc3d8132fd": "外接电源",
   "964dfac8128e3c84": "低电量模式",
-  "d5042c871aa6729a": "已启用",
-  "e42fd25c651cf773": "已停用",
   "8d60a0a27c146cab": "闲置",
   "2cca418a60f63106": "活跃",
   "e55b6868eba798d4": "系统会话",
@@ -18759,7 +18810,6 @@
   "b751a2090c6d9411": "在每次计划运行前执行。仅当它以 0 退出时才启动代理。",
   "a64cd4ce499fb678": "已启用",
   "a8fad08ceff4e04f": "已停用的任务仍会保存，但不会运行。",
-  "b493ac6c51e4c198": "Tools not saved",
   "55db88923c290413": "Could not update tools.",
   "264de0074dc82b2a": ["Edit ", ["value0"]],
   "6b5aadecca829d02": "Add MCP server",
@@ -20533,7 +20583,7 @@
   "2880a29c178f24e6": "Servers added here reach supported agents, next to the servers each agent already loads from its own config.",
   "fcbe439797124da1": "Inherited",
   "25618c7c4e307d35": "Adding or editing servers needs permission to manage providers on this environment.",
-  "d44b4a2cba94c8fc": "Servers you add here are given to Claude, Codex, Cursor, OpenCode, Grok and other ACP\n          agents. Pi, Muse and external OpenCode 1 servers aren't supported. Changes apply to new\n          sessions; use Restart agent session to pick them up in an open thread.",
+  "95750879af533188": "支持的智能体通过 t3code-gmacko 发现已启用的服务器。如果更改未生效，请重启智能体会话。",
   "795f6b613f378165": "Remove",
   "9c1700b84322a1b7": "New agent sessions use the environment configuration again, and this project's stored secrets are deleted. To stop using this server, turn off its inherited project switch.",
   "b6cd5b70da4370cc": "New agent sessions stop getting this server, and its stored secrets are deleted.",
@@ -20543,6 +20593,10 @@
   "2d4a1aca2898edb6": "From plugin",
   "b35f3e01cce70c76": "Reset",
   "be53fcb88a74fd09": "Edit",
+  "d4a2be87621b33d3": "仅可使用门户和本地 T3 工具",
+  "ee389f8f8961371d": "其他服务器配置已保留。如需重新使用，请在各环境的 MCP 设置中关闭仅使用门户的选项。",
+  "2ba93709460b4c92": "部分环境仅使用门户和本地 T3 工具",
+  "0ba3d21b5158cfcc": ["更改已保存，但暂不对以下环境中的智能体生效：", ["environments"], "。"],
   "e0c6bf2e687a49b1": [
     [
       "count",
@@ -20972,7 +21026,6 @@
   "b5833e5aa46f8faa": "共享与访问",
   "aba29d437ae25c42": "偏好设置",
   "6eefc4a4a2fea182": "代码",
-  "b35682794f0edef1": "连接",
   "b9ffed6cd6a28aed": [["label"], " 账户和 token"],
   "867dca6444e71536": [["label"], " 凭据"],
   "02c2801b9dccd002": "任何 本地 文件 未提交 更改 已编辑 已跟踪 文件 忽略 env 构建 输出 清理",

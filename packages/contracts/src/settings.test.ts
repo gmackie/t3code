@@ -14,6 +14,7 @@ import {
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -346,6 +347,11 @@ describe("Tools settings wire format", () => {
     };
     const input = {
       mcpServers: { docs: server },
+      gmackoPortalOnly: true,
+      gmackoPortalMachineServers: ["docs"],
+      gmackoPortalHostedServers: [
+        { name: "report", url: "https://data.test/mcp", projectId: "project" },
+      ],
       disabledSkills: ["review"],
       projectSettingsOverrides: {
         project: { mcpServers: { docs: { enabled: false } }, disabledSkills: { review: false } },
@@ -353,7 +359,35 @@ describe("Tools settings wire format", () => {
     };
     expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
     expect(decodeServerSettingsPatch(input)).toEqual(input);
-    expect(decodeServerSettings({})).toMatchObject({ mcpServers: {}, disabledSkills: [] });
+    expect(decodeServerSettings({})).toMatchObject({
+      mcpServers: {},
+      disabledSkills: [],
+      gmackoPortalOnly: false,
+      gmackoPortalMachineServers: [],
+      gmackoPortalHostedServers: [],
+    });
+    expect(requiredScopesForServerSettingsPatch({ gmackoPortalMachineServers: ["local"] })).toEqual(
+      ["settings:write", "providers:manage"],
+    );
+    expect(requiredScopesForServerSettingsPatch({ gmackoPortalHostedServers: [] })).toEqual([
+      "settings:write",
+      "providers:manage",
+    ]);
+    expect(requiredScopesForServerSettingsPatch({ gmackoPortalOnly: false })).toEqual([
+      "settings:write",
+      "providers:manage",
+    ]);
+    for (const url of [
+      "http://data.test/mcp",
+      "https://user@data.test/mcp",
+      "https://data.test/mcp?key=private",
+      "https://data.test/mcp#fragment",
+      "https://${HOST}/mcp",
+    ]) {
+      expect(() =>
+        decodeServerSettingsPatch({ gmackoPortalHostedServers: [{ name: "data", url }] }),
+      ).toThrow();
+    }
     expect(() => decodeServerSettingsPatch({ mcpServers: { "t3-code": server } })).toThrow();
     expect(() => decodeServerSettings({ mcpServers: { "t3-code": server } })).toThrow();
   });

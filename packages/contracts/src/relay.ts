@@ -15,6 +15,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { GmackoPortalInput, GmackoPortalStatus } from "./agentTools.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import {
   RelayApproveHostRequestPayload,
@@ -1160,8 +1161,52 @@ const RelayMobileGroup = HttpApiGroup.make("mobile")
   .annotate(OpenApi.Description, "Mobile push-notification and Live Activity registration.")
   .middleware(RelayDpopClientAuth);
 
+export const RelayPortalScheme = Schema.Literals([
+  "t3code",
+  "t3code-dev",
+  "t3code-preview",
+  "t3code-gmacko",
+]);
+const portalVersion = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+export const RelayPortalRequest = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("status") }),
+  Schema.Struct({
+    action: Schema.Literal("begin"),
+    scheme: RelayPortalScheme,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("finish"),
+    receipt: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  }),
+  Schema.Struct({ action: Schema.Literal("disconnect"), version: portalVersion }),
+  Schema.Struct({
+    action: Schema.Literal("manage"),
+    version: portalVersion,
+    input: GmackoPortalInput,
+  }),
+]);
+export type RelayPortalRequest = typeof RelayPortalRequest.Type;
+
+export const RelayPortalResponse = Schema.Struct({
+  version: Schema.NullOr(portalVersion),
+  access: Schema.optionalKey(Schema.Literals(["active", "restricted", "unknown"])),
+  authorizationUrl: Schema.optionalKey(Schema.String),
+  portal: Schema.optionalKey(GmackoPortalStatus),
+});
+export type RelayPortalResponse = typeof RelayPortalResponse.Type;
+
+const RelayPortalCallbackGroup = HttpApiGroup.make("portalCallback").add(
+  HttpApiEndpoint.get("complete", "/v1/portal/callback"),
+);
+
 const RelayClientGroup = HttpApiGroup.make("client")
   .add(
+    HttpApiEndpoint.post("gmackoPortal", "/v1/client/gmacko-portal", {
+      headers: RelayBearerRequestHeaders,
+      payload: RelayPortalRequest,
+      success: RelayPortalResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Manage the account's shared Gmacko Portal grant"),
     HttpApiEndpoint.get("listEnvironments", "/v1/environments", {
       headers: RelayBearerRequestHeaders,
       success: RelayListEnvironmentsResponse,
@@ -1317,8 +1362,46 @@ export const RelayWakeHeldHooksResponse = Schema.Struct({
 });
 export type RelayWakeHeldHooksResponse = typeof RelayWakeHeldHooksResponse.Type;
 
+export const RelayPortalMachineRequest = Schema.Union([
+  Schema.Struct({ cloudUserId: TrimmedNonEmptyString, action: Schema.Literal("list") }),
+  Schema.Struct({
+    cloudUserId: TrimmedNonEmptyString,
+    action: Schema.Literal("call"),
+    version: portalVersion,
+    name: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+    arguments: Schema.Record(Schema.String, Schema.Unknown),
+  }),
+]);
+export type RelayPortalMachineRequest = typeof RelayPortalMachineRequest.Type;
+
+export const RelayPortalTool = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  description: Schema.optionalKey(Schema.String),
+  inputSchema: Schema.Unknown,
+  annotations: Schema.optionalKey(
+    Schema.Struct({ readOnlyHint: Schema.optionalKey(Schema.Boolean) }),
+  ),
+});
+export const RelayPortalToolResult = Schema.Struct({
+  content: Schema.Array(Schema.Unknown),
+  isError: Schema.optionalKey(Schema.Boolean),
+  structuredContent: Schema.optionalKey(Schema.Unknown),
+});
+export const RelayPortalMachineResponse = Schema.Union([
+  Schema.Struct({ version: Schema.Null }),
+  Schema.Struct({ version: portalVersion, tools: Schema.Array(RelayPortalTool) }),
+  Schema.Struct({ version: portalVersion, result: RelayPortalToolResult }),
+]);
+export type RelayPortalMachineResponse = typeof RelayPortalMachineResponse.Type;
+
 const RelayServerGroup = HttpApiGroup.make("server")
   .add(
+    HttpApiEndpoint.post("gmackoPortal", "/v1/environments/:environmentId/gmacko-portal", {
+      params: Schema.Struct({ environmentId: EnvironmentId }),
+      payload: RelayPortalMachineRequest,
+      success: RelayPortalMachineResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Access cloud tools through the linked account"),
     HttpApiEndpoint.post(
       "registerManagedEndpointRecovery",
       "/v1/environments/:environmentId/tunnel/recovery",
@@ -1465,6 +1548,7 @@ const RelayAccountWebhooksGroup = HttpApiGroup.make("accountWebhooks")
 export const RelayApi = HttpApi.make("RelayApi")
   .add(
     RelayHealthGroup,
+    RelayPortalCallbackGroup,
     RelayMetadataGroup,
     RelayMobileGroup,
     RelayClientGroup,

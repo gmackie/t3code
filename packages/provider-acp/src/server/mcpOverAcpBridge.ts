@@ -9,6 +9,7 @@ import type * as AcpSchema from "effect-acp/compat";
 import { responsePayloads } from "@t3tools/shared/mcpResponsePayloads";
 import {
   MCP_TOOL_EXPOSURE_HEADER,
+  T3_MCP_PORTAL_NAME,
   type McpToolExposureMode,
 } from "@t3tools/provider-core/server/mcpSession";
 
@@ -236,7 +237,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
 
   return {
     connect: Effect.fn("mcpOverAcpBridge.connect")(function* (request) {
-      if (request.serverId !== "t3-code") {
+      if (request.serverId !== T3_MCP_PORTAL_NAME) {
         return yield* new AcpMcpOverAcpError({
           message: `Unknown ACP MCP server "${request.serverId}".`,
         });

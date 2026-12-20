@@ -15,6 +15,7 @@ import * as Layer from "effect/Layer";
 
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
+import * as McpPortal from "../mcp/McpPortal.ts";
 import * as McpSignInNotices from "../mcp/McpSignInNotices.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
@@ -30,6 +31,8 @@ const input = { threadId, providerThreadId, server: McpServerName.make("logs") }
 
 const harness = (options: {
   readonly enabled: boolean;
+  readonly portalRefresh?: boolean;
+  readonly remoteAuth?: boolean;
   /** T3's discovery finds no OAuth sign-in for the server. */
   readonly t3CantSignIn?: boolean;
   /** T3 refused where the server sends its sign-in. */
@@ -48,21 +51,40 @@ const harness = (options: {
 }) => {
   const calls = {
     t3Completed: [] as Array<string>,
+    refreshed: [] as Array<ThreadId>,
     native: [] as Array<string>,
     released: 0,
     reconnected: [] as Array<string>,
   };
+  const transport = {
+    type: "http",
+    url: "https://logs.example/mcp",
+    headers: [],
+    ...(options.remoteAuth ? { auth: { type: "oauth", scopes: [] } } : {}),
+  } satisfies McpServerConfig["transport"];
   const layer = McpSignIn.layer.pipe(
+    Layer.provide(
+      options.portalRefresh === undefined
+        ? Layer.empty
+        : Layer.mock(McpPortal.McpPortal)({
+            refresh: (id) =>
+              Effect.sync(() => {
+                calls.refreshed.push(id);
+                return options.portalRefresh === true;
+              }),
+          }),
+    ),
     Layer.provide(Layer.mock(McpSignInNotices.McpSignInNotices)({})),
     Layer.provide(
       Layer.mock(McpGateway.McpGateway)({
         routes: () => Effect.succeed(options.routed === true),
+        threadsOffering: () => Effect.succeed([threadId]),
         signInTarget: (_thread, providerInstanceId, name) =>
           Effect.succeed(
             name === "logs" && providerInstanceId === claude && options.unrouted !== true
               ? {
                   name: McpServerName.make("logs"),
-                  transport: { type: "http", url: "https://logs.example/mcp", headers: [] },
+                  transport,
                 }
               : undefined,
           ),
@@ -70,6 +92,7 @@ const harness = (options: {
     ),
     Layer.provide(
       Layer.mock(McpClientOAuth.McpClientOAuth)({
+        holdsToken: () => Effect.succeed(true),
         start: (server) =>
           options.t3CantSignIn || options.untrusted
             ? Effect.fail(
@@ -94,7 +117,7 @@ const harness = (options: {
           : {
               logs: {
                 enabled: true,
-                transport: { type: "http", url: "https://logs.example/mcp", headers: [] },
+                transport,
               },
             },
       }),
@@ -168,6 +191,71 @@ it.effect("signs a gateway server in through T3, then reopens the idle agent thr
       assert.deepStrictEqual(calls.native, []);
       assert.strictEqual(calls.released, 1);
     }
+  }),
+);
+
+it.effect(
+  "refreshes a hidden portal server from a thread notice or Settings without restarting the agent",
+  () =>
+    Effect.gen(function* () {
+      for (const routed of [false, true]) {
+        const { calls, signIn } = harness({ enabled: true, portalRefresh: true, routed });
+        const service = yield* signIn;
+        if (routed) {
+          yield* service.gatewaySignInStart(input);
+          yield* service.gatewaySignInComplete({ ...input, callbackUrl });
+        } else {
+          const started = yield* service.start(input);
+          assert.strictEqual(started.authorizationUrl, "https://logs.example/authorize");
+          yield* service.complete({ ...input, callbackUrl });
+        }
+        assert.deepStrictEqual(calls.t3Completed, [callbackUrl]);
+        assert.deepStrictEqual(calls.refreshed, [threadId]);
+        assert.deepStrictEqual(calls.native, []);
+        assert.deepStrictEqual(calls.reconnected, []);
+        assert.strictEqual(calls.released, 0);
+      }
+
+      for (const options of [
+        { portalRefresh: false, routed: true },
+        { portalRefresh: true, unrouted: true },
+      ]) {
+        const { calls, signIn } = harness({ enabled: true, ...options });
+        const service = yield* signIn;
+        yield* service.start(input);
+        yield* service.complete({ ...input, callbackUrl });
+        assert.strictEqual(calls.released, 1);
+        assert.deepStrictEqual(calls.reconnected, []);
+      }
+    }),
+);
+
+it.effect("keeps portal sign-in failures in T3 and agent-only sign-ins with the agent", () =>
+  Effect.gen(function* () {
+    for (const options of [
+      { enabled: false, detail: "Labs" },
+      { enabled: true, t3CantSignIn: true, detail: "doesn't offer" },
+      { enabled: true, remoteAuth: true, detail: "Settings" },
+      { enabled: false, remoteAuth: true, detail: "Settings" },
+    ]) {
+      const { calls, signIn } = harness({ ...options, portalRefresh: true });
+      const service = yield* signIn;
+      const error = yield* Effect.flip(service.start(input));
+      assert.include(error.detail, options.detail);
+      if (options.remoteAuth) {
+        const fromSettings = yield* Effect.flip(service.gatewaySignInStart(input));
+        assert.include(fromSettings.detail, "Settings");
+      }
+      yield* Effect.flip(service.complete({ ...input, callbackUrl }));
+      assert.deepStrictEqual(calls.native, []);
+      assert.deepStrictEqual(calls.t3Completed, []);
+    }
+    const { calls, signIn } = harness({ enabled: true, portalRefresh: true, removed: true });
+    const service = yield* signIn;
+    yield* service.start(input);
+    yield* service.complete({ ...input, callbackUrl });
+    assert.deepStrictEqual(calls.native, ["start", "complete"]);
+    assert.deepStrictEqual(calls.refreshed, []);
   }),
 );
 
@@ -246,6 +334,7 @@ const toolsHarness = (
   enabled: boolean,
   options: {
     readonly signOutFails?: boolean;
+    readonly portalOnly?: boolean;
     readonly extraServers?: Readonly<Record<string, McpServerConfig>>;
     readonly projectSettingsOverrides?: NonNullable<
       Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0]
@@ -299,6 +388,7 @@ const toolsHarness = (
     Layer.provide(
       ServerSettings.ServerSettingsService.layerTest({
         mcpGatewayEnabled: enabled,
+        gmackoPortalOnly: options.portalOnly ?? false,
         ...(options.projectSettingsOverrides === undefined
           ? {}
           : { projectSettingsOverrides: options.projectSettingsOverrides }),
@@ -388,6 +478,9 @@ it.effect("lists the environment's servers for the gateway without a secret", ()
         },
       ],
     });
+    const restricted = yield* toolsHarness(true, { portalOnly: true }).signIn;
+    assert.deepStrictEqual((yield* restricted.gatewayServers).servers, []);
+    yield* restricted.gatewaySignOut({ server: McpServerName.make("old") });
     for (const secret of ["header-secret", "client-secret", "env-secret", "X-Api-Key"]) {
       assert.notInclude(JSON.stringify(listed), secret);
     }

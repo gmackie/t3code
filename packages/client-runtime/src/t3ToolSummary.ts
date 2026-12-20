@@ -1578,6 +1578,19 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "portal": {
+      const count = selected.length;
+      label = resolve(
+        msg`${plural(
+          { count },
+          {
+            one: part`Used ${{ count }} tool`,
+            other: part`Used ${{ count }} tools`,
+          },
+        )}`,
+      );
+      break;
+    }
     case "mcp-server-list": {
       const count = selected.length;
       label = done

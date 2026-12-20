@@ -946,10 +946,10 @@ describe("CursorAdapterV2", () => {
                   // Like the SDK, team policy covers the agent's own servers as well as the turn's,
                   // and wraps its InlineMcpServersBlockedError in an UnknownAgentError.
                   const servers = [openInput.options.mcpServers, input.options?.mcpServers];
-                  if (teamBlocksT3 && servers.some((set) => set?.["t3-code"])) {
+                  if (teamBlocksT3 && servers.some((set) => set?.["t3code-gmacko"])) {
                     const blocked = Object.assign(new Error("Blocked by team policy"), {
                       name: "InlineMcpServersBlockedError",
-                      servers: [{ name: "t3-code", reason: "teamPolicy" }],
+                      servers: [{ name: "t3code-gmacko", reason: "teamPolicy" }],
                     });
                     return Effect.fail(
                       new CursorAgentSdk.CursorAgentSdkRunnerError({
@@ -1239,7 +1239,7 @@ describe("CursorAdapterV2", () => {
         "a turn without T3's server leaves out its instructions",
       );
       assert.isUndefined(sentServers.at(-1));
-      assert.property(sentServers.at(-2), "t3-code");
+      assert.property(sentServers.at(-2), "t3code-gmacko");
       assert.equal(notices, 1);
       assert.deepEqual(yield* send(), told(false, false, false));
       assert.isUndefined(sentServers.at(-1));
@@ -2827,10 +2827,20 @@ describe("CursorAdapterV2", () => {
       endpoint: "http://127.0.0.1:43123/mcp",
       authorizationHeader: "Bearer secret-cursor-mcp-token",
       browserToolsAvailable: true,
+      tools: {
+        servers: [
+          {
+            name: "reports",
+            transport: { type: "stdio" as const, command: "reports", args: [], env: [] },
+          },
+        ],
+        disabledSkills: [],
+        fingerprint: "reports",
+      },
     };
 
     assert.deepEqual(cursorMcpServers(mcpSession), {
-      "t3-code": {
+      "t3code-gmacko": {
         type: "http",
         url: "http://127.0.0.1:43123/mcp",
         headers: {
@@ -2995,7 +3005,9 @@ describe("CursorAdapterV2", () => {
           authorizationHeader: "Bearer synthetic-cursor-token",
           browserToolsAvailable: false,
         });
-        const t3Servers = cursorMcpServers(yield* mcpSessions.read(threadId));
+        const mcpSession = yield* mcpSessions.read(threadId);
+        assert.isDefined(mcpSession);
+        const t3Servers = cursorMcpServers(mcpSession);
         const modelSelection = { instanceId, model: "composer-2.5" };
         const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
           runtimeMode: "full-access",
@@ -3139,6 +3151,12 @@ describe("CursorAdapterV2", () => {
             ...t3Servers,
           });
         }
+        yield* mcpSessions.set({
+          ...mcpSession,
+          tools: { servers: [], disabledSkills: [], fingerprint: "portal-only", portalOnly: true },
+        });
+        yield* sendTurn(7);
+        assert.deepEqual(sentWith[6], t3Servers);
         yield* fileSystem.writeFileString(
           path.join(workspace, ".cursor", "mcp.json"),
           JSON.stringify({ mcpServers: { plain: { command: "node", args: ["server.mjs"] } } }),

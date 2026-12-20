@@ -356,6 +356,32 @@ const fullAccessRequired =
   "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.";
 const changesEnvironment = "change projects or environment settings";
 
+const assertInstanceCaller = Effect.fn("McpToolAccess.assertInstanceCaller")(function* ({
+  scope,
+}: Caller) {
+  if (
+    scope.toolAllowlist ||
+    (scope.thread === undefined && scope.client?.linked !== true) ||
+    (scope.credentialActive && !(yield* scope.credentialActive))
+  ) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Use a live T3 thread or an approved environment link.",
+    });
+  }
+});
+
+export const readsInstance = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) => {
+  const authorized = readCaller().pipe(
+    Effect.tap(assertLiveCaller),
+    Effect.tap(assertInstanceCaller),
+  );
+  return declare(
+    (params: P) => authorized.pipe(Effect.flatMap(() => handle(params))),
+    () => authorized,
+  );
+};
+
 /** Recheck after waits before writing; caller modes may have changed. */
 export const writesEnvironment = <P, A, E, R>(
   handle: (
@@ -368,9 +394,14 @@ export const writesEnvironment = <P, A, E, R>(
      * everything already here as it was.
      */
     readonly linkedCallers?: "allowed";
+    /** Restrict the source and destination to T3 sessions and approved environment links. */
+    readonly instanceOnly?: boolean;
   },
 ) => {
-  const check = orchestratingCaller.pipe(
+  const authorized = options?.instanceOnly
+    ? orchestratingCaller.pipe(Effect.tap(assertInstanceCaller))
+    : orchestratingCaller;
+  const check = authorized.pipe(
     Effect.tap((caller) =>
       options?.linkedCallers === "allowed"
         ? Effect.void
@@ -384,8 +415,17 @@ export const writesEnvironment = <P, A, E, R>(
     (params: P) => check.pipe(Effect.flatMap(() => handle(params, check))),
     // Linked work never reaches a link at all; that is checked as the call goes.
     () =>
-      orchestratingCaller.pipe(
-        Effect.tap((caller) => assertFullAccess(caller, fullAccessRequired)),
+      authorized.pipe(
+        Effect.tap((caller) =>
+          options?.instanceOnly && !caller.scope.thread
+            ? Effect.fail(
+                new OrchestratorMcpFailure({
+                  code: "capability_denied",
+                  message: "Only a local T3 thread can use this environment's links.",
+                }),
+              )
+            : assertFullAccess(caller, fullAccessRequired),
+        ),
       ),
   );
 };

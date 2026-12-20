@@ -6,17 +6,22 @@ import { ProviderInstanceId } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import * as Context from "effect/Context";
+import {
+  T3_MCP_PORTAL_DIRECT_TOOLS,
+  T3_MCP_PORTAL_NAME,
+} from "@t3tools/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HandoffTestkit from "../peer/handoff/ThreadHandoff.testkit.ts";
-import { McpSchema, McpServer } from "effect/ai";
+import { McpServer } from "effect/ai";
 
 import { AssetSigner } from "../assets/AssetSigner.ts";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
 import { BobConfiguration, BobCoordination } from "../coordination/BobCoordination.ts";
 import { DeviceService } from "../device/DeviceService.ts";
+import { InstanceOperations } from "../environment/InstanceOperations.ts";
+import { LinkedMcp } from "../environment/LinkedMcp.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { GameSessions } from "../game/GameSessions.ts";
 import { UnityHooks } from "../game/UnityHooks.ts";
@@ -27,7 +32,6 @@ import { McpSignIn } from "../mcpApps/McpSignIn.ts";
 import { TaskFolders } from "../workspace/TaskFolders.ts";
 import { WorkspaceFolders } from "../workspace/WorkspaceFolders.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
-import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
 import {
   CLAUDE_PROVIDER,
@@ -121,6 +125,8 @@ const toolHandlerServices = Layer.mergeAll(
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-agent-context-budget-" }),
   Layer.mock(ServerBrowser)({}),
   Layer.mock(ServerEnvironment)({}),
+  Layer.mock(InstanceOperations)({}),
+  Layer.mock(LinkedMcp)({}),
   Layer.mock(ServerSecretStore)({}),
   Layer.mock(ServerSettingsService)({}),
   Layer.mock(SourceControlRepositoryService)({}),
@@ -146,7 +152,7 @@ const claudeSystemAppend = () => {
     nativeThreadId: "context-budget",
     resume: false,
     cwd: null,
-    mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
+    mcpServers: { [T3_MCP_PORTAL_NAME]: { type: "http", url: "http://127.0.0.1/mcp" } },
   });
   return typeof systemPrompt === "object" && "append" in systemPrompt ? systemPrompt.append : "";
 };
@@ -161,7 +167,10 @@ const codexAdditionalContext = () =>
     .map((entry) => entry.value)
     .join("");
 
-const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
+const layerAdvertisedTools = Layer.merge(
+  McpHttpServer.layerTools,
+  McpHttpServer.layerToolSearch,
+).pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(toolHandlerServices),
 );
@@ -195,14 +204,8 @@ it.effect("agent context matches the committed budget", () =>
       mcpToolListJsonBytes: utf8Bytes(
         JSON.stringify(
           mcp.tools
-            // No agent in a thread is offered these, so they cost no agent any context.
-            .filter(({ annotations }) => {
-              const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
-              return (
-                enabledWhen !== McpInvocationContext.hiddenFromThreads &&
-                enabledWhen !== McpInvocationContext.linkedCallersOnly
-              );
-            })
+            // Only direct tools enter a provider's initial catalog. Search loads other schemas on demand.
+            .filter(({ tool }) => T3_MCP_PORTAL_DIRECT_TOOLS.includes(tool.name))
             .map(({ tool }) => ({
               name: tool.name,
               description: tool.description,
