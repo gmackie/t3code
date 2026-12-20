@@ -176,7 +176,7 @@ function PortalControls({ endpoint, manage }: PortalAccess) {
                 />
                 {showTools ? (
                   <>
-                    {status.canManageConnections ? (
+                    {status.canManageConnections && (enabled || status.canEnableConnections) ? (
                       <SettingsSwitchRow
                         label={gt`Enable connection`}
                         value={enabled}
@@ -232,7 +232,7 @@ function PortalControls({ endpoint, manage }: PortalAccess) {
                 key={id}
                 label={clientId}
                 description={id}
-                detail={revoked ? gt`Revoked` : gt`Active`}
+                {...(revoked ? { detail: gt`Revoked` } : {})}
               />
             ) : (
               <ListActionRow

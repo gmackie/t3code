@@ -79,6 +79,7 @@ export function decodePortalStatus(endpoint: string, value: unknown, allowed: Ca
     decodeStatus({
       ...value,
       canManageConnections: allowed.connection,
+      canEnableConnections: allowed.startWithReads,
       canManageTools: allowed.tool,
       canManageEnvironments: allowed.environment,
       canRevoke: allowed.revoke,

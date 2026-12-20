@@ -104,10 +104,14 @@ it.effect(
         const unsupported = yield* Effect.flip(admin.manage(change));
         expect(unsupported.detail).toContain("read-only");
         expect(calls).toEqual([{ name: "portal_status", arguments: {} }]);
-        yield* admin.manage({ ...change, enabled: false });
+        expect(yield* admin.manage({ ...change, enabled: false })).toMatchObject({
+          canManageConnections: true,
+          canEnableConnections: false,
+        });
         updateProperties.startWithReads = { type: "boolean" };
         expect(yield* admin.manage(change)).toMatchObject({
           canManageConnections: true,
+          canEnableConnections: true,
           canManageTools: false,
           canRevoke: true,
         });

@@ -188,7 +188,7 @@ const make = Effect.gen(function* () {
       checked.scopes.some((scope) => !scopes.includes(scope)) ||
       checked.exp * 1000 <= (yield* Clock.currentTimeMillis)
     ) {
-      yield* revoke(clientId, tokens.refresh_token);
+      if (grantId !== undefined) yield* revoke(clientId, tokens.refresh_token);
       return yield* failure("denied");
     }
     return {
@@ -352,7 +352,10 @@ const make = Effect.gen(function* () {
 
   const finish = Effect.fn("relay.portal.finish")(function* (userId: string, receipt: string) {
     if (!supported) return yield* failure("denied");
-    const result = yield* transaction(
+    // Exchange creates a live grant before verification or the database commit can fail.
+    // Clean up only the new grant if we cannot adopt it, even on interruption.
+    let discard = Effect.void;
+    return yield* transaction(
       Effect.gen(function* () {
         const [row] = yield* db
           .delete(attempts)
@@ -373,7 +376,12 @@ const make = Effect.gen(function* () {
             code: pending.code,
             code_verifier: pending.verifier,
             redirect_uri: redirect,
-          }).pipe(Effect.flatMap((tokens) => verify(tokens, pending.clientId, userId))),
+          }).pipe(
+            Effect.flatMap((tokens) => {
+              discard = revoke(pending.clientId, tokens.refresh_token).pipe(Effect.ignore);
+              return verify(tokens, pending.clientId, userId);
+            }),
+          ),
         );
         if (Result.isFailure(issued)) return issued;
         const [old] = yield* db
@@ -388,8 +396,10 @@ const make = Effect.gen(function* () {
         yield* store(userId, nonce(), issued.success);
         return issued;
       }),
+    ).pipe(
+      Effect.flatMap((issued) => (Result.isFailure(issued) ? issued.failure : Effect.void)),
+      Effect.onError(() => discard),
     );
-    if (Result.isFailure(result)) return yield* result.failure;
   });
 
   const finishRevocation = Effect.fnUntraced(function* (row: typeof grants.$inferSelect) {

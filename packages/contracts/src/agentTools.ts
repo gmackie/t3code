@@ -348,6 +348,7 @@ export const GmackoPortalStatus = Schema.Struct({
     }),
   ),
   canManageConnections: Schema.Boolean,
+  canEnableConnections: Schema.optionalKey(Schema.Boolean),
   canManageTools: Schema.optionalKey(Schema.Boolean),
   canManageEnvironments: Schema.Boolean,
   canRevoke: Schema.Boolean,

@@ -68,6 +68,20 @@ it.effect(
     }),
 );
 
+it.effect("discards an unverified replacement and preserves the working sign-in", () =>
+  Effect.gen(function* () {
+    const { portal, state, signIn, revoked, dispatched } = yield* fixture;
+    const version = yield* signIn;
+    state.outage = true;
+    expect((yield* Effect.flip(signIn)).reason).toBe("unavailable");
+    expect(revoked).toEqual(["private-refresh-2"]);
+    state.outage = false;
+    expect(yield* portal.status("alice")).toBe(version);
+    yield* portal.request("alice", message, version);
+    expect(dispatched).toEqual(["Bearer private-access-1"]);
+  }),
+);
+
 it.effect(
   "uses one refresh chain across machines, recovers after grant verification outages and retires invalid grants",
   () =>
