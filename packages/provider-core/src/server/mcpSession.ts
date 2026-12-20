@@ -7,16 +7,33 @@ import type {
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 
-/**
- * Sent by MCP clients that cannot defer tools themselves. `"deferred"` lists a core set plus
- * `tool_search` (for clients that reload on `notifications/tools/list_changed`); `"deferred-proxy"`
- * keeps a fixed core set plus `tool_search` (with schemas) and `tool_call` (for clients that
- * freeze their toolbox per turn).
- */
+export const T3_MCP_PORTAL_NAME = "t3code-gmacko";
+export const T3_MCP_PORTAL_BUILTINS: readonly string[] = [
+  "orchestrator_capabilities",
+  "delegate_task",
+  "task_status",
+  "task_cancel",
+  "t3_thread_wait",
+  "t3_background_wait",
+  "request_secret",
+];
+export const T3_MCP_PORTAL_PROXY_TOOLS: readonly string[] = [
+  "tool_search",
+  "tool_call",
+  "code_mode",
+];
+export const T3_MCP_PORTAL_DIRECT_TOOLS: readonly string[] = [
+  ...T3_MCP_PORTAL_BUILTINS,
+  ...T3_MCP_PORTAL_PROXY_TOOLS,
+  // Stateless push-hook approval needs MCP input_required on the original call.
+  "pull_request_create",
+];
+
+/** Older ACP bridges and clients still negotiate this header. The portal always advertises the compact catalog. */
 export const MCP_TOOL_EXPOSURE_HEADER = "t3-tool-exposure";
 /** Sent on Codex's direct-only MCP registration so `tools/list` returns only its direct pair. */
 export const MCP_DIRECT_TOOLS_HEADER = "t3-direct-tools";
-export const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"] as const;
+const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"] as const;
 export const CODEX_DIRECT_ONLY_T3_TOOL_SET: ReadonlySet<string> = new Set(
   CODEX_DIRECT_ONLY_T3_TOOLS,
 );
@@ -32,11 +49,13 @@ export function parseMcpToolExposureMode(
 
 /**
  * The user's tools for one thread, resolved from settings and the thread's overrides when the
- * session is prepared. Adapters add the servers next to `t3-code` and hide
- * the skills where their provider can.
+ * session is prepared. The portal holds the upstream connections. Adapters
+ * receive skill switches and the config fingerprint, without upstream credentials.
  */
 export interface McpProviderSessionTools {
-  /** Enabled servers with secrets materialized, sorted by name. */
+  /** Suppress provider-native and auxiliary MCP servers for this session. */
+  readonly portalOnly?: boolean;
+  /** Empty for portal sessions. Kept for compatibility with older session resolvers. */
   readonly servers: ReadonlyArray<ResolvedMcpServer>;
   /** Skill names hidden from the agent, sorted. */
   readonly disabledSkills: ReadonlyArray<string>;
@@ -99,7 +118,7 @@ export const BROWSER_TABS_MCP_SERVER_NAME = "chrome-devtools";
 /** Prompt text for a session with browser tab access. */
 export const browserTabsInstructions = (browserName: string) =>
   `<browser_tabs>
-The chrome-devtools MCP server is attached to the user's own ${browserName}, with their open tabs and signed-in sessions. Use it only when the user asks you to work in their browser or the task needs their existing sign-ins. For other web work, use the t3-code preview tools. The browser asks the user to allow each connection; if it cannot connect, ask them to turn on remote debugging in the browser's inspect page.
+The chrome-devtools MCP server is attached to the user's own ${browserName}, with their open tabs and signed-in sessions. Use it only when the user asks you to work in their browser or the task needs their existing sign-ins. For other web work, use T3 Code’s preview tools. The browser asks the user to allow each connection; if it cannot connect, ask them to turn on remote debugging in the browser's inspect page.
 </browser_tabs>`;
 
 /** The local stdio servers a session attaches, Cua Driver and browser tabs, as name-command pairs. */

@@ -733,9 +733,31 @@ function McpServersPanel({
     .filter((row) => oauthStatus.data?.[row.name]?.status === "needs-auth")
     .map((row) => row.name);
 
+  const paused = connectedEnvironments.filter(
+    (environment) => environment.serverConfig?.settings.gmackoPortalOnly,
+  );
+  if (paused.length > 0 && paused.length === connectedEnvironments.length) {
+    if (pluginsOnly) return null;
+    return (
+      <SettingsSection {...searchableSetting("tools-mcp-servers")} title={gt`MCP servers`}>
+        <SettingsRow
+          title={gt`Only the portal and local T3 tools are available`}
+          description={gt`Other servers are saved. To use them again, turn off portal-only access in the MCP settings for each environment.`}
+        />
+      </SettingsSection>
+    );
+  }
   if (pluginsOnly && ownRows.length === 0) return null;
   return (
     <>
+      {paused.length > 0 ? (
+        <Alert variant="info">
+          <AlertTitle>{gt`Some environments use only the portal and local T3 tools`}</AlertTitle>
+          <AlertDescription>
+            {gt`Changes are saved but paused for agents on ${{ environments: paused.map((environment) => environment.label).join(", ") }}.`}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {signInAgain.length > 0 ? (
         <Alert variant="warning">
           <TriangleAlertIcon aria-hidden />
@@ -825,7 +847,7 @@ function McpServersPanel({
         <p className="px-3 text-xs text-muted-foreground sm:px-4">
           {m(
             msg(
-              "Servers you add here are given to Claude, Codex, Cursor, OpenCode, Grok and other ACP\n          agents. Pi, Muse and external OpenCode 1 servers aren't supported. Changes apply to new\n          sessions; use Restart agent session to pick them up in an open thread.",
+              "Supported agents discover enabled servers through t3code-gmacko. Restart the agent session if a change doesn't appear.",
             ),
           )}
         </p>

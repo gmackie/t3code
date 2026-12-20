@@ -6507,6 +6507,16 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Tool verwendet"],
+        "other": [["count"], " Tools verwendet"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -8857,16 +8867,6 @@
       {
         "one": [["count"], "-mal im Code gesucht"],
         "other": [["count"], "-mal im Code gesucht"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Tool verwendet"],
-        "other": [["count"], " Tools verwendet"]
       }
     ]
   ],
@@ -12505,6 +12505,67 @@
   "ebecc712208e02ad": [["address"], " · automatisch gefunden"],
   "5a6ecd53c23f1ef1": [["address"], " · direkt gekoppelt"],
   "369d06ab8037283f": "Gilt für die als „In Verwendung“ markierte Route. Andere Routen können andere Berechtigungen haben und wurden nicht geprüft.",
+  "35e9d9c323b7cc93": "Melde dich bei gmackonnect an, um das Portal auf allen deinen Rechnern zu nutzen.",
+  "c346e10b0e87fd57": "Agenten auf allen Rechnern, die jetzt oder in Zukunft mit deinem gmackonnect-Konto verknüpft sind, können die von dir freigegebenen Tools nutzen.",
+  "d206076d0efacb3a": "Auf allen Rechnern vom Portal abmelden?",
+  "473ce459069c0edf": "Alle Rechner mit dem Portal verbinden?",
+  "c6925cd74e8079f5": "Damit wird der gemeinsame Portalzugriff entfernt. Separate Anmeldungen auf einzelnen Rechnern bleiben bestehen.",
+  "2d5989254e557e9c": "gmackonnect speichert deine gemeinsame Anmeldung und leitet Aufrufe von Cloud-Tools weiter. Behalte nur die drei vorausgewählten Portalberechtigungen bei und lass den Zugriff auf die Geräteflotte deaktiviert.",
+  "54df066314590d61": "Am gemeinsamen Portal anmelden",
+  "dd72f2723a926595": "Der gemeinsame Portalzugriff konnte nicht bestätigt werden. Versuche es erneut, um dein Konto zu überprüfen.",
+  "35f79fa25e01f4fb": "Portal öffnen",
+  "8365ed025e8ed1ce": "Vom gemeinsamen Portal abmelden",
+  "8e704e4ef8a59c09": ["Zugriff für ", ["label"], " widerrufen?"],
+  "3dc122445054cf19": [["label"], " aktivieren?"],
+  "1bab18ac2d5e7e60": [["label"], " deaktivieren?"],
+  "c3634a39f8c033a6": "Widerrufen",
+  "4a28b56ab348075e": "Aktivieren",
+  "deac3ea8d60804a3": "Deaktivieren",
+  "6d094f19f872ffda": "Werkzeuge",
+  "0010f5e691c73936": "Zugriff",
+  "27b239063507d6a6": "Cloud-Aufrufe sind ausgesetzt, bis der Betreiber die Gatekeeper-Version überprüft hat.",
+  "346d6ee6daa7005b": "Öffne das Portal, um Gatekeeper erneut zu verbinden.",
+  "386c6cda64e8c687": "Öffne das Portal, um Gatekeeper zu verbinden.",
+  "b6b4839e027d82fd": "Portal verwalten",
+  "475627fd57333b5e": "Änderungen gelten für alle Clients, die dieses Portalkonto nutzen.",
+  "70e246d478e18870": "Das Portal konnte nicht geladen werden. Prüfe deine Anmeldung und aktualisiere die Ansicht.",
+  "e94ef693dd949453": "Die Änderung konnte nicht bestätigt werden. Aktualisiere die Ansicht und prüfe den aktuellen Stand, bevor du es erneut versuchst.",
+  "3011a0819c5507a6": "Keine Cloud-Verbindungen verfügbar.",
+  "9603fcb65bdac63f": "Verbindung aktivieren",
+  "f175638101242a7c": "Anfangs sind nur geprüfte Lesezugriffe aktiviert. Pausierte Tools bleiben pausiert.",
+  "6af1775214c29449": "Autorisierte Clients verlieren den Zugriff auf diese Verbindung.",
+  "39b93a9f31590748": "Genehmigte T3-Sitzungen können über eine aktive Verbindung Aufgaben hierher senden.",
+  "f3ff61f762765672": "Das Portal leitet keine neuen Aufgaben mehr hierher weiter.",
+  "9cf4d5aa7762b02f": "Widerrufen",
+  "0325345a208bc875": "Aktiv",
+  "c2fa9c6ee2f533a2": "Dieser Client muss sich erneut anmelden, um das Portal zu nutzen.",
+  "a076f08e4b0f0d19": "Kann Änderungen vornehmen",
+  "751750b87b7b41bd": "Kann Daten löschen",
+  "22f522e84edf9556": "Eingeschränkt",
+  "abf353ad9fc0ef97": "Unbekannt",
+  "8ac7383058617d75": "Verfügbar",
+  "80ba7ed8621b08af": "Auswirkung nicht geprüft",
+  "6d6030aa3792aaed": [["effect"], " · ", ["availability"]],
+  "45b98c5e33e6efb4": [
+    ["effect"],
+    ". Autorisierte Clients können dieses Tool nutzen, wenn die Berechtigungen es zulassen."
+  ],
+  "a1620ab5c12ed3cf": "Dadurch wird das Tool ausgeblendet und Aufrufe aller Clients dieses Kontos werden blockiert.",
+  "9a4a61a6389b1a4f": "Es gibt bereits einen Server namens gmacko. Benenne ihn um, bevor du das Portal hinzufügst.",
+  "ab1b16856e63684c": "Gmacko Portal MCP aktivieren",
+  "43553e09133fac85": "Gmacko Portal MCP entfernen?",
+  "48d0ba283375380e": "Die separate Anmeldung wird entfernt. Ein verknüpfter Rechner nutzt das gemeinsame Portal, sofern es verbunden ist.",
+  "65336b23a9d27c0b": "Separates Portal einrichten",
+  "583495c7c1217493": "Nur das Portal und lokale T3-Tools verwenden",
+  "5446c1cb8c11dbe9": "Nur lokale T3-Tools sind verfügbar. Verbinde das Portal, um Cloud-Tools zu nutzen, oder schalte diese Option aus, um die anderen Server wieder zu verwenden.",
+  "1aa432dfc3bd9a6f": "Agenten verwenden einen einzigen MCP-Server, t3code-gmacko. Andere Server und Zugangsdaten bleiben gespeichert.",
+  "d7b13a988c1ac761": "Portal-URL",
+  "fea4ee4eb903e920": "Gib eine HTTPS-Basisadresse oder ihren /mcp-Endpunkt ohne Zugangsdaten oder Abfrageparameter ein.",
+  "b42dc812ac4bb612": "OAuth-Client-ID (optional)",
+  "aa253eb10d48e0c1": "Portalverbindungen verwalten",
+  "bff2902e223cba59": "Umgebungen anzeigen",
+  "5f26ffec211fe87b": "Arbeit über mehrere Umgebungen hinweg koordinieren",
+  "cfd9a6b717d46a8a": "Portal hinzufügen",
   "09b131a81b2a523b": "Die Anmeldung bei OpenRouter konnte nicht gestartet werden. Versuche es erneut.",
   "02157f2744ed96c4": "OpenRouter hat diese Anmeldung nicht akzeptiert. Melde dich erneut an.",
   "293d38ac52586556": "OpenRouter ist nicht erreichbar. Versuche es erneut.",
@@ -12718,6 +12779,10 @@
     },
     " gedrückt."
   ],
+  "6674e30c55f8fabe": "Ein separates Portal auf einem Rechner hat auch dann Vorrang vor der gemeinsamen Anmeldung, wenn es deaktiviert ist.",
+  "6cecf6b05caea42f": "Keine Umgebungen",
+  "01b7b4768d977681": "Separat",
+  "9d05421baf6e6d4b": "Lokal",
   "06cd6b2977eca575": "Gilt für das Eingabefeld, wenn eine Hardware-Tastatur verbunden ist.",
   "594e7e2af13a8e52": "Smartphones zeigen die ersten vier aktivierten Bereiche; Android-Tablet-Leisten zeigen alle aktivierten Bereiche. Übrige Bereiche erscheinen oben in den Einstellungen. Ausgeblendete Bereiche erscheinen nur hier. Einstellungen bleibt immer zuletzt. Auf diesem Gerät gespeichert.",
   "e4ae57e5f7524e2b": "Wähle die Links für die Navigation. Einstellungen bleibt immer sichtbar. Auf diesem Gerät gespeichert.",
@@ -12981,6 +13046,8 @@
   "fdd539ba2fe4dd04": "zurückstellen",
   "0fd8b9a4441ca901": "automatisch fortsetzen",
   "4fa5f8de74277060": "thread-verhalten",
+  "8a21dcd857c9e5fc": "Tool-Freigabe",
+  "c9de05741a93107d": "Cloud-Tools",
   "71f9ecae9e2b676f": "co-autoren",
   "b97458947ebf9019": "in host-ordner klonen",
   "1760c55a7a195c2c": "klon-cache",

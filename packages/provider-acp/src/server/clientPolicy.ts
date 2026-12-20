@@ -328,7 +328,13 @@ export function acpMcpToolApprovalElicitationDisposition(
   ) {
     return undefined;
   }
-  // T3's authenticated MCP endpoint enforces scope; only explicit approval mode needs a user prompt.
+  // A portal call can run upstream tools outside the workspace edit grant.
+  if (
+    runtimePolicy.runtimeMode === "auto-accept-edits" &&
+    runtimePolicy.approvalPolicy === undefined
+  ) {
+    return "ask";
+  }
   return acpPolicyRequiresApproval(runtimePolicy) ? "ask" : "allow";
 }
 

@@ -1411,6 +1411,9 @@ describe("extractMcpToolCallIdentity", () => {
 
   it("recovers T3 identity across the registry agents' naming conventions", () => {
     for (const title of [
+      "t3code-gmacko/delegate_task",
+      "mcp__t3code_gmacko__delegate_task",
+      "Run mcp_t3code-gmacko_delegate_task",
       "t3-code___delegate_task",
       "t3-code-delegate_task",
       'mcp__t3_code__delegate_task: {"mode":"async"}',
@@ -1482,19 +1485,62 @@ describe("extractMcpToolCallIdentity", () => {
       input: { threadId: "thread-1" },
     });
 
-    // A bare non-T3 `tool_call` title must not be misclassified as a T3 proxy call.
     expect(
       extractMcpToolCallIdentity(
         toolCallFromUpdate({
           sessionUpdate: "tool_call",
-          toolCallId: "proxy-3",
+          toolCallId: "proxy-upstream",
           kind: "other",
-          title: "tool_call",
+          title: "mcp__t3code-gmacko__tool_call",
           status: "pending",
-          rawInput: { name: "html_render", arguments: htmlArgs },
+          rawInput: { name: "docs.html_render", arguments: htmlArgs },
         }),
       ),
-    ).toBeUndefined();
+    ).toEqual({ server: "docs", tool: "html_render", input: htmlArgs });
+
+    expect(
+      extractMcpToolCallIdentity(
+        toolCallFromUpdate({
+          sessionUpdate: "tool_call",
+          toolCallId: "proxy-kiro",
+          kind: "other",
+          title: "@t3code-gmacko/tool_call",
+          status: "pending",
+          rawInput: {
+            tool_id: "t3code-gmacko::tool_call",
+            arguments: { name: "docs.pages.get", arguments: { id: 1 } },
+          },
+          _meta: { kiro: { serverName: "t3code-gmacko" } },
+        }),
+      ),
+    ).toEqual({ server: "docs", tool: "pages.get", input: { id: 1 } });
+
+    // Other providers also have built-in tools with these names.
+    for (const name of ["tool_call", "tool_search", "code_mode"]) {
+      const data = {
+        sessionUpdate: "tool_call",
+        toolCallId: "proxy-3",
+        kind: "other",
+        status: "pending",
+      } as const;
+      expect(
+        extractMcpToolCallIdentity(
+          toolCallFromUpdate({
+            ...data,
+            title: name,
+            rawInput: { name: "html_render", arguments: htmlArgs },
+          }),
+        ),
+      ).toBeUndefined();
+      expect(
+        extractMcpToolCallIdentity(
+          toolCallFromUpdate({
+            ...data,
+            title: `mcp__t3code-gmacko__${name}`,
+          }),
+        ),
+      ).toEqual({ server: "t3-code", tool: name });
+    }
   });
 
   it("recovers T3 identity from Kiro's @-scoped titles", () => {

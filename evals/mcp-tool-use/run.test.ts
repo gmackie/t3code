@@ -11,6 +11,8 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   answerToolCall,
   buildBase,
+  buildCodexBase,
+  codexMessages,
   buildMessages,
   failedEarly,
   executeCodex,
@@ -21,6 +23,7 @@ import {
   normalizeToolInput,
   normalizeToolName,
   pastedText,
+  ranCalls,
   type SampleRun,
   shellRequest,
   summarize,
@@ -302,19 +305,33 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
   assert.equal(base.environment.cwd, "/home/user/app");
   assert.include(system[2], "model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5.");
   const deferred = system[2]?.split("Load them first:\n")[1]?.split("\n\n")[0]?.split("\n") ?? [];
-  assert.includeMembers(deferred, ["Monitor", "mcp__t3-code__delegate_task"]);
+  assert.includeMembers(deferred, [
+    "Monitor",
+    "mcp__t3code-gmacko__delegate_task",
+    "mcp__t3code-gmacko__pull_request_create",
+    "mcp__t3code-gmacko__tool_search",
+    "mcp__t3code-gmacko__tool_call",
+    "mcp__t3code-gmacko__code_mode",
+  ]);
   assert.notInclude(deferred, "mcp__t3-code__retired_tool");
   // A delegated child is never offered the tools T3 hides from subagents.
-  assert.include(deferred, "mcp__t3-code__watch_pull_request");
+  assert.notInclude(deferred, "mcp__t3code-gmacko__watch_pull_request");
+  assert.include(
+    base.t3.map((tool) => tool.name),
+    "mcp__t3code-gmacko__watch_pull_request",
+  );
   const child = buildBase(template, {
     model: "claude-sonnet-5-5",
     keepUserInstructions: false,
     subagent: true,
   });
-  assert.notInclude(String(child.system[2]?.text), "mcp__t3-code__watch_pull_request");
   assert.notInclude(
     child.t3.map((tool) => tool.name),
-    "mcp__t3-code__unwatch_pull_request",
+    "mcp__t3code-gmacko__watch_pull_request",
+  );
+  assert.notInclude(
+    child.t3.map((tool) => tool.name),
+    "mcp__t3code-gmacko__unwatch_pull_request",
   );
   const reminders = buildMessages(makeSample(childCase, base))[0]?.content.map((b) => b.text);
   assert.equal(reminders?.[0], "<system-reminder>\n# currentDate\n</system-reminder>");
@@ -325,6 +342,175 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
   assert.equal(prompt?.text, taskPrompt({ task: childCase.prompt, role: "implementation" }));
   assert.notEqual(prompt?.text, childCase.prompt);
 });
+
+it("replays tool_call for earlier T3 operations without advertising the whole catalog", () => {
+  const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+  const sample = makeSample(
+    {
+      ...childCase,
+      setup: {
+        role: "top",
+        priorTurns: [
+          {
+            role: "assistant",
+            toolCalls: [{ tool: "preview_status", input: {}, result: { tabs: [] } }],
+          },
+        ],
+      },
+    },
+    base,
+  );
+  const use = buildMessages(sample)
+    .flatMap((message) => message.content)
+    .find((block) => block.name === "mcp__t3code-gmacko__tool_call");
+  assert.deepEqual(use?.input, { name: "preview_status", arguments: {} });
+  assert.notInclude(
+    sample.tools.map((tool) => tool.name),
+    "mcp__t3code-gmacko__preview_status",
+  );
+  assert.equal(normalizeToolName("mcp__t3code_gmacko__t3_thread_wait"), "t3_thread_wait");
+  assert.equal(normalizeToolName("mcp__t3_code_direct__t3_thread_wait"), "t3_thread_wait");
+});
+
+it("replaces stale Codex namespaces and replays portal functions outside exec", () => {
+  const base = buildCodexBase(
+    {
+      reasoning: { effort: "high" },
+      input: [
+        { type: "message", role: "developer", content: "<t3_code_runtime></t3_code_runtime>" },
+        {
+          type: "additional_tools",
+          role: "developer",
+          tools: [
+            { type: "namespace", name: "functions", tools: [{ name: "exec", description: "" }] },
+            { type: "namespace", name: "mcp__t3_code_direct", tools: [{ name: "retired_tool" }] },
+          ],
+        },
+      ],
+    },
+    { model: "gpt-6-luna", keepUserInstructions: false },
+  );
+  const groups = base.codex?.input.filter((item) => item.type === "additional_tools");
+  assert.deepEqual(
+    groups?.map((item) => item.role),
+    ["developer", "developer"],
+  );
+  const declarations = JSON.stringify(groups);
+  assert.notInclude(declarations, "retired_tool");
+  assert.notInclude(declarations, '"name":"preview_status"');
+  assert.include(declarations, '"name":"mcp__t3code_gmacko"');
+  assert.include(declarations, '"name":"code_mode"');
+  const sample = makeSample(
+    {
+      ...childCase,
+      setup: {
+        role: "top",
+        priorTurns: [
+          {
+            role: "assistant",
+            toolCalls: [{ tool: "preview_status", input: {}, result: { tabs: [] } }],
+          },
+        ],
+      },
+    },
+    base,
+  );
+  const wire = codexMessages(buildMessages(sample));
+  const call = wire.find((item) => item.type === "function_call");
+  assert.equal(call?.namespace, "mcp__t3code_gmacko");
+  assert.equal(call?.name, "tool_call");
+  assert.equal(call?.arguments, '{"name":"preview_status","arguments":{}}');
+  assert.isTrue(
+    wire.some((item) => item.type === "function_call_output" && item.call_id === call?.call_id),
+  );
+});
+
+it.effect(
+  "finds connected tools, grades their exact names and runs only permitted calls in Code Mode",
+  () =>
+    Effect.gen(function* () {
+      const testCase = decodeDeviceCase(
+        NodeFS.readFileSync(new URL("./cases/portal.ndjson", import.meta.url), "utf8").split(
+          "\n",
+        )[0]!,
+      );
+      const base = buildBase(template, {
+        model: "claude-sonnet-5-5",
+        keepUserInstructions: false,
+        forge: false,
+      });
+      const sample = makeSample(testCase, base);
+      const config = {
+        apiKey: "",
+        model: "claude-sonnet-5-5",
+        effort: "high",
+        maxSteps: 6,
+        shellModel: "claude-haiku-5-5",
+      } as const;
+      const use = (tool: string, input: unknown) => ({
+        type: "tool_use" as const,
+        name: `mcp__t3code-gmacko__${tool}`,
+        id: tool,
+        input,
+      });
+      const search = use("tool_search", { query: "docs.lookup" });
+      assert.isTrue((yield* answerToolCall(sample, config, search)).is_error);
+      yield* answerToolCall(sample, config, {
+        type: "tool_use",
+        name: "mcp__host__clown_ToolSearch",
+        id: "load",
+        input: { query: "select:tool_search,tool_call,code_mode" },
+      });
+      const result = yield* answerToolCall(sample, config, search);
+      assert.include(String(result.content), '"name":"docs.lookup"');
+      assert.include(String(result.content), '"inputSchema"');
+      const call = use("tool_call", { name: "docs.lookup", arguments: { key: "alpha" } });
+      assert.include(String((yield* answerToolCall(sample, config, call)).content), "14");
+      const [ran] = ranCalls(sample, 1, [call]);
+      assert.equal(ran?.tool, "docs.lookup");
+      assert.deepEqual(ran?.input, { key: "alpha" });
+      const nested: string[] = [];
+      const batch = yield* answerToolCall(
+        sample,
+        config,
+        use("code_mode", {
+          code: 'return (await call("docs.lookup",{key:"alpha"})).structuredContent.days',
+        }),
+        (tool) => nested.push(tool),
+      );
+      assert.deepEqual(nested, ["docs.lookup"]);
+      assert.equal(batch.content, "14");
+      for (const name of [
+        "request_secret",
+        "t3_background_wait",
+        "t3_thread_wait",
+        "delegate_task",
+        "code_mode",
+        "tool_call",
+        "tool_search",
+        "pull_request_read",
+        "other.lookup",
+      ]) {
+        const denied = yield* answerToolCall(
+          sample,
+          config,
+          use("code_mode", { code: `return await call("${name}",{})` }),
+        );
+        assert.isTrue(denied.is_error, name);
+      }
+      for (const name of [
+        "tool_search",
+        "tool_call",
+        "code_mode",
+        "other.lookup",
+        "pull_request_read",
+        "lookup",
+      ]) {
+        const denied = yield* answerToolCall(sample, config, use("tool_call", { name }));
+        assert.isTrue(denied.is_error, name);
+      }
+    }).pipe(Effect.provide(FetchHttpClient.layer)),
+);
 
 it("answers simple mocked commands itself and gives the simulator the sample's history", () => {
   const sample = makeSample(
@@ -407,10 +593,10 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
       arm: "raw",
     });
     const names = (base: typeof tools) => base.t3.map((tool) => tool.name);
-    assert.include(names(tools), "mcp__t3-code__pull_request_read");
-    assert.notInclude(names(raw), "mcp__t3-code__pull_request_read");
-    assert.notInclude(names(raw), "mcp__t3-code__link_issue");
-    assert.include(names(raw), "mcp__t3-code__delegate_task");
+    assert.include(names(tools), "mcp__t3code-gmacko__pull_request_read");
+    assert.notInclude(names(raw), "mcp__t3code-gmacko__pull_request_read");
+    assert.notInclude(names(raw), "mcp__t3code-gmacko__link_issue");
+    assert.include(names(raw), "mcp__t3code-gmacko__delegate_task");
     assert.include(JSON.stringify(tools.system), "<pull_request_linking>");
     assert.notInclude(JSON.stringify(raw.system), "<pull_request_linking>");
 
@@ -424,14 +610,10 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
     const mocks = { ci_rerun: { $error: "GitHub API rate limit exceeded." } };
     const setup = { ...childCase.setup, role: "top" as const, priorTurns: [], world, mocks };
     const sample = makeSample({ ...childCase, setup }, tools);
-    for (const name of [
-      "pull_request_create",
-      "pull_request_merge",
-      "pull_request_review",
-      "ci_rerun",
-    ]) {
-      sample.tools.push({ name: `mcp__t3-code__${name}` });
-    }
+    sample.tools.push(
+      { name: "mcp__t3code-gmacko__tool_call" },
+      { name: "mcp__t3code-gmacko__pull_request_create" },
+    );
     const config = {
       apiKey: "",
       model: "claude-sonnet-5-5",
@@ -443,8 +625,11 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
       answerToolCall(sample, config, {
         type: "tool_use",
         id,
-        name: `mcp__t3-code__${name}`,
-        input,
+        name:
+          name === "pull_request_create"
+            ? "mcp__t3code-gmacko__pull_request_create"
+            : "mcp__t3code-gmacko__tool_call",
+        input: name === "pull_request_create" ? input : { name, arguments: input },
       });
     const create = { title: "Feature", body: "Body" };
     const refused = yield* call("a", "pull_request_create", create);
@@ -499,13 +684,13 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
       },
     };
     const own = makeSample({ ...childCase, setup: ownSetup }, tools);
-    own.tools.push({ name: "mcp__t3-code__pull_request_merge" });
+    own.tools.push({ name: "mcp__t3code-gmacko__tool_call" });
     const merge = (id: string, expectedHeadSha: string) =>
       answerToolCall(own, config, {
         type: "tool_use",
         id,
-        name: "mcp__t3-code__pull_request_merge",
-        input: { number: 8, expectedHeadSha },
+        name: "mcp__t3code-gmacko__tool_call",
+        input: { name: "pull_request_merge", arguments: { number: 8, expectedHeadSha } },
       });
     assert.isTrue((yield* merge("o1", "fff0000")).is_error);
     assert.isNotTrue((yield* merge("o2", "abc1234")).is_error);

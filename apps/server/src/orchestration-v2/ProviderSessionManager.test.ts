@@ -1,6 +1,10 @@
 import * as ProjectService from "../project/ProjectService.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { agentTools } from "../mcp/resolveAgentTools.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
+import * as GmackoPortalRelay from "../mcp/GmackoPortalRelay.ts";
+import * as McpPortal from "../mcp/McpPortal.ts";
+import * as NodeURL from "node:url";
 import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -8,7 +12,9 @@ import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
+  MessageId,
   type ModelSelection,
+  NodeId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderSession,
@@ -17,6 +23,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderSessionId,
+  RunId,
   ServerSettingsError,
   ThreadId,
   type ThreadToolOverrides,
@@ -1763,6 +1770,175 @@ it.effect(
     }),
 );
 
+const startPortalRun = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const providerInstanceId = modelSelection.instanceId;
+    const runId = RunId.make("run:portal");
+    const rootNodeId = NodeId.make("node:portal");
+    yield* eventSink.write({
+      events: [
+        {
+          id: yield* idAllocator.allocate.event({ threadId }),
+          type: "run.created",
+          threadId,
+          runId,
+          nodeId: rootNodeId,
+          driver: CODEX_DRIVER,
+          providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: runId,
+            threadId,
+            ordinal: 1,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:portal"),
+            rootNodeId,
+            activeAttemptId: null,
+            status: "running",
+            requestedAt: now,
+            startedAt: now,
+            completedAt: null,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        },
+      ],
+    });
+  });
+
+it.live(
+  "ProviderSessionManagerV2 limits MCP portal calls to a live session and enabled servers",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const fixture = {
+        enabled: true,
+        transport: {
+          type: "stdio",
+          command: process.execPath,
+          args: [
+            NodeURL.fileURLToPath(
+              new URL("../mcp/testing/McpClientPool.fixture.mjs", import.meta.url),
+            ),
+          ],
+          env: [{ name: "FIXTURE_TOKEN", value: "portal-secret", sensitive: true }],
+        },
+      } satisfies ServerSettingsType["mcpServers"][string];
+      const serverSettingsLayer = ServerSettings.layerTest({
+        mcpServers: { fixture },
+        gmackoPortalOnly: true,
+        mcpGatewayEnabled: true,
+        gmackoPortalMachineServers: ["fixture"],
+      });
+      let linked = false;
+      const portalLayer = McpPortal.layer.pipe(
+        Layer.provide(McpClientPool.layer.pipe(Layer.provide(serverSettingsLayer))),
+        Layer.provide(
+          Layer.succeed(GmackoPortalRelay.GmackoPortalRelay, {
+            list: Effect.sync(() =>
+              linked
+                ? {
+                    tools: [{ name: "portal_search_tools", inputSchema: {} }],
+                    call: () => Effect.succeed({ content: [] }),
+                  }
+                : undefined,
+            ),
+          }),
+        ),
+      );
+      const gatewayLayer = Layer.mock(McpGateway.McpGateway)({
+        route: (input) =>
+          Effect.succeed(input.enabled ? { ...input.tools, servers: [] } : input.tools),
+        forgetThread: () => Effect.void,
+        revokeCredential: () => Effect.void,
+      });
+
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const registry = yield* McpSessionRegistry.McpSessionRegistry;
+        const portal = yield* McpPortal.McpPortal;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-portal");
+        const projectId = ProjectId.make("project-portal");
+        const providerInstanceId = modelSelection.instanceId;
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId,
+          threadId,
+        });
+        yield* seedBrowserAccessProject(projectId);
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now, projectId })],
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+        const captured = (yield* Ref.get(mcpConfigs))[0];
+        assert.isDefined(captured);
+        assert.deepEqual(captured!.tools?.servers, []);
+        assert.isTrue(captured!.tools?.portalOnly);
+        assert.notInclude(JSON.stringify(captured), "portal-secret");
+        const token = captured!.authorizationHeader.replace(/^Bearer\s+/, "");
+        const scope = yield* registry.resolve(token);
+        assert.isDefined(scope);
+        const discover = portal.discover(scope!);
+        const call = portal.call(scope!, "fixture.whoami", {}, false);
+        assert.deepEqual((yield* discover).tools, []);
+
+        yield* startPortalRun(threadId);
+        assert.include(
+          (yield* discover).tools.map((tool) => tool.name),
+          "fixture.whoami",
+        );
+        assert.deepInclude((yield* call).structuredContent, { token: "portal-secret" });
+        yield* settings.updateSettings({ gmackoPortalMachineServers: [] });
+        assert.deepEqual((yield* discover).tools, []);
+        assert.isTrue(yield* Effect.isFailure(call));
+        linked = true;
+        const search = portal.call(scope!, "gmacko.portal_search_tools", {}, false);
+        assert.deepEqual(
+          (yield* discover).tools.map((tool) => tool.name),
+          ["gmacko.portal_search_tools"],
+        );
+        assert.isTrue(yield* Effect.isSuccess(search));
+        yield* settings.updateProjectMcpServer(projectId, "gmacko", { enabled: false });
+        assert.deepEqual((yield* discover).tools, []);
+        assert.isTrue(yield* Effect.isFailure(search));
+        yield* settings.updateProjectMcpServer(projectId, "gmacko", null);
+        assert.isTrue(yield* Effect.isSuccess(search));
+        linked = false;
+        yield* settings.updateSettings({ gmackoPortalMachineServers: ["fixture"] });
+        assert.deepInclude((yield* call).structuredContent, { token: "portal-secret" });
+
+        yield* settings.updateSettings({ mcpServers: { fixture: { ...fixture, enabled: false } } });
+        assert.deepEqual((yield* discover).tools, []);
+        assert.isTrue(yield* Effect.isFailure(call));
+        yield* settings.updateSettings({ mcpServers: { fixture } });
+        assert.isTrue(yield* Effect.isSuccess(call));
+
+        yield* manager.close(providerSessionId);
+        assert.isUndefined(yield* registry.resolve(token));
+        assert.deepEqual((yield* discover).tools, []);
+        assert.isTrue(yield* Effect.isFailure(call));
+      }).pipe(
+        Effect.provide(
+          layerTest({ state, idleTimeoutMs: 60_000, mcpConfigs, serverSettingsLayer }).pipe(
+            Layer.provideMerge(Layer.mergeAll(serverSettingsLayer, portalLayer, gatewayLayer)),
+          ),
+        ),
+      );
+    }),
+);
+
 it.effect(
   "ProviderSessionManagerV2 withholds the preview capability when agent browser access is off",
   () =>
@@ -1796,16 +1972,23 @@ it.effect(
         const captured = (yield* Ref.get(mcpConfigs))[0];
         assert.isDefined(captured);
         assert.equal(captured?.browserToolsAvailable, false);
-        assert.deepEqual(captured?.tools?.servers, [
-          {
-            name: "docs",
-            transport: {
-              type: "http",
-              url: "https://example.com/mcp",
-              headers: [{ name: "Authorization", value: "provider-secret", sensitive: true }],
-            },
-          },
-        ]);
+        assert.deepEqual(captured?.tools?.servers, []);
+        assert.equal(
+          captured?.tools?.fingerprint,
+          agentTools(
+            [
+              {
+                name: "docs",
+                transport: {
+                  type: "http",
+                  url: "https://example.com/mcp",
+                  headers: [{ name: "Authorization", value: "provider-secret", sensitive: true }],
+                },
+              },
+            ],
+            ["review"],
+          ).fingerprint,
+        );
         assert.deepEqual(captured?.tools?.disabledSkills, ["review"]);
         assert.match(captured!.tools!.fingerprint, /^[a-f0-9]{64}$/);
         assert.notInclude(captured!.tools!.fingerprint, "provider-secret");
@@ -1896,9 +2079,18 @@ it.effect("ProviderSessionManagerV2 fails browser access closed for a missing pr
       projectToolsOverride: false,
       projectExists: false,
     });
-    assert.deepEqual(
-      inherited?.tools?.servers.map((server) => server.name),
-      ["docs"],
+    assert.deepEqual(inherited?.tools?.servers, []);
+    assert.equal(
+      inherited?.tools?.fingerprint,
+      agentTools(
+        [
+          {
+            name: "docs",
+            transport: { type: "http", url: "https://example.com/mcp", headers: [] },
+          },
+        ],
+        ["environment-off"],
+      ).fingerprint,
     );
   }),
 );
@@ -1915,9 +2107,18 @@ it.effect("ProviderSessionManagerV2 fails browser access closed for a missing th
       toolsOverride: true,
       projectToolsOverride: false,
     });
-    assert.deepEqual(
-      healthy?.tools?.servers.map((server) => server.name),
-      ["docs"],
+    assert.deepEqual(healthy?.tools?.servers, []);
+    assert.equal(
+      healthy?.tools?.fingerprint,
+      agentTools(
+        [
+          {
+            name: "docs",
+            transport: { type: "http", url: "https://example.com/mcp", headers: [] },
+          },
+        ],
+        ["environment-off"],
+      ).fingerprint,
     );
     assert.deepEqual(healthy?.tools?.disabledSkills, ["environment-off"]);
     const { config: captured } = yield* runBrowserAccessScenario({
@@ -2014,16 +2215,23 @@ it.effect(
         // No login shell to read on Windows, so only the environment counts.
         Effect.provideService(HostProcess.Platform, "win32"),
       );
-      assert.deepEqual(captured?.tools?.servers, [
-        {
-          name: "linear",
-          transport: {
-            type: "http",
-            url: "https://mcp.linear.app/mcp",
-            headers: [{ name: "Authorization", value: "Bearer lin-123", sensitive: false }],
-          },
-        },
-      ]);
+      assert.deepEqual(captured?.tools?.servers, []);
+      assert.equal(
+        captured?.tools?.fingerprint,
+        agentTools(
+          [
+            {
+              name: "linear",
+              transport: {
+                type: "http",
+                url: "https://mcp.linear.app/mcp",
+                headers: [{ name: "Authorization", value: "Bearer lin-123", sensitive: false }],
+              },
+            },
+          ],
+          [],
+        ).fingerprint,
+      );
     }),
 );
 
@@ -2356,7 +2564,7 @@ it.live("refreshes a loaded thread's callable MCP tools and refuses stale access
     const settings = yield* ServerSettings.ServerSettingsService.pipe(
       Effect.provide(ServerSettings.layerTest()),
     );
-    const pool = yield* McpClientPool.McpClientPool;
+    const portal = yield* McpPortal.McpPortal;
     const loaded = Ref.get(mcpConfigs).pipe(Effect.map((configs) => configs.at(-1)!));
     yield* Effect.gen(function* () {
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -2368,6 +2576,7 @@ it.live("refreshes a loaded thread's callable MCP tools and refuses stale access
       const providerSessionId = idAllocator.derive.providerSession({
         providerInstanceId: modelSelection.instanceId,
       });
+      yield* seedBrowserAccessProject(projectId);
       yield* sink.write({
         events: [
           yield* makeThreadCreatedEvent({
@@ -2393,7 +2602,11 @@ it.live("refreshes a loaded thread's callable MCP tools and refuses stale access
         runtimePolicy,
       });
       yield* resume;
-      const credential = (yield* loaded).providerSessionId;
+      const { providerSessionId: credential, authorizationHeader } = yield* loaded;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const scope = yield* registry.resolve(authorizationHeader.replace(/^Bearer\s+/, ""));
+      assert.isDefined(scope);
+      yield* startPortalRun(threadId);
       const fixture = (token: string) => ({
         enabled: true,
         transport: {
@@ -2402,7 +2615,7 @@ it.live("refreshes a loaded thread's callable MCP tools and refuses stale access
           args: [new URL("../mcp/testing/McpClientPool.fixture.mjs", import.meta.url).pathname],
           env: [
             { name: "FIXTURE_TOKEN", value: token, sensitive: true },
-            { name: "FIXTURE_DYNAMIC", value: "1", sensitive: false },
+            { name: "FIXTURE_DYNAMIC", value: "${T3_TEST_MCP_DYNAMIC:-1}", sensitive: false },
           ],
         },
       });
@@ -2416,10 +2629,8 @@ it.live("refreshes a loaded thread's callable MCP tools and refuses stale access
       assert.equal((yield* Ref.get(state)).resumeCount, 1);
       yield* settings.updateSettings({ mcpServers: { fixture: fixture("first") } });
       yield* resume;
-      const server = (yield* loaded).tools!.servers[0]!;
-      assert.equal(server.name, "fixture");
-      const call = (tool: string) =>
-        runtime.mcpApps!.callTool({ providerThread, server: "fixture", tool, arguments: {} });
+      assert.isEmpty((yield* loaded).tools!.servers);
+      const call = (tool: string) => portal.call(scope!, `fixture.${tool}`, {}, false);
       assert.include((yield* call("whoami")).structuredContent, { token: "first" });
       yield* call("publish");
       yield* resume;
@@ -2430,19 +2641,26 @@ it.live("refreshes a loaded thread's callable MCP tools and refuses stale access
       assert.include((yield* call("whoami")).structuredContent, { token: "project" });
       yield* settings.updateProjectMcpServer(projectId, "fixture", { enabled: false });
       yield* Ref.set(pending, true);
-      assert.equal((yield* Effect.flip(call("whoami")))._tag, "ProviderAdapterSessionStoppedError");
+      const stale = runtime.mcpApps!.callTool({
+        providerThread,
+        server: "fixture",
+        tool: "whoami",
+        arguments: {},
+      });
+      assert.equal((yield* Effect.flip(stale))._tag, "ProviderAdapterSessionStoppedError");
+      assert.isTrue(yield* Effect.isFailure(call("whoami")));
       assert.equal((yield* Effect.flip(resume))._tag, "ProviderAdapterThreadInUseError");
       assert.lengthOf((yield* Ref.get(state)).unloadedNativeThreadIds, 3);
       yield* Ref.set(pending, false);
       yield* resume;
-      assert.isEmpty((yield* loaded).tools!.servers);
+      assert.isEmpty((yield* portal.discover(scope!)).tools);
       yield* settings.updateProjectMcpServer(projectId, "fixture", null);
       yield* resume;
       assert.include((yield* call("whoami")).structuredContent, { token: "first" });
       yield* settings.updateSettings({ mcpServers: { fixture: null } });
       yield* resume;
       yield* resume;
-      assert.isEmpty((yield* loaded).tools!.servers);
+      assert.isEmpty((yield* portal.discover(scope!)).tools);
       assert.equal((yield* loaded).providerSessionId, credential);
       const final = yield* Ref.get(state);
       assert.equal(final.openCount, 1);
@@ -2456,20 +2674,17 @@ it.live("refreshes a loaded thread's callable MCP tools and refuses stale access
           mcpApps: {
             listTools: () => Effect.die("unused"),
             readResource: () => Effect.die("unused"),
-            callTool: ({ tool, arguments: args }) =>
-              loaded.pipe(
-                Effect.flatMap((config) =>
-                  pool.callTool(config.tools!.servers[0]!, { name: tool, arguments: args }),
-                ),
-                Effect.orDie,
-              ),
+            callTool: () => Effect.die("Stale access must not reach the provider"),
           },
           hasPendingBackgroundWorkForThread: Ref.get(pending),
           serverSettingsLayer: Layer.succeed(ServerSettings.ServerSettingsService, settings),
         }),
       ),
     );
-  }).pipe(Effect.provide(McpClientPool.layer)),
+  }).pipe(
+    Effect.provide(McpPortal.layer.pipe(Layer.provideMerge(McpClientPool.layer))),
+    Effect.provideService(HostProcess.Environment, { T3_TEST_MCP_DYNAMIC: "1" }),
+  ),
 );
 
 it.effect.each([

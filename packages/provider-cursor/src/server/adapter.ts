@@ -29,7 +29,6 @@ import {
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
-  mcpServerVariableRecord,
   type ProviderInstanceId,
   type ServerProviderModel,
   type ServerProviderSkill,
@@ -219,7 +218,7 @@ export function cursorRuntimeAgentPolicy(
   };
 }
 
-const T3_MCP_SERVER = "t3-code";
+const T3_MCP_SERVER = McpProviderSession.T3_MCP_PORTAL_NAME;
 
 export function cursorMcpServers(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
@@ -227,25 +226,7 @@ export function cursorMcpServers(
   if (session === undefined) {
     return undefined;
   }
-  const servers = session.tools?.servers ?? [];
   return {
-    ...Object.fromEntries(
-      servers.map((server): [string, McpServerConfig] => [
-        server.name,
-        server.transport.type === "stdio"
-          ? {
-              type: "stdio",
-              command: server.transport.command,
-              args: [...server.transport.args],
-              env: mcpServerVariableRecord(server.transport.env),
-            }
-          : {
-              type: "http",
-              url: server.transport.url,
-              headers: mcpServerVariableRecord(server.transport.headers),
-            },
-      ]),
-    ),
     [T3_MCP_SERVER]: {
       type: "http",
       url: session.endpoint,
@@ -396,7 +377,7 @@ function cursorBlockedMcpServersNotice(servers: ReadonlyArray<string>): string {
   return [
     ...(servers.includes(T3_MCP_SERVER)
       ? [
-          "Your Grok Build team's MCP policy blocks T3 Code's MCP server, so Grok Build runs in this thread without T3 Code tools such as delegation, thread tools, and device control. A Grok Build team admin can allow the t3-code server.",
+          `Your Grok Build team's MCP policy blocks T3 Code's MCP server, so Grok Build runs in this thread without T3 Code tools such as delegation, thread tools, and device control. A Grok Build team admin can allow the ${T3_MCP_SERVER} server.`,
         ]
       : []),
     ...(others.length === 0
@@ -3184,7 +3165,9 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               // Every inline server goes only here, read again each turn: Cursor checks an agent's own
               // servers against team MCP policy on every run, even when a send replaces them.
               const turnMcpServers: Record<string, McpServerConfig> = {
-                ...(yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy)),
+                ...(mcpSession?.tools?.portalOnly
+                  ? {}
+                  : yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy)),
                 ...mcpServers,
               };
               for (const name of blocked) delete turnMcpServers[name];

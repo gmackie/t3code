@@ -22,6 +22,7 @@ import {
   RelayMobileRegistrationScope,
   type RelayOkResponse,
   type RelayPublicClientId,
+  type RelayPortalRequest,
   type RelayT3ChatLinkRequestResponse,
   type RelayT3ChatLinkResponse,
   RelayRegisterDeviceEndpoint,
@@ -46,6 +47,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SynchronizedRef from "effect/SynchronizedRef";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpMethod from "effect/http/HttpMethod";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
@@ -581,6 +584,26 @@ const relayAccountId = Effect.fn("clientRuntime.managedRelay.relayAccountId")(fu
 function bearerHeaders(clerkToken: string) {
   return { authorization: `Bearer ${clerkToken}` };
 }
+
+/** Account sign-in and management use the relay bearer token, never a machine credential. */
+export const gmackoPortal = Effect.fn("clientRuntime.managedRelay.gmackoPortal")(function* (input: {
+  readonly clerkToken: string;
+  readonly payload: RelayPortalRequest;
+}) {
+  const { relayUrl } = yield* ManagedRelayClient;
+  const baseUrl = normalizeSecureRelayUrl(relayUrl);
+  if (!baseUrl) return yield* new ManagedRelayUrlInvalidError({ relayUrl });
+  const send = yield* HttpApiClient.endpoint(RelayApi, {
+    group: "client",
+    endpoint: "gmackoPortal",
+    baseUrl,
+    httpClient: yield* HttpClient.HttpClient,
+  });
+  return yield* send({ headers: bearerHeaders(input.clerkToken), payload: input.payload }).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+    Effect.timeout(40_000),
+  );
+}, withRelayClientTracing);
 
 function dpopHeaders(authorization: ManagedRelayAuthorization) {
   return {

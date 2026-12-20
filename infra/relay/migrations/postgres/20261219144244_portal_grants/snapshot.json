@@ -1,0 +1,262 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "bd29f13a-238b-47c7-b859-8be2ae7bbb01",
+  "prevIds": ["7fd43bd6-581f-4111-8798-9a47bf827e5e", "ebc7bc79-f3ca-4fe6-8b62-0bcdcbe4bed5"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "relay_portal_grants"],
+      "writes": [
+        "s|tbl|public.relay_portal_grants",
+        "n|tbl|public.relay_portal_grants",
+        "e|tbl|public.relay_portal_grants",
+        "n|rel|public.relay_portal_grants",
+        "n|type|public.relay_portal_grants",
+        "n|rel|public.relay_portal_grants_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "relay_portal_sign_ins"],
+      "writes": [
+        "s|tbl|public.relay_portal_sign_ins",
+        "n|tbl|public.relay_portal_sign_ins",
+        "e|tbl|public.relay_portal_sign_ins",
+        "n|rel|public.relay_portal_sign_ins",
+        "n|type|public.relay_portal_sign_ins",
+        "n|rel|public.relay_portal_sign_ins_pkey",
+        "n|rel|public.relay_portal_sign_ins_digest_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "relay_portal_sign_ins",
+        "idx_relay_portal_sign_ins_expires"
+      ],
+      "writes": [
+        "s|idx|public.idx_relay_portal_sign_ins_expires",
+        "n|idx|public.idx_relay_portal_sign_ins_expires",
+        "e|idx|public.idx_relay_portal_sign_ins_expires",
+        "n|rel|public.idx_relay_portal_sign_ins_expires"
+      ],
+      "reads": [
+        "n|tbl|public.relay_portal_sign_ins",
+        "n|sch|public",
+        "n|col|public.relay_portal_sign_ins.expires_at_ms"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "relay_portal_grants",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "relay_portal_sign_ins",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_grants",
+        "name": "user_id",
+        "type": "varchar(255)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_grants",
+        "name": "version",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_grants",
+        "name": "revoking",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_grants",
+        "name": "sealed",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_sign_ins",
+        "name": "user_id",
+        "type": "varchar(255)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_sign_ins",
+        "name": "digest",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_sign_ins",
+        "name": "sealed",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_sign_ins",
+        "name": "expires_at_ms",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_sign_ins",
+        "name": "idx_relay_portal_sign_ins_expires",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at_ms",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_grants",
+        "name": "relay_portal_grants_pkey",
+        "columns": ["user_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_sign_ins",
+        "name": "relay_portal_sign_ins_pkey",
+        "columns": ["user_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_portal_sign_ins",
+        "name": "relay_portal_sign_ins_digest_key",
+        "nameExplicit": false,
+        "columns": ["digest"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}

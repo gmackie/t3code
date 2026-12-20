@@ -127,6 +127,10 @@ import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts"
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
+import * as McpPortal from "./mcp/McpPortal.ts";
+import * as McpClientPool from "./mcp/McpClientPool.ts";
+import * as GmackoPortalAdmin from "./mcp/GmackoPortalAdmin.ts";
+import * as GmackoPortalRelay from "./mcp/GmackoPortalRelay.ts";
 import * as McpRemoteAuth from "./mcp/McpRemoteAuth.ts";
 import * as McpRemoteAuthHttp from "./mcp/mcpRemoteAuthHttp.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
@@ -261,6 +265,9 @@ import {
 import * as CloudCliTokenManager from "./cloud/CliTokenManager.ts";
 import * as CloudCliState from "./cloud/CliState.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
+import * as NpmRelease from "./cloud/npmRelease.ts";
+import * as InstanceOperations from "./environment/InstanceOperations.ts";
+import * as LinkedMcp from "./environment/LinkedMcp.ts";
 import * as DesktopAppUpdate from "./desktopUpdate/DesktopAppUpdate.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
@@ -1059,7 +1066,6 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     McpRemoteAuthHttp.layerCallbackRoute,
-    McpRemoteAuthHttp.layerProxyRoute.pipe(Layer.provide(ProjectionStoreV2.layer)),
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
@@ -1092,6 +1098,10 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   McpHttpServer.layer.pipe(
+    Layer.provide(LinkedMcp.layer.pipe(Layer.provide(McpClientPool.layer))),
+    Layer.provide(
+      InstanceOperations.layer.pipe(Layer.provide([NpmRelease.layer, ProcessRunner.layer])),
+    ),
     Layer.provide([layerUnityHooks]),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
@@ -1522,6 +1532,19 @@ const layerMakeServer = Layer.unwrap(
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
+      Layer.provideMerge(
+        Layer.merge(GmackoPortalAdmin.layer, McpPortal.layer).pipe(
+          Layer.provide(
+            GmackoPortalRelay.layer.pipe(
+              Layer.provide(layerCloudManagedEndpointRuntime),
+              Layer.provide(layerServerEnvironment),
+              Layer.provide(ServerSecretStore.layer),
+            ),
+          ),
+          Layer.provide(McpClientPool.layer),
+          Layer.provide(layerServerSettings),
+        ),
+      ),
       // One instance, so a sign-in started over the WebSocket completes at the callback
       // route, provided below the runtime so plugin panels can use its tokens too.
       Layer.provideMerge(

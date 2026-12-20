@@ -19,6 +19,16 @@ const escapedWorkspaceRoot = workspaceRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"
 const generatedDeviceStreamRoot = path.join(__dirname, ".generated", "device-stream");
 const generatedPreviewStreamRoot = path.join(__dirname, ".generated", "preview-stream");
 
+if (process.env.KVWN_MAP_ENVIRONMENT && process.env.SOURCEMAP_FILE) {
+  // Preflight reads at most 64 MiB before stripping embedded sources for KVWN.
+  const serialize = config.serializer.customSerializer;
+  config.serializer.customSerializer = (entry, modules, graph, options) =>
+    serialize(entry, modules, graph, {
+      ...options,
+      serializerOptions: { ...options.serializerOptions, excludeSource: true },
+    });
+}
+
 config.watchFolders = [...new Set([...(config.watchFolders ?? []), workspaceRoot])];
 config.resolver = {
   ...config.resolver,

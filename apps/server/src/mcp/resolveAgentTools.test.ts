@@ -8,7 +8,7 @@ import {
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { describe, expect, it } from "vite-plus/test";
 
-import { listAgentTools, proxyOAuthServers, resolveAgentTools } from "./resolveAgentTools.ts";
+import { allowsGmackoRelay, listAgentTools, resolveAgentTools } from "./resolveAgentTools.ts";
 
 const projectId = ProjectId.make("project-a");
 const claude = ProviderInstanceId.make("claudeAgent");
@@ -93,47 +93,181 @@ describe("listAgentTools", () => {
   });
 });
 
-describe("proxyOAuthServers", () => {
-  it("routes only OAuth servers through T3 with the session credential", () => {
-    const tools = {
-      servers: [
-        {
-          name: "linear",
-          transport: {
-            type: "http" as const,
-            url: "https://mcp.example/mcp",
-            headers: [],
-            auth: { type: "oauth" as const, scopes: [] },
-          },
-        },
-        {
-          name: "local",
-          transport: { type: "stdio" as const, command: "local-mcp", args: [], env: [] },
-        },
-      ],
-      disabledSkills: [],
-      fingerprint: "settings-fingerprint",
-    };
-    const proxied = proxyOAuthServers(tools, {
-      endpoint: "http://127.0.0.1:3773/mcp",
-      authorizationHeader: "Bearer session-token",
-    });
-    expect(proxied.fingerprint).toBe("settings-fingerprint");
-    expect(proxied.servers).toEqual([
-      {
-        name: "linear",
-        transport: {
-          type: "http",
-          url: "http://127.0.0.1:3773/mcp/servers/linear",
-          headers: [{ name: "Authorization", value: "Bearer session-token", sensitive: true }],
-        },
-      },
-      tools.servers[1],
-    ]);
-  });
-});
-
 describe("resolveAgentTools", () => {
+  it("never fills a disabled, managed or explicitly configured portal with an account grant", () => {
+    const empty = { ...DEFAULT_SERVER_SETTINGS, gmackoPortalOnly: true };
+    const policy = { organization: "Example", lockedSettings: [] };
+    const allowed = (overrides: Partial<ServerSettings>) =>
+      allowsGmackoRelay({ ...empty, ...overrides }, projectId, undefined, policy);
+    expect(allowed({})).toBe(true);
+    expect(allowed({ gmackoPortalOnly: false })).toBe(true);
+    expect(allowed({ mcpServers: { gmacko: settings.mcpServers.github } })).toBe(false);
+    expect(allowed({ mcpServers: { gmacko: settings.mcpServers.docs } })).toBe(false);
+    expect(allowed({ disabledAgentMcpServers: ["gmacko"] })).toBe(false);
+    expect(
+      allowed({
+        projectSettingsOverrides: {
+          [projectId]: { mcpServers: { gmacko: { enabled: false } } },
+        },
+      }),
+    ).toBe(false);
+    expect(allowsGmackoRelay(empty, projectId, { mcpServers: { gmacko: false } }, policy)).toBe(
+      false,
+    );
+    expect(
+      allowsGmackoRelay(empty, projectId, undefined, { ...policy, limits: { connect: false } }),
+    ).toBe(false);
+    expect(
+      allowsGmackoRelay(empty, projectId, undefined, { ...policy, lockedSettings: ["mcpServers"] }),
+    ).toBe(false);
+  });
+
+  it("keeps hosted credentials within the selected project and endpoint", () => {
+    const other = ProjectId.make("project-b");
+    const name = "reports";
+    const url = "https://data.test/mcp";
+    const server = {
+      enabled: true,
+      transport: {
+        type: "http" as const,
+        url,
+        headers: [{ name: "Authorization", value: "Bearer ${TOKEN}", sensitive: false }],
+      },
+    };
+    const pin = { name, url, projectId };
+    const overrides = { mcpServers: { [name]: server } };
+    const local = {
+      ...settings,
+      gmackoPortalOnly: true,
+      gmackoPortalMachineServers: [name],
+      gmackoPortalHostedServers: [pin],
+      projectSettingsOverrides: { [projectId]: overrides, [other]: overrides },
+    } satisfies ServerSettings;
+    const resolve = (input: ServerSettings, id: ProjectId | null) =>
+      resolveAgentTools(input, id, { mcpServers: { [name]: true } }).servers;
+    expect(resolve(local, projectId)).toEqual([{ name, transport: server.transport }]);
+    expect(resolve(local, other)).toEqual([]);
+    expect(resolve(local, null)).toEqual([]);
+    expect(resolve({ ...local, gmackoPortalHostedServers: [] }, projectId)).toEqual([]);
+    expect(
+      resolve(
+        { ...local, gmackoPortalHostedServers: [{ ...pin, url: url + "/other" }] },
+        projectId,
+      ),
+    ).toEqual([]);
+    expect(resolveAgentTools(local, projectId, { mcpServers: { [name]: false } }).servers).toEqual(
+      [],
+    );
+    const global = {
+      ...local,
+      gmackoPortalHostedServers: [{ name, url }],
+      mcpServers: { [name]: server },
+    };
+    expect(resolve(global, null)).toEqual([{ name, transport: server.transport }]);
+    expect(resolve(global, projectId)).toEqual([]);
+    expect(resolve({ ...global, gmackoPortalHostedServers: [] }, null)).toEqual([]);
+    expect(
+      resolve(
+        { ...global, gmackoPortalHostedServers: [pin], projectSettingsOverrides: {} },
+        projectId,
+      ),
+    ).toEqual([]);
+    expect(
+      resolve(
+        {
+          ...global,
+          projectSettingsOverrides: { [projectId]: { mcpServers: { [name]: { enabled: false } } } },
+        },
+        projectId,
+      ),
+    ).toEqual([]);
+  });
+
+  it("restricts portal-only sessions to the environment portal even with project and thread overrides", () => {
+    const gmacko = {
+      enabled: true,
+      transport: {
+        type: "http",
+        url: "https://mcp.example.com/mcp",
+        headers: [],
+        auth: { type: "oauth", scopes: ["portal:read", "portal:call"] },
+      },
+    } satisfies ServerSettings["mcpServers"][string];
+    const only = {
+      ...settings,
+      gmackoPortalOnly: true,
+      mcpServers: { ...settings.mcpServers, gmacko },
+    };
+    const overrides = { mcpServers: { github: true, tracker: true, docs: true } };
+    const tools = resolveAgentTools(only, projectId, overrides);
+    expect(tools.servers).toEqual([{ name: "gmacko", transport: gmacko.transport }]);
+    expect(tools.portalOnly).toBe(true);
+    expect(tools.disabledSkills).toEqual(["grill-me"]);
+    const listed = listAgentTools({ settings: only, projectId, overrides, providers: [] });
+    expect(listed.mcpServers.map((server) => server.name)).toEqual(["gmacko"]);
+    const local = {
+      ...only,
+      gmackoPortalMachineServers: ["docs", "tracker", "github", "bob", "remote"],
+      mcpServers: {
+        ...only.mcpServers,
+        bob: {
+          enabled: true,
+          transport: { type: "http", url: "http://127.0.0.1:5178/mcp", headers: [] },
+        },
+        remote: { ...settings.mcpServers.github, enabled: true },
+      },
+    } satisfies ServerSettings;
+    const selected = resolveAgentTools(local, projectId, overrides);
+    expect(selected.servers.map((server) => server.name)).toEqual(["bob", "docs", "gmacko"]);
+    expect(selected.portalOnly).toBe(true);
+    expect(
+      listAgentTools({ settings: local, projectId, overrides, providers: [] }).mcpServers.map(
+        (server) => server.name,
+      ),
+    ).toEqual(["bob", "docs", "gmacko"]);
+    const changed = {
+      ...local,
+      projectSettingsOverrides: {
+        [projectId]: { mcpServers: { docs: local.mcpServers.bob, bob: { enabled: false } } },
+      },
+    };
+    expect(
+      resolveAgentTools(changed, projectId, {
+        mcpServers: { docs: true, bob: true },
+      }).servers,
+    ).toEqual([{ name: "gmacko", transport: gmacko.transport }]);
+    expect(
+      resolveAgentTools(local, projectId, {
+        mcpServers: { docs: false, bob: false },
+      }).servers,
+    ).toEqual([{ name: "gmacko", transport: gmacko.transport }]);
+    const shadowed = {
+      ...only,
+      projectSettingsOverrides: {
+        [projectId]: { mcpServers: { gmacko: settings.mcpServers.docs } },
+      },
+    };
+    expect(resolveAgentTools(shadowed, projectId).servers).toEqual([]);
+    expect(
+      listAgentTools({ settings: shadowed, projectId, overrides, providers: [] }).mcpServers,
+    ).toEqual([]);
+    const disabled = { ...only, mcpServers: { gmacko: { ...gmacko, enabled: false } } };
+    expect(
+      resolveAgentTools(disabled, projectId, { mcpServers: { gmacko: true } }).servers,
+    ).toEqual([]);
+    expect(resolveAgentTools(only, projectId, { mcpServers: { gmacko: false } }).servers).toEqual(
+      [],
+    );
+    expect(resolveAgentTools({ ...only, mcpServers: settings.mcpServers }, null).servers).toEqual(
+      [],
+    );
+    const ordinary = resolveAgentTools({ ...only, gmackoPortalOnly: false }, projectId);
+    expect(ordinary.servers.map((server) => server.name)).toEqual(["docs", "gmacko", "tracker"]);
+    expect(tools.fingerprint).not.toEqual(
+      resolveAgentTools({ ...settings, mcpServers: { gmacko } }, null).fingerprint,
+    );
+  });
+
   it("turns off only the agents' own servers, never one T3 gives them", () => {
     const off = { ...settings, disabledAgentMcpServers: ["figma", "docs", "tracker", "figma"] };
     const tools = resolveAgentTools(off, projectId);
@@ -145,4 +279,17 @@ describe("resolveAgentTools", () => {
       "figma",
     ]);
   });
+});
+
+it("prevents an upstream or disabled-server entry from shadowing the built-in portal", () => {
+  const tools = resolveAgentTools(
+    {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: { "t3code-gmacko": settings.mcpServers.docs },
+      disabledAgentMcpServers: ["t3code-gmacko", "personal"],
+    },
+    null,
+  );
+  expect(tools.servers).toEqual([]);
+  expect(tools.disabledAgentMcpServers).toEqual(["personal"]);
 });

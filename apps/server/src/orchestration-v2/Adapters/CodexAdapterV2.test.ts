@@ -331,7 +331,7 @@ describe("CodexAdapterV2 runtime policy", () => {
       args: ["mcp", "--embedded", "--socket", "/tmp/cua.sock"],
       env: { CUA_MODE: "embedded" },
     });
-    assert.isDefined(config(true)["mcp_servers.t3-code"]);
+    assert.isDefined(config(true)["mcp_servers.t3code-gmacko"]);
     assert.notProperty(config(true), "mcp_servers.cua-driver");
   });
 });
@@ -487,33 +487,61 @@ describe("CodexAdapterV2 user MCP servers", () => {
     },
   };
 
-  // regression: #15839 user servers are named one at a time, so launch-arg servers survive
-  it("adds each user server under its own dotted key next to t3-code", () => {
+  it("registers one direct portal while keeping Settings credentials out of Codex", () => {
     const { config } = CodexAdapterV2.codexThreadRuntimeParams({
       backgroundCompaction: false,
       threadId: null,
       mcpSession,
     });
     assert.notProperty(config, "mcp_servers");
-    assert.deepEqual(config["mcp_servers.local"], {
-      command: "node",
-      args: ["mcp.js"],
-      env: { DATABASE_URL: "database-credential" },
-    });
-    assert.deepEqual(config["mcp_servers.remote"], {
-      url: "https://example.com/mcp",
-      http_headers: { "X-Auth-Key": "header-credential" },
-    });
-    assert.deepEqual(config["mcp_servers.t3-code"], {
+    assert.deepEqual(
+      Object.keys(config).filter((key) => key.startsWith("mcp_servers.")),
+      ["mcp_servers.t3code-gmacko"],
+    );
+    assert.deepEqual(config["mcp_servers.t3code-gmacko"], {
       url: mcpSession.endpoint,
       tool_timeout_sec: 3_900,
       http_headers: { Authorization: mcpSession.authorizationHeader },
-      disabled_tools: ["t3_thread_wait", "delegate_task"],
+      omit_tools_from: ["code_mode", "deferred"],
     });
+    assert.notInclude(JSON.stringify(config), "database-credential");
+    assert.notInclude(JSON.stringify(config), "header-credential");
     assert.deepEqual(config.skills, { config: [{ name: "review", enabled: false }] });
   });
 
-  it.effect("redacts user server env and headers from protocol logs", () =>
+  it("keeps only the portal active in Codex across native and dotted MCP names", () => {
+    const { config } = CodexAdapterV2.codexThreadRuntimeParams({
+      backgroundCompaction: false,
+      threadId: mcpSession.threadId,
+      mcpSession: {
+        ...mcpSession,
+        tools: { ...mcpSession.tools, portalOnly: true, disabledAgentMcpServers: ["missing"] },
+        cuaDriver: { command: "cua-driver", args: [], environment: [] },
+      },
+      mcpServerNames: {
+        stdio: ["local", "dotted.name"],
+        all: ["local", "remote", "dotted.name", "t3code-gmacko"],
+      },
+    });
+    assert.deepEqual(config.mcp_servers, {
+      local: { command: "", enabled: false },
+      remote: { url: "", enabled: false },
+      "dotted.name": { command: "", enabled: false },
+      "t3code-gmacko": {
+        enabled: true,
+        url: mcpSession.endpoint,
+        tool_timeout_sec: 3_900,
+        http_headers: { Authorization: mcpSession.authorizationHeader },
+        omit_tools_from: ["code_mode", "deferred"],
+      },
+    });
+    assert.isFalse(Object.keys(config).some((key) => key.startsWith("mcp_servers.")));
+    assert.isFalse(config["features.apps"]);
+    assert.isFalse(config["features.connectors"]);
+    assert.deepEqual(config.skills, { config: [{ name: "review", enabled: false }] });
+  });
+
+  it.effect("redacts the portal credential from protocol logs", () =>
     Effect.gen(function* () {
       const events: Array<unknown> = [];
       const protocolLogger = CodexAdapterV2.makeCodexAppServerProtocolLogger({
@@ -544,8 +572,8 @@ describe("CodexAdapterV2 user MCP servers", () => {
       }
       assert.deepNestedPropertyVal(
         events[0],
-        "event.payload.params.config.mcp_servers\\.local.env",
-        { DATABASE_URL: "[REDACTED]" },
+        "event.payload.params.config.mcp_servers\\.t3code-gmacko.http_headers",
+        { Authorization: "[REDACTED]" },
       );
     }),
   );
@@ -1295,6 +1323,51 @@ describe("CodexAdapterV2 session initialize", () => {
   const replayPreamble = (nativeThreadId: string) =>
     codexReplayPreamble({ nativeThreadId, nativeTurnId: "unused", prompt: "unused" });
 
+  it.effect("refuses to start a portal-only thread when native MCP discovery fails", () =>
+    Effect.gen(function* () {
+      const scenario = "unavailable-mcp-config";
+      const threadId = ThreadId.make(`thread-${scenario}`);
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-mcp"),
+        threadId,
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer t3-token",
+        browserToolsAvailable: false,
+        tools: { servers: [], disabledSkills: [], fingerprint: "only", portalOnly: true },
+      });
+      const preamble = replayPreamble(scenario);
+      const session = yield* openReplaySession(
+        makeCodexReplayTranscript({
+          scenario,
+          entries: [
+            ...preamble.slice(0, 3),
+            {
+              type: "expect_outbound",
+              label: "config/read",
+              frame: { id: 2, method: "config/read", params: { includeLayers: false } },
+            },
+            {
+              type: "emit_inbound",
+              label: "config/read",
+              frame: { id: 2, error: { code: -32603, message: "native config unavailable" } },
+            },
+            ...preamble.slice(3, 5).map((entry) => withReplayRequestId(entry, 3)),
+          ],
+        }),
+      );
+      const outcome = yield* session.ensureThread(threadId).pipe(Effect.result);
+      if (
+        outcome._tag !== "Failure" ||
+        outcome.failure._tag !== "ProviderAdapterEnsureThreadError"
+      ) {
+        return assert.fail("expected the thread to fail before startup");
+      }
+      assert.include(String(outcome.failure.cause), "native config unavailable");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("sends one initialize when two threads start on a fresh session at once", () =>
     Effect.gen(function* () {
       const initializeAwaitingResponse = yield* Deferred.make<void>();
@@ -1861,10 +1934,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   );
 
   it.effect.each([
-    { serverName: "t3-code", asked: true, expected: { own: true } },
+    { serverName: "t3code-gmacko", asked: true, expected: { own: true } },
     // A server T3 Code did not register, or a request T3 Code did not make: named as ever.
     { serverName: "deploys", asked: true, expected: { own: false } },
-    { serverName: "t3-code", asked: false, expected: { own: false } },
+    { serverName: "t3code-gmacko", asked: false, expected: { own: false } },
   ] as const)(
     "shows an approval from $serverName (asked by T3 Code: $asked) as T3 Code's own: $expected.own",
     ({ serverName, asked, expected }) =>
@@ -1997,7 +2070,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   params: {
                     threadId: nativeThreadId,
                     turnId: nativeTurnId,
-                    serverName: "t3-code",
+                    serverName: "t3code-gmacko",
                     mode: "form",
                     message,
                     requestedSchema: { type: "object", properties: {} },
@@ -2918,32 +2991,13 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "features.concurrent_reasoning_summaries": true,
             "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.envprobe.env.T3CODE_THREAD_ID": `thread-${scenario}`,
-            "mcp_servers.shared": {
-              command: "node",
-              args: ["shared.js"],
-              env: { SOURCE: "pilot", T3CODE_THREAD_ID: `thread-${scenario}` },
-            },
-            "mcp_servers.managed": {
-              command: "node",
-              args: [],
-              env: { T3CODE_THREAD_ID: `thread-${scenario}` },
-            },
-            "mcp_servers.switched": { url: "https://example.com/mcp", http_headers: {} },
+            "mcp_servers.shared.env.T3CODE_THREAD_ID": `thread-${scenario}`,
+            "mcp_servers.switched.env.T3CODE_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.remote.enabled": false,
-            "mcp_servers.t3-code": {
+            "mcp_servers.t3code-gmacko": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
               http_headers: { Authorization: "Bearer secret-codex-token" },
-              disabled_tools: ["t3_thread_wait", "delegate_task"],
-            },
-            "mcp_servers.t3-code-direct": {
-              url: "http://127.0.0.1:43123/mcp",
-              tool_timeout_sec: 3_900,
-              http_headers: {
-                Authorization: "Bearer secret-codex-token",
-                "t3-direct-tools": "1",
-              },
-              enabled_tools: ["t3_thread_wait", "delegate_task"],
               omit_tools_from: ["code_mode", "deferred"],
             },
           },
@@ -2952,7 +3006,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("adds the user's MCP servers and skill switches as their own config keys", () =>
+  it.effect("keeps Settings MCP credentials on the server while honoring skill switches", () =>
     Effect.gen(function* () {
       const scenario = "user-mcp-servers";
       yield* (yield* McpProviderSessions.McpProviderSessions).set({
@@ -3028,17 +3082,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           }),
       );
       const config = requests[0]?.config ?? {};
-      // One key per server, so launch-argument servers survive like with t3-code.
-      assert.deepEqual(config["mcp_servers.linear"], {
-        url: "https://mcp.linear.app/mcp",
-        http_headers: { Authorization: "Bearer lin" },
-      });
-      // A client the user registered with Google, which offers no self-registration.
-      assert.deepEqual(config["mcp_servers.gmail"], {
-        url: "https://gmailmcp.googleapis.com/mcp/v1",
-        http_headers: {},
-        oauth: { client_id: "client-id", client_secret: "client-secret" },
-      });
+      assert.deepEqual(
+        Object.keys(config).filter((key) => key.startsWith("mcp_servers.")),
+        ["mcp_servers.t3code-gmacko"],
+      );
+      assert.notInclude(JSON.stringify(config), "Bearer lin");
+      assert.notInclude(JSON.stringify(config), "client-secret");
       assert.isUndefined(config.mcp_servers);
       assert.deepEqual(config.skills, { config: [{ name: "grill-me", enabled: false }] });
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
@@ -5369,10 +5418,17 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         });
         assert.equal(resumed.nativeThreadRef?.nativeId, nativeThreadId);
-        assert.deepEqual(resumedConfigs.at(-1)?.["mcp_servers.added"], {
-          url: "https://example.com/mcp",
-          http_headers: {},
-        });
+        assert.lengthOf(resumedConfigs, 2);
+        for (const config of resumedConfigs) {
+          assert.deepEqual(
+            Object.keys(config).filter((key) => key.startsWith("mcp_servers.")),
+            ["mcp_servers.t3code-gmacko"],
+          );
+          assert.deepInclude(config["mcp_servers.t3code-gmacko"], {
+            url: "http://127.0.0.1:43123/mcp",
+            http_headers: { Authorization: "Bearer fixture" },
+          });
+        }
         assert.equal(resumed.status, "idle");
       }).pipe(Effect.provide(layerAdapterTest)),
   );
@@ -10077,10 +10133,13 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             item: {
               type: "mcpToolCall",
               id: COMPLETED_WAIT_ITEM,
-              server: "t3-code",
-              tool: "t3_thread_wait",
+              server: "t3code-gmacko",
+              tool: "tool_call",
               status: "inProgress",
-              arguments: { threadId: "thread:completed-wait", timeoutMs: 30000 },
+              arguments: {
+                name: "t3_thread_wait",
+                arguments: { threadId: "thread:completed-wait", timeoutMs: 30000 },
+              },
             },
             threadId: ORPHAN_WAIT_NATIVE_THREAD,
             turnId: ORPHAN_WAIT_NATIVE_TURN,
@@ -10097,10 +10156,13 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             item: {
               type: "mcpToolCall",
               id: COMPLETED_WAIT_ITEM,
-              server: "t3-code",
-              tool: "t3_thread_wait",
+              server: "t3code-gmacko",
+              tool: "tool_call",
               status: "completed",
-              arguments: { threadId: "thread:completed-wait", timeoutMs: 30000 },
+              arguments: {
+                name: "t3_thread_wait",
+                arguments: { threadId: "thread:completed-wait", timeoutMs: 30000 },
+              },
               result: { content: [{ type: "text", text: "idle" }] },
             },
             threadId: ORPHAN_WAIT_NATIVE_THREAD,
@@ -10235,6 +10297,15 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           "orphaned wait terminalization must precede turn.terminal",
         );
 
+        const [wait] = harness.events.flatMap((event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.type === "dynamic_tool" &&
+          event.turnItem.nativeItemRef?.nativeId === COMPLETED_WAIT_ITEM
+            ? [event.turnItem]
+            : [],
+        );
+        assert.equal(wait?.toolName, "t3code-gmacko.t3_thread_wait");
+        assert.deepEqual(wait?.input, { threadId: "thread:completed-wait", timeoutMs: 30000 });
         const completedWaitStatuses = new Set(
           harness.events.flatMap((event) =>
             event.type === "turn_item.updated" &&

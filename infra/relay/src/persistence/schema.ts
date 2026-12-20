@@ -257,3 +257,22 @@ export const relayHostRequests = pgTable(
     index("idx_relay_host_requests_expires").on(table.expiresAt),
   ],
 );
+
+// One rotating Nathan grant per account, independent of the machines linked to it.
+export const relayPortalGrants = pgTable("relay_portal_grants", {
+  userId: varchar("user_id", { length: 255 }).primaryKey(),
+  version: text("version").notNull(),
+  revoking: boolean("revoking").notNull().default(false),
+  sealed: text("sealed").notNull(),
+});
+
+export const relayPortalSignIns = pgTable(
+  "relay_portal_sign_ins",
+  {
+    userId: varchar("user_id", { length: 255 }).primaryKey(),
+    digest: text("digest").notNull().unique(),
+    sealed: text("sealed").notNull(),
+    expiresAtMs: bigint("expires_at_ms", { mode: "number" }).notNull(),
+  },
+  (table) => [index("idx_relay_portal_sign_ins_expires").on(table.expiresAtMs)],
+);

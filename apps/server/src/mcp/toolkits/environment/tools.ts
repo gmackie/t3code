@@ -2,7 +2,9 @@ import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
+  GmackoPortalHostedServer,
   HostPressureLevel,
+  McpOAuthSettings,
   McpServerName,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -13,7 +15,9 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as Instance from "../../../environment/InstanceOperations.ts";
+import * as LinkedMcp from "../../../environment/LinkedMcp.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -111,6 +115,7 @@ const mcpServerFields = <Value extends Schema.Top>(value: Value) =>
     env: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, value)),
     url: Schema.optionalKey(TrimmedNonEmptyString),
     headers: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, value)),
+    auth: Schema.optionalKey(McpOAuthSettings),
     oauth: Schema.optionalKey(
       Schema.Struct({
         clientId: TrimmedNonEmptyString,
@@ -122,35 +127,97 @@ const mcpShared = {
   ...shared,
   dependencies: [...shared.dependencies, SecretRequests.SecretRequests, Project.ProjectService],
 };
+const instanceOnly = () =>
+  McpInvocationContext.hiddenFromOutsideClients() || McpInvocationContext.linkedCallersOnly();
+const mcpServersResult = Schema.Struct({
+  portalOnly: Schema.Boolean,
+  machineServers: Schema.optionalKey(Schema.Array(McpServerName)),
+  hostedServers: Schema.optionalKey(Schema.Array(GmackoPortalHostedServer)),
+  servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
+});
 const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
   ...mcpShared,
   description:
-    "List the MCP servers this environment gives agents, or with `projectId` that project's own entries. A secret shows as `{ stored }`.",
+    "List saved MCP servers, or a project's own entries with `projectId`. When `portalOnly` is true, T3 exposes one portal with local controls and explicitly selected machineServers and hostedServers. A secret shows as `{ stored }`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
   }),
-  success: Schema.Struct({
-    servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
-  }),
+  success: mcpServersResult,
 })
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, instanceOnly);
 const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
   ...mcpShared,
   description:
-    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Live full-access or default caller only. `command` (+ `args`, `env`) or `url` (+ `headers`, `oauth` for a client the user registered with a server that needs one, such as Google's). Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. With `projectId`, that project only; there `{ enabled }` alone switches the environment's server.",
+    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Requires full access and default interaction mode. `command` (+ `args`, `env`) or `url` (+ `headers`). For scoped OAuth use `auth: {type:'oauth', scopes, clientId?}`. For a separately registered client with a secret use `oauth` alone. Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. Use only `{ enabled }` to toggle without replacing settings. With `projectId`, change just that project. For an existing gmacko portal use `name: 'gmacko'` and `server: {portalOnly: true}` for just the portal and local T3 controls. To keep selected enabled local stdio or loopback servers inside that portal, include `machineServers` with their saved names in that same server object. For a saved HTTPS tool using a local header, include `hostedServers: [{name, url, projectId?}]` with its exact URL and the owning projectId only inside that entry. Never copy headers. This one call pauses all other servers. Never toggle individual saved servers for this mode. Omitted lists are cleared. Use `{portalOnly: false}` to restore saved servers.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
     name: McpServerName,
-    server: Schema.NullOr(mcpServerFields(McpValueWrite)),
+    server: Schema.NullOr(
+      Schema.Struct({
+        ...mcpServerFields(McpValueWrite).fields,
+        portalOnly: Schema.optionalKey(Schema.Boolean),
+        machineServers: Schema.optionalKey(Schema.Array(McpServerName)),
+        hostedServers: Schema.optionalKey(Schema.Array(GmackoPortalHostedServer)),
+      }),
+    ),
   }),
-  success: Schema.Struct({
-    servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
+  success: mcpServersResult,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, instanceOnly);
+const instance = {
+  ...shared,
+  dependencies: [...shared.dependencies, Instance.InstanceOperations],
+};
+const EnvironmentUpdateTool = Tool.make("t3_environment_update", {
+  ...instance,
+  description:
+    "Check this server's release track. Stage (background service only) or apply with the exact newer targetVersion from check. Apply restarts T3 and may disconnect. Verify the running version before retrying. Full access and host permission required.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...Instance.UpdateInput.fields,
   }),
-}).annotate(Tool.Destructive, true);
+  success: Instance.UpdateResult,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, instanceOnly);
+const RexTool = Tool.make("t3_rex", {
+  ...instance,
+  description:
+    "Use the host-approved Rex terminal session. List returns sessionId and full block IDs. Run a command argument array in a new pane with sessionId. Capture text with sessionId and blockId. Full access required. Never pass secrets.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...Instance.RexInput.fields,
+  }),
+  success: Instance.RexResult,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, instanceOnly);
+const LinkedMcpTool = Tool.make("t3_linked_mcp", {
+  ...shared,
+  dependencies: [...shared.dependencies, LinkedMcp.LinkedMcp],
+  description:
+    "Use an explicitly shared stdio MCP tool on another T3 environment. Pass environmentId. Use identify to get this incoming link's sessionId for the owner, list with server to see approved tools, or call with server, tool and arguments. Requires full access on both ends. Never pass credentials or local settings.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...LinkedMcp.Input.fields,
+  }),
+  success: LinkedMcp.Result,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(
+    McpSchema.EnabledWhen,
+    () => instanceOnly() && McpInvocationContext.hiddenWhileLinksOff(),
+  );
+
 export const EnvironmentToolkit = Toolkit.make(
+  LinkedMcpTool,
+  EnvironmentUpdateTool,
+  RexTool,
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,

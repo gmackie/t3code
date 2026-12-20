@@ -40,6 +40,19 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
+import {
+  T3_MCP_PORTAL_DIRECT_TOOLS,
+  T3_MCP_PORTAL_NAME,
+  T3_MCP_PORTAL_PROXY_TOOLS,
+} from "@t3tools/provider-core/server/mcpSession";
+import { executeCode, CodeModeError } from "../../apps/server/src/mcp/McpCodeMode.ts";
+import {
+  CODE_MODE_DIRECT_ONLY,
+  CODE_MODE_TOOL,
+  PORTAL_CALL_TOOL,
+} from "../../apps/server/src/mcp/McpPortalTools.ts";
+import * as McpToolExposure from "../../apps/server/src/mcp/McpToolExposure.ts";
+import { ToolSearchToolkit } from "../../apps/server/src/mcp/toolkits/toolSearch/tools.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import * as Contracts from "@t3tools/contracts";
 import {
@@ -134,7 +147,16 @@ type PricedModel = keyof typeof PRICES;
 const PROXY_SHELL_MODELS = ["gpt-6-luna", "gpt-6.1-terra"] as const;
 type ShellModel = PricedModel | (typeof PROXY_SHELL_MODELS)[number];
 const isPricedModel = (model: ShellModel): model is PricedModel => model in PRICES;
-const T3_PREFIX = "mcp__t3-code__";
+const T3_PREFIX = `mcp__${T3_MCP_PORTAL_NAME}__`;
+const CODEX_PORTAL = `mcp__${T3_MCP_PORTAL_NAME.replaceAll("-", "_")}`;
+const T3_PREFIXES = [
+  T3_PREFIX,
+  `${CODEX_PORTAL}__`,
+  "mcp__t3-code__",
+  "mcp__t3_code__",
+  "mcp__t3-code-direct__",
+  "mcp__t3_code_direct__",
+];
 const RUNTIME_MARKER = "<runtime_info>";
 const TOOL_LOADED = "Tool loaded.";
 
@@ -393,6 +415,16 @@ export const McpToolUseCase = Schema.Struct({
       ),
     ),
     world: Schema.optional(McpToolUseWorld),
+    /** Configured MCP fixtures, with results in mocks keyed by the exact server.tool name. */
+    connectedTools: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          name: Schema.String.check(Schema.isPattern(/^[^.]+\..+$/)),
+          description: Schema.String,
+          inputSchema: Schema.Record(Schema.String, Schema.Unknown),
+        }),
+      ),
+    ),
     /**
      * Canned tool results by bare name, T3 or native; `"default"` uses the runner's result. A T3
      * `DeviceError` or `PreviewAutomationError` fails the call. `{"$peerFailure": "unreachable" |
@@ -490,7 +522,8 @@ const toolResult = (id: string, content: unknown): Block => ({
 });
 const texts = (content: typeof Content.Type) =>
   typeof content === "string" ? [content] : content.flatMap((block) => block.text ?? []);
-const isT3Name = (name: string) => name.startsWith(T3_PREFIX) || name.startsWith("mcp__t3_code__");
+const t3Prefix = (name: string) => T3_PREFIXES.find((prefix) => name.startsWith(prefix));
+const isT3Name = (name: string) => t3Prefix(name) !== undefined;
 const hasTool = (tools: ReadonlyArray<ApiTool>, name: string) =>
   tools.some((tool) => tool.name === name);
 
@@ -508,8 +541,9 @@ const CODEX_NAMES: Readonly<Record<string, string>> = {
 };
 export const normalizeToolName = (name: string) => {
   const bare = name.slice(name.lastIndexOf(".") + 1);
-  return isT3Name(bare)
-    ? bare.slice(T3_PREFIX.length)
+  const prefix = t3Prefix(bare);
+  return prefix !== undefined
+    ? bare.slice(prefix.length)
     : (CODEX_NAMES[bare] ?? bare.slice(bare.lastIndexOf("_") + 1));
 };
 export const normalizeToolInput = (name: string, input: unknown) => {
@@ -541,6 +575,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   DeviceToolkit,
   HtmlToolkit,
   MessageToolkit,
+  ToolSearchToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
 const t3InputDecoders = new Map(
@@ -556,11 +591,22 @@ const t3Tools: ReadonlyArray<ApiTool> = t3SourceTools.map((tool) => ({
   description: Tool.getDescription(tool) ?? "",
   input_schema: advertisedJsonSchema(tool),
 }));
+const portalTools = (catalog: ReadonlyArray<ApiTool>): ReadonlyArray<ApiTool> => [
+  ...catalog.filter((tool) => T3_MCP_PORTAL_DIRECT_TOOLS.includes(normalizeToolName(tool.name))),
+  ...[PORTAL_CALL_TOOL, CODE_MODE_TOOL].map(({ name, description, inputSchema }) => ({
+    name: `${T3_PREFIX}${name}`,
+    description,
+    input_schema: inputSchema,
+  })),
+];
 // T3 gates these on the `preview` capability, which agent browser access decides.
 const PREVIEW_TOOLS = new Set(
   [PreviewToolkit, PreviewControlsToolkit].flatMap((toolkit) =>
     Object.values(toolkit.tools).map((tool: Tool.Any) => tool.name),
   ),
+);
+const decodeSearchQuery = Schema.decodeUnknownOption(
+  ToolSearchToolkit.tools.tool_search.parametersSchema,
 );
 const decodePreviewError = Schema.decodeUnknownOption(PreviewAutomationError);
 const previewFailure = (mock: unknown) => Option.getOrUndefined(decodePreviewError(mock));
@@ -646,7 +692,7 @@ const claudeQueryOptions = (
     nativeThreadId: "mcp-tool-use-eval",
     resume: false,
     cwd: null,
-    mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
+    mcpServers: { [T3_MCP_PORTAL_NAME]: { type: "http", url: "http://127.0.0.1/mcp" } },
     agentFeedback,
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
@@ -704,12 +750,13 @@ export const t3SubagentContext = async (model: Model, device = true, browser = t
  */
 const t3ContextReport = (model: Model) => {
   const size = (chars: number) => `${chars} chars (~${Math.round(chars / 4)} tokens)`;
-  const descriptions = t3Tools.reduce((sum, tool) => sum + valueText(tool.description).length, 0);
-  const schemas = JSON.stringify(t3Tools).length;
+  const direct = portalTools(visibleT3Tools({}));
+  const descriptions = direct.reduce((sum, tool) => sum + valueText(tool.description).length, 0);
+  const schemas = JSON.stringify(direct).length;
   return [
     `- T3 context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model }, { browser: true, device: true })) : t3SystemAppend(model)).length)}`,
     `tool descriptions ${size(descriptions)}`,
-    `full tool schemas ${size(schemas)} across ${t3Tools.length} tools.`,
+    `portal schemas ${size(schemas)} across ${direct.length} tools.`,
   ].join(", ");
 };
 
@@ -756,6 +803,7 @@ export const buildBase = (
   },
 ) => {
   const t3 = visibleT3Tools(options);
+  const direct = portalTools(t3);
   const firstAssistant = template.messages.findIndex((message) => message.role === "assistant");
   const head = template.messages.slice(0, firstAssistant === -1 ? undefined : firstAssistant);
   const systemTexts = [
@@ -771,7 +819,7 @@ export const buildBase = (
   const nativeDeferred = deferredList.split("\n").filter((name) => name && !isT3Name(name));
   const names = [
     ...nativeDeferred,
-    ...t3.filter((tool) => !alwaysLoaded.has(tool.name)).map((tool) => tool.name),
+    ...direct.filter((tool) => !alwaysLoaded.has(tool.name)).map((tool) => tool.name),
   ]
     .toSorted()
     .join("\n");
@@ -823,11 +871,11 @@ export const buildBase = (
     },
     nativeTools: [
       ...template.tools.filter((tool) => !isT3Name(tool.name)),
-      ...t3.filter((tool) => alwaysLoaded.has(tool.name)),
+      ...direct.filter((tool) => alwaysLoaded.has(tool.name)),
     ],
-    /** Tools ToolSearch loads: T3 tools from source, and native tools the template only names. */
+    /** The portal searches this catalog. Claude ToolSearch can only load its entry points. */
     t3,
-    deferred: [...t3, ...nativeDeferred.map((name) => ({ name, ...nativeSchema(name) }))],
+    deferred: [...direct, ...nativeDeferred.map((name) => ({ name, ...nativeSchema(name) }))],
   };
 };
 
@@ -838,7 +886,7 @@ type Base = ReturnType<typeof buildBase> & {
 };
 
 /** Keep the captured harness prompt and tools; replace app-owned context and the real user. */
-const buildCodexBase = (
+export const buildCodexBase = (
   template: typeof ResponsesRequest.Type,
   options: {
     readonly model: Model;
@@ -856,6 +904,7 @@ const buildCodexBase = (
   },
 ): Base => {
   const t3 = visibleT3Tools(options);
+  const direct = portalTools(t3);
   const contentText = (item: Block) =>
     Array.isArray(item.content)
       ? item.content.map((block: Block) => valueText(block.text)).join("\n")
@@ -884,7 +933,17 @@ const buildCodexBase = (
     // every case.
     if (item.type !== "message" && item.type !== "additional_tools") return [];
     if (item.role === "assistant") return [];
-    return [JSON.parse(clean(JSON.stringify(item))) as Block];
+    const cleaned = JSON.parse(clean(JSON.stringify(item))) as Block;
+    if (cleaned.type !== "additional_tools" || !Array.isArray(cleaned.tools)) return [cleaned];
+    return [
+      {
+        ...cleaned,
+        tools: cleaned.tools.filter(
+          (ns: unknown) =>
+            !isRecord(ns) || typeof ns.name !== "string" || !isT3Name(`${ns.name}__`),
+        ),
+      },
+    ];
   });
   const context = buildCodexAdditionalContext(
     {
@@ -910,6 +969,25 @@ const buildCodexBase = (
     .filter((tool): tool is ApiTool => isRecord(tool) && typeof tool.name === "string");
   if (!nativeTools.some((tool) => tool.name === "exec"))
     throw new Error("Codex template needs code-mode exec.");
+  // The adapter excludes the portal namespace from Codex's exec and deferred catalogs.
+  input.push({
+    type: "additional_tools",
+    role: "developer",
+    tools: [
+      {
+        type: "namespace",
+        name: CODEX_PORTAL,
+        description: "",
+        tools: direct.map((tool) => ({
+          type: "function",
+          name: normalizeToolName(tool.name),
+          description: tool.description,
+          parameters: tool.input_schema,
+          strict: false,
+        })),
+      },
+    ],
+  });
   return {
     model: options.model,
     system: [],
@@ -920,9 +998,9 @@ const buildCodexBase = (
       platform: cwd.startsWith("/Users/") ? "darwin" : "linux",
       date: /<current_date>(.*?)<\/current_date>/.exec(joined)?.[1],
     },
-    nativeTools,
+    nativeTools: [...nativeTools, ...direct],
     t3,
-    deferred: [...t3],
+    deferred: [],
     codex: { ...template, input, reasoning: { ...template.reasoning, effort } },
   };
 };
@@ -952,36 +1030,52 @@ const codexCall = (name: string, input: unknown) => {
           : `python3 -c ${JSON.stringify(`from pathlib import Path; p=Path(${JSON.stringify(file)}); p.write_text(p.read_text().replace(${JSON.stringify(args.old_string)}, ${JSON.stringify(args.new_string)}))`)}`;
     return `text(await tools.exec_command(${JSON.stringify({ cmd: command })}));`;
   }
-  return `text(await tools.${name.replace("mcp__t3-code__", "mcp__t3_code__")}(${JSON.stringify(input)}));`;
+  return `text(await tools.${name}(${JSON.stringify(input)}));`;
 };
-const codexMessages = (messages: ReadonlyArray<ApiMessage>): Array<Block> =>
-  messages.flatMap((message) =>
-    message.content.map((block): Block =>
-      block.type === "tool_use"
-        ? {
-            type: "custom_tool_call",
+export const codexMessages = (messages: ReadonlyArray<ApiMessage>): Array<Block> => {
+  const portalCalls = new Set<unknown>();
+  return messages.flatMap((message) =>
+    message.content.map((block): Block => {
+      if (block.type === "tool_use") {
+        const name = valueText(block.name);
+        if (isT3Name(name)) {
+          portalCalls.add(block.id);
+          return {
+            type: "function_call",
             call_id: block.id,
-            name: "exec",
-            input: codexCall(valueText(block.name), block.input),
-          }
-        : block.type === "tool_result"
-          ? {
-              type: "custom_tool_call_output",
-              call_id: block.tool_use_id,
-              output: valueText(block.content),
-            }
-          : {
-              type: "message",
-              role: message.role,
-              content: [
-                {
-                  type: message.role === "user" ? "input_text" : "output_text",
-                  text: valueText(block.text),
-                },
-              ],
-            },
-    ),
+            namespace: CODEX_PORTAL,
+            name: normalizeToolName(name),
+            arguments: JSON.stringify(block.input),
+          };
+        }
+        return {
+          type: "custom_tool_call",
+          call_id: block.id,
+          name: "exec",
+          input: codexCall(name, block.input),
+        };
+      }
+      if (block.type === "tool_result")
+        return {
+          type: portalCalls.has(block.tool_use_id)
+            ? "function_call_output"
+            : "custom_tool_call_output",
+          call_id: block.tool_use_id,
+          output: valueText(block.content),
+        };
+      return {
+        type: "message",
+        role: message.role,
+        content: [
+          {
+            type: message.role === "user" ? "input_text" : "output_text",
+            text: valueText(block.text),
+          },
+        ],
+      };
+    }),
   );
+};
 /** One tool call the shell simulator has answered, or one from the case's prior turns. */
 type ShellEntry = { readonly tool: string; readonly input: unknown; readonly output: string };
 /** PRs T3 links by itself because a shell command created them, as `gh pr create` does. */
@@ -1266,7 +1360,11 @@ export const buildMessages = (sample: Sample) => {
   let nextId = 0;
   for (const turn of priorTurns) {
     const calls = (turn.toolCalls ?? []).map((call) => {
-      const tool = findTool(base, call.tool);
+      const routed =
+        !T3_MCP_PORTAL_DIRECT_TOOLS.includes(call.tool) &&
+        (hasTool(base.t3, `${T3_PREFIX}${call.tool}`) ||
+          testCase.setup.connectedTools?.some((tool) => tool.name === call.tool));
+      const tool = findTool(base, routed ? PORTAL_CALL_TOOL.name : call.tool);
       if (tool === undefined) throw new Error(`${testCase.id}: unknown prior tool ${call.tool}.`);
       const builder = isDeviceTool(call.tool)
         ? "withDevices"
@@ -1276,7 +1374,8 @@ export const buildMessages = (sample: Sample) => {
       if (call.result === "default" && builder && !sample.priorResults.has(call)) {
         throw new Error(`${testCase.id}: prior ${call.tool} needs T3's result; run ${builder}.`);
       }
-      return { ...call, id: `toolu_prior_${nextId++}`, name: tool.name, tool, prior: call };
+      const input = routed ? { name: call.tool, arguments: call.input } : call.input;
+      return { ...call, input, id: `toolu_prior_${nextId++}`, name: tool.name, tool, prior: call };
     });
     // Prior T3 calls load their schemas first, as in a real deferred session.
     const unloaded = [...new Set(calls.map((call) => call.tool))].filter(
@@ -2453,7 +2552,7 @@ const productRefusal = (sample: Sample, name: string, input: Readonly<Record<str
   return undefined;
 };
 
-export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(function* (
+const answerResolvedToolCall = Effect.fn("evaluateMcpToolUse.answerResolvedToolCall")(function* (
   sample: Sample,
   config: Config,
   call: typeof ToolUse.Type,
@@ -2472,10 +2571,6 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         : input;
   }
   const failed = (error: string): Block => ({ ...toolResult(call.id, error), is_error: true });
-  if (!base.codex && !hasTool(tools, call.name)) {
-    const error = `InputValidationError: ${call.name} is deferred. Load it with ToolSearch first.`;
-    return failed(`<tool_use_error>${error}</tool_use_error>`);
-  }
   if (name === "ToolSearch") {
     const max = typeof input.max_results === "number" ? input.max_results : 5;
     const found = searchTools(base, valueText(input.query), max);
@@ -2624,6 +2719,102 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   if (!SHELL_TOOLS.has(name)) return toolResult(call.id, nativeResult(name, input));
   const output = yield* simulate(sample, config, { tool: name, input });
   return FAILED_OUTPUT.test(output) ? failed(output) : toolResult(call.id, output);
+});
+
+const mcpReply = (result: Block, codeMode = false) => {
+  const output = valueText(result.content);
+  const value = Option.getOrElse(decodeJson(output), () => output);
+  return {
+    content: [text(output)],
+    ...(result.is_error ? { isError: true } : { structuredContent: codeMode ? { value } : value }),
+  };
+};
+
+const routedTarget = (sample: Sample, input: unknown) => {
+  if (!isRecord(input) || typeof input.name !== "string") return undefined;
+  const name = input.name.trim();
+  if (T3_MCP_PORTAL_PROXY_TOOLS.includes(name)) return undefined;
+  const connected =
+    sample.testCase.setup.connectedTools?.some((tool) => tool.name === name) === true;
+  if (!connected && !hasTool(sample.base.t3, `${T3_PREFIX}${name}`)) return undefined;
+  const args = input.arguments === undefined ? {} : input.arguments;
+  if (!isRecord(args)) return undefined;
+  return { name, connected, args };
+};
+
+export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(function* (
+  sample: Sample,
+  config: Config,
+  call: typeof ToolUse.Type,
+  recordNested?: (name: string, args: unknown, result: Block) => void,
+) {
+  const { testCase, base, tools } = sample;
+  const failed = (message: string): Block => ({ ...toolResult(call.id, message), is_error: true });
+  if ((!base.codex || isT3Name(call.name)) && !hasTool(tools, call.name)) {
+    const error = base.codex
+      ? `Unknown portal tool: ${call.name}`
+      : `InputValidationError: ${call.name} is deferred. Load it with ToolSearch first.`;
+    return failed(`<tool_use_error>${error}</tool_use_error>`);
+  }
+  const name = normalizeToolName(call.name);
+  if (!isT3Name(call.name) || !T3_MCP_PORTAL_PROXY_TOOLS.includes(name)) {
+    return yield* answerResolvedToolCall(sample, config, call);
+  }
+  const input = isRecord(call.input) ? call.input : {};
+  if (name === McpToolExposure.TOOL_SEARCH) {
+    const search = decodeSearchQuery(input);
+    if (Option.isNone(search)) return failed("Invalid tool_search query.");
+    const exposure = McpToolExposure.make(() =>
+      base.t3.map((tool) => ({
+        name: normalizeToolName(tool.name),
+        description: valueText(tool.description),
+        inputSchema: tool.input_schema,
+      })),
+    );
+    const found = yield* exposure.search(search.value.query, testCase.setup.connectedTools);
+    return toolResult(call.id, { tools: found });
+  }
+  const dispatch = Effect.fnUntraced(function* (
+    target: NonNullable<ReturnType<typeof routedTarget>>,
+  ) {
+    if (target.connected) {
+      const mock = nextMock(sample, target.name, testCase.setup.mocks?.[target.name], target.args);
+      if (mock === undefined) return failed(`No matching mock for ${target.name}.`);
+      return isRecord(mock) && typeof mock.$error === "string"
+        ? failed(mock.$error)
+        : toolResult(call.id, mock);
+    }
+    const fullName = `${T3_PREFIX}${target.name}`;
+    return yield* answerResolvedToolCall(sample, config, {
+      ...call,
+      name: fullName,
+      input: normalizeToolInput(fullName, target.args),
+    });
+  });
+  if (name === PORTAL_CALL_TOOL.name) {
+    const target = routedTarget(sample, input);
+    return target
+      ? yield* dispatch(target)
+      : failed("Expected an available tool name and a JSON arguments object.");
+  }
+  if (typeof input.code !== "string") return failed("Expected a JavaScript function body.");
+  return yield* executeCode(input.code, (tool, args) =>
+    Effect.gen(function* () {
+      const target = routedTarget(sample, { name: tool, arguments: args });
+      if (!target || CODE_MODE_DIRECT_ONLY.has(target.name))
+        return yield* new CodeModeError({ message: `Cannot invoke '${tool}' via code_mode.` });
+      const result = yield* dispatch(target);
+      recordNested?.(
+        target.name,
+        target.connected ? args : normalizeToolInput(`${T3_PREFIX}${target.name}`, args),
+        result,
+      );
+      return mcpReply(result);
+    }),
+  ).pipe(
+    Effect.map((value) => toolResult(call.id, JSON.stringify(value))),
+    Effect.catchTags({ CodeModeError: (error) => Effect.succeed(failed(error.message)) }),
+  );
 });
 
 const BOUND = /^([<>]=)(-?\d+(?:\.\d+)?)$/;
@@ -2970,17 +3161,12 @@ export const executeCodex = async (
   return valueText(context.__output.join("\n"));
 };
 
-const codexCatalog = (base: Base) => [
-  ...base.t3.map((tool) => ({
-    name: tool.name.replace("mcp__t3-code__", "mcp__t3_code__"),
-    description: `${valueText(tool.description)}\nInput JSON schema: ${JSON.stringify(tool.input_schema)}`,
-  })),
-  ...[
+const codexCatalog = (base: Base) =>
+  [
     ...valueText(base.nativeTools.find((tool) => tool.name === "exec")?.description).matchAll(
       /### `([^`]+)`/g,
     ),
-  ].map((match) => ({ name: match[1]!, description: match[1]! })),
-];
+  ].map((match) => ({ name: match[1]!, description: match[1]! }));
 
 const CodexResponse = Schema.Struct({
   output: Schema.Array(AnyBlock),
@@ -3017,7 +3203,8 @@ const callCodex = Effect.fn("evaluateMcpToolUse.callCodex")(function* (
           {
             type: "tool_use",
             id: item.call_id,
-            name: item.name,
+            name:
+              item.namespace === CODEX_PORTAL ? `${T3_PREFIX}${valueText(item.name)}` : item.name,
             input:
               item.type === "custom_tool_call" ? item.input : JSON.parse(valueText(item.arguments)),
           },
@@ -3110,14 +3297,27 @@ const settle = (call: Call | undefined, result: Block) => {
 };
 
 /** Calls that ran. Claude Code rejects a deferred tool that was not loaded, so it never runs. */
-export const ranCalls = (
-  { base, tools }: Sample,
-  step: number,
-  uses: ReadonlyArray<typeof ToolUse.Type>,
-) =>
+export const ranCalls = (sample: Sample, step: number, uses: ReadonlyArray<typeof ToolUse.Type>) =>
   uses
-    .filter((use) => base.codex !== undefined || hasTool(tools, use.name))
-    .map((use) => recordedCall(step, use));
+    .filter(
+      (use) =>
+        (sample.base.codex !== undefined && !isT3Name(use.name)) || hasTool(sample.tools, use.name),
+    )
+    .map((use) => {
+      const target =
+        isT3Name(use.name) && normalizeToolName(use.name) === PORTAL_CALL_TOOL.name
+          ? routedTarget(sample, use.input)
+          : undefined;
+      if (!target) return recordedCall(step, use);
+      return {
+        step,
+        tool: target.name,
+        input: target.connected
+          ? target.args
+          : normalizeToolInput(`${T3_PREFIX}${target.name}`, target.args),
+        id: use.id,
+      };
+    });
 
 /**
  * Runs one sample until the model ends its turn, uses up its steps, or fails a check that no
@@ -3179,8 +3379,13 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
     const results = yield* Effect.forEach(uses, (use) =>
       Effect.gen(function* () {
         const own = calls.find((call) => call.id === use.id);
+        const recordNested = (tool: string, args: unknown, result: Block) => {
+          const nested: Call = { step, tool, input: args };
+          calls.push(nested);
+          settle(nested, result);
+        };
         if (!input) {
-          return settle(own, yield* answerToolCall(sample, config, use));
+          return settle(own, yield* answerToolCall(sample, config, use, recordNested));
         }
         const answer = (name: string, args: unknown, record = true) => {
           const tool = normalizeToolName(name);
@@ -3192,17 +3397,11 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
             calls.push(recorded);
           }
           const call = { ...use, name, input: normalized };
-          return answerToolCall(sample, config, call).pipe(
+          return answerToolCall(sample, config, call, recordNested).pipe(
             Effect.map((result) => settle(recorded, result)),
             Effect.map((result) => {
               const output = valueText(result.content);
-              if (isT3Name(name))
-                return {
-                  content: [text(output)],
-                  ...(!result.is_error
-                    ? { structuredContent: Option.getOrElse(decodeJson(output), () => output) }
-                    : { isError: true }),
-                };
+              if (isT3Name(name)) return mcpReply(result, tool === CODE_MODE_TOOL.name);
               return tool === "Bash"
                 ? {
                     output,

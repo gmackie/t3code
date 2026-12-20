@@ -92,8 +92,14 @@ import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublis
 import * as MobileRegistrations from "../agentActivity/MobileRegistrations.ts";
 import * as T3ChatAccounts from "../t3chat/T3ChatAccounts.ts";
 import { withSpanAttributes } from "../observability.ts";
-import { isRelayHookPath, redactRelayHookUrl } from "../hooks/HookForwarder.ts";
+import {
+  isRelayHookPath,
+  redactRelayHookUrl,
+  relayRoutedSegments,
+} from "../hooks/HookForwarder.ts";
 import * as RelayDb from "../db.ts";
+import { PortalGrant } from "../portal/PortalGrant.ts";
+import { accountPortal, machinePortal } from "./portalApi.ts";
 
 // Delegated IDs exceed the router's default 100-character limit; match the environment server.
 export const RELAY_HTTP_ROUTER_CONFIG = {
@@ -217,6 +223,9 @@ export const layerOauthCallbackRoute = HttpRouter.add(
 const RELAY_REQUEST_DEADLINE_MS = 9_000;
 /** Allow body reading, upstream wait, and inbox hold; an API-sized deadline would drop held webhooks. */
 const RELAY_HOOK_REQUEST_DEADLINE_MS = 25_000;
+// Code Mode can run for 25 seconds. A management write refreshes the grant, checks
+// the catalog, writes, and reads back. Both callers give the relay 40 seconds.
+const RELAY_PORTAL_DEADLINE_MS = 35_000;
 
 const relayRequestDeadline = <E, R>(
   httpEffect: Effect.Effect<
@@ -282,6 +291,9 @@ const traceRelayHttpRequest = Effect.fnUntraced(function* <E, R>(
   // location above is enough to tell where users are. Hook URLs carry a secret token, so their
   // copy is redacted too, and a webhook sender's trace context is dropped so it cannot pick the
   // trace our relay and environment spans land in. The route still receives the original.
+  const callback =
+    request.url.includes("?") &&
+    relayRoutedSegments(request.url).at(-1)?.toLowerCase() === "callback";
   const spanRequest = request.modify({
     remoteAddress: Option.none(),
     headers: Headers.removeMany(
@@ -290,7 +302,11 @@ const traceRelayHttpRequest = Effect.fnUntraced(function* <E, R>(
         (name) => name.toLowerCase() === "user-agent" || (isHook && SENDER_TRACE_HEADER.test(name)),
       ),
     ),
-    ...(isHook ? { url: redactRelayHookUrl(request.url) } : {}),
+    ...(isHook
+      ? { url: redactRelayHookUrl(request.url) }
+      : callback
+        ? { url: request.url.split("?", 1)[0]! }
+        : {}),
   });
   return yield* HttpMiddleware.tracer(
     annotateRelayEdgeLocation.pipe(
@@ -298,7 +314,11 @@ const traceRelayHttpRequest = Effect.fnUntraced(function* <E, R>(
       Effect.andThen(
         relayRequestDeadline(
           httpEffect.pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request)),
-          isHook ? RELAY_HOOK_REQUEST_DEADLINE_MS : RELAY_REQUEST_DEADLINE_MS,
+          isHook
+            ? RELAY_HOOK_REQUEST_DEADLINE_MS
+            : /^\/v1\/(?:client|environments\/[^/]+)\/gmacko-portal(?:\?|$)/u.test(request.url)
+              ? RELAY_PORTAL_DEADLINE_MS
+              : RELAY_REQUEST_DEADLINE_MS,
         ),
       ),
     ),
@@ -310,10 +330,11 @@ const traceRelayHttpRequest = Effect.fnUntraced(function* <E, R>(
   );
 });
 
-const layerWebhookHeaderRedaction = Layer.effect(
+const layerRelayHeaderRedaction = Layer.effect(
   Headers.CurrentRedactedNames,
   Effect.map(Headers.CurrentRedactedNames, (names) => [
     ...names,
+    "location",
     /signature/i,
     /token/i,
     /secret/i,
@@ -334,7 +355,7 @@ export const traceRelayHttpRequestWith = <E, R, LayerError, LayerRequirements>(
     Effect.provide(
       Layer.merge(
         tracerLayer,
-        layerWebhookHeaderRedaction.pipe(Layer.provide(HttpObservability.layer)),
+        layerRelayHeaderRedaction.pipe(Layer.provide(HttpObservability.layer)),
       ),
     ),
   );
@@ -1135,7 +1156,18 @@ export const layerClientApi = HttpApiBuilder.group(
     const t3Chat = yield* T3ChatAccounts.T3ChatAccounts;
     const tunnelLimits = yield* ManagedTunnelLimits.ManagedTunnelLimits;
     const hostRequests = yield* HostRequests.HostRequests;
+    const portal = yield* PortalGrant;
     return handlers
+      .handle(
+        "gmackoPortal",
+        Effect.fn("relay.api.client.gmackoPortal")(function* ({ payload }) {
+          yield* appendRelayCredentialResponseHeaders;
+          const { userId } = yield* RelayClientPrincipal;
+          return yield* accountPortal(portal, userId, payload).pipe(
+            Effect.catch(() => relayInternalErrorResponse("upstream_unavailable")),
+          );
+        }),
+      )
       .handle(
         "listHostRequests",
         Effect.fn("relay.api.client.listHostRequests")(
@@ -1693,7 +1725,23 @@ export const layerServerApi = HttpApiBuilder.group(
       ),
     );
 
+    const portal = yield* PortalGrant;
+    const links = yield* EnvironmentLinks.EnvironmentLinks;
     return activityHandlers
+      .handle(
+        "gmackoPortal",
+        Effect.fn("relay.api.server.gmackoPortal")(
+          function* ({ params, payload }) {
+            yield* appendRelayCredentialResponseHeaders;
+            const principal = yield* RelayEnvironmentPrincipal;
+            return yield* machinePortal(portal, links, principal, params.environmentId, payload);
+          },
+          Effect.catchTags({
+            PortalGrantError: () => relayInternalErrorResponse("upstream_unavailable"),
+          }),
+          mapRelayCommonApiErrors("not_authorized"),
+        ),
+      )
       .handle(
         "registerManagedEndpointRecovery",
         Effect.fn("relay.api.server.registerManagedEndpointRecovery")(

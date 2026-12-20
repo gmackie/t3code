@@ -1559,6 +1559,15 @@
       }
     ]
   ],
+  "cccc94379e723aa9": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["도구 ", ["count"], "개 사용함"]
+      }
+    ]
+  ],
   "aef5df95b3f3c660": [
     [
       "count",
@@ -3678,15 +3687,6 @@
       "plural",
       {
         "other": ["코드 ", ["count"], "번 검색함"]
-      }
-    ]
-  ],
-  "cccc94379e723aa9": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["도구 ", ["count"], "개 사용함"]
       }
     ]
   ],
@@ -17123,6 +17123,60 @@
   "220a3b2250bb47ef": "Approve this code in ForgeGraph. This page updates once you do.",
   "b5485ddce0cb03be": "Open ",
   "505a2a9deaa8fa0e": "Sign out",
+  "b35682794f0edef1": "연결",
+  "0010f5e691c73936": "액세스",
+  "8de84d7ab5e88855": "포털을 불러오는 중…",
+  "cd3df00908fbfcb7": "변경 사항을 저장하는 중…",
+  "70e246d478e18870": "포털을 불러올 수 없습니다. 로그인 상태를 확인한 후 새로 고치세요.",
+  "e94ef693dd949453": "변경 사항을 확인할 수 없습니다. 다시 시도하기 전에 새로 고침하여 현재 상태를 확인하세요.",
+  "27b239063507d6a6": "운영자가 Gatekeeper 릴리스를 확인할 때까지 클라우드 호출이 일시 중지됩니다.",
+  "346d6ee6daa7005b": "포털을 열어 Gatekeeper에 다시 연결하세요.",
+  "386c6cda64e8c687": "포털을 열어 Gatekeeper에 연결하세요.",
+  "3291d0052af0c591": "활성화된 클라우드 도구는 컴퓨터가 오프라인일 때도 작동합니다.",
+  "4d47d02a75896567": "활성 링크가 있는 승인된 T3 세션만 이 환경에 작업을 보낼 수 있습니다.",
+  "26577d2aeb2ef8c9": "권한을 취소하면 해당 클라이언트가 다시 로그인할 때까지 액세스할 수 없습니다.",
+  "a36b8e312d0b9fb7": "포털의 최근 요청 및 결정입니다.",
+  "3011a0819c5507a6": "사용 가능한 클라우드 연결이 없습니다.",
+  "3ac04fbf42960254": "이 계정에 등록된 환경이 없습니다.",
+  "04836d1519fbb3c7": "검토할 클라이언트 권한이 없습니다.",
+  "cec41fa687d919f3": "최근 활동이 없습니다.",
+  "d5042c871aa6729a": "사용",
+  "e42fd25c651cf773": "사용 안 함",
+  "8e704e4ef8a59c09": [["label"], "의 액세스 권한을 취소할까요?"],
+  "3dc122445054cf19": [["label"], " 활성화할까요?"],
+  "1bab18ac2d5e7e60": [["label"], " 비활성화할까요?"],
+  "c2fa9c6ee2f533a2": "이 클라이언트는 포털을 사용하려면 다시 로그인해야 합니다.",
+  "39b93a9f31590748": "승인된 T3 세션은 활성 링크를 통해 여기에 작업을 보낼 수 있습니다.",
+  "f3ff61f762765672": "포털에서 더 이상 여기에 새 작업을 보내지 않습니다.",
+  "73cf32dcb4068ae5": "권한이 있는 클라이언트가 이 계정에서 승인한 도구를 호출할 수 있게 됩니다.",
+  "6af1775214c29449": "권한이 있는 클라이언트가 이 연결에 더 이상 액세스할 수 없습니다.",
+  "c55b3ad9f49b5275": "포털 관리",
+  "11b484786eb15bbf": "취소됨",
+  "2543655df54b5176": "활성",
+  "b493ac6c51e4c198": "Tools not saved",
+  "583495c7c1217493": "포털과 로컬 T3 도구만 사용",
+  "338f4a10f586b454": "클라우드 연결",
+  "9a4a61a6389b1a4f": "gmacko라는 서버가 이미 있습니다. 포털을 추가하기 전에 해당 서버의 이름을 변경하세요.",
+  "e0ada05bf270b269": "이 컴퓨터가 오프라인이어도 클라우드 도구는 계속 사용할 수 있습니다. 로컬 도구와 인증 정보는 이 컴퓨터에 유지됩니다.",
+  "6674e30c55f8fabe": "머신에 별도 포털을 설정하면 비활성화된 경우에도 공유 로그인보다 우선합니다.",
+  "ab1b16856e63684c": "Gmacko Portal MCP 활성화",
+  "5446c1cb8c11dbe9": "현재 로컬 T3 도구만 사용할 수 있습니다. 클라우드 도구를 사용하려면 포털을 연결하고, 다른 서버를 복원하려면 이 설정을 끄세요.",
+  "1aa432dfc3bd9a6f": "에이전트는 MCP 서버 t3code-gmacko 하나만 사용합니다. 다른 서버와 인증 정보는 저장된 상태로 유지됩니다.",
+  "db9498b0dca22f38": "포털 열기",
+  "111a44209dc6e701": "제거",
+  "b20ca2df8dc67229": "포털 추가",
+  "83c0ee869a988ab2": "Gmacko Portal MCP를 삭제할까요?",
+  "48d0ba283375380e": "별도 로그인을 해제합니다. 공유 포털이 연결되어 있으면 계정에 연결된 머신은 공유 포털을 사용합니다.",
+  "b8d259031207ba68": "Gmacko Portal MCP 편집",
+  "4a8ad1fabcdcfafb": "Gmacko Portal MCP 추가",
+  "a577bdd1ddf70952": "저장한 후 로그인하면 이 환경의 에이전트가 클라우드 도구를 찾고 호출할 수 있습니다.",
+  "ca4c2ed2ec61afb5": "포털 URL",
+  "9a088552ce163c9d": "인증 정보나 쿼리 매개변수가 없는 HTTPS 출처 또는 해당 /mcp 엔드포인트를 입력하세요.",
+  "a3b127c8b7e8360a": "OAuth 클라이언트 ID(선택 사항)",
+  "df12826d089b29c4": "추가 권한",
+  "4d7349f7c7696fb9": "포털 연결 관리",
+  "b5725d1cefd2d555": "환경 보기",
+  "1e321dd6bf2ea05c": "여러 환경 간 작업 조율",
   "375c5642e04914da": [["label"], " returned HTTP ", ["status"]],
   "92cbd4e6af2e291f": ["HTTP ", ["status"], " · ", ["duration"], "ms"],
   "b0edb8fe70593185": ["Failed to reach ", ["label"]],
@@ -18004,7 +18058,6 @@
   "ef0e6fc93fbefb08": ["프로젝트에 ", ["name"], " 추가"],
   "6d08f0285e2bbf34": "폴더 추가",
   "b7820a37d8ff1918": "이 폴더 안의 저장소는 그곳에 생기는 즉시 프로젝트에 포함됩니다. 다른 위치의 저장소를 가져오려면 폴더를 추가하세요.",
-  "111a44209dc6e701": "제거",
   "daafb41c2b3c066f": "작업 영역 파일에 있음",
   "2c5c798252f91fdc": "추가",
   "7e4d1ce9725c2327": "이 프로젝트의 컴퓨터 어디에 있든 저장소나 폴더를 추적합니다.",
@@ -18659,8 +18712,6 @@
   "d2163c2201ff8bd5": "배터리",
   "422555fc3d8132fd": "외부 전원",
   "964dfac8128e3c84": "저전력 모드",
-  "d5042c871aa6729a": "사용",
-  "e42fd25c651cf773": "사용 안 함",
   "8d60a0a27c146cab": "유휴",
   "2cca418a60f63106": "활성",
   "e55b6868eba798d4": "세션",
@@ -19055,7 +19106,6 @@
   "b751a2090c6d9411": "예약된 각 실행 전에 실행됩니다. 종료 코드가 0일 때만 에이전트가 시작됩니다.",
   "a64cd4ce499fb678": "사용",
   "a8fad08ceff4e04f": "비활성화된 작업은 저장된 상태로 유지되지만 실행되지 않습니다.",
-  "b493ac6c51e4c198": "Tools not saved",
   "55db88923c290413": "Could not update tools.",
   "264de0074dc82b2a": ["Edit ", ["value0"]],
   "6b5aadecca829d02": "Add MCP server",
@@ -20844,7 +20894,7 @@
   "2880a29c178f24e6": "Servers added here reach supported agents, next to the servers each agent already loads from its own config.",
   "fcbe439797124da1": "Inherited",
   "25618c7c4e307d35": "Adding or editing servers needs permission to manage providers on this environment.",
-  "d44b4a2cba94c8fc": "Servers you add here are given to Claude, Codex, Cursor, OpenCode, Grok and other ACP\n          agents. Pi, Muse and external OpenCode 1 servers aren't supported. Changes apply to new\n          sessions; use Restart agent session to pick them up in an open thread.",
+  "95750879af533188": "지원되는 에이전트는 t3code-gmacko를 통해 활성화된 서버를 찾습니다. 변경 사항이 표시되지 않으면 에이전트 세션을 다시 시작하세요.",
   "795f6b613f378165": "Remove",
   "9c1700b84322a1b7": "New agent sessions use the environment configuration again, and this project's stored secrets are deleted. To stop using this server, turn off its inherited project switch.",
   "b6cd5b70da4370cc": "New agent sessions stop getting this server, and its stored secrets are deleted.",
@@ -20854,6 +20904,14 @@
   "2d4a1aca2898edb6": "From plugin",
   "b35f3e01cce70c76": "Reset",
   "be53fcb88a74fd09": "Edit",
+  "d4a2be87621b33d3": "포털과 로컬 T3 도구만 사용할 수 있습니다",
+  "ee389f8f8961371d": "다른 서버는 저장되어 있습니다. 다시 사용하려면 각 환경의 MCP 설정에서 포털 전용 모드를 끄세요.",
+  "2ba93709460b4c92": "일부 환경에서는 포털과 로컬 T3 도구만 사용합니다",
+  "0ba3d21b5158cfcc": [
+    "변경 사항은 저장되지만 ",
+    ["environments"],
+    " 환경의 에이전트에는 적용이 보류됩니다."
+  ],
   "e0c6bf2e687a49b1": [
     [
       "count",
@@ -21304,7 +21362,6 @@
   "b5833e5aa46f8faa": "공유 및 액세스",
   "aba29d437ae25c42": "환경설정",
   "6eefc4a4a2fea182": "코드",
-  "b35682794f0edef1": "연결",
   "b9ffed6cd6a28aed": [["label"], " 계정 및 토큰"],
   "867dca6444e71536": [["label"], " 자격 증명"],
   "02c2801b9dccd002": "모든 로컬 파일 커밋하지 않은 변경 사항 편집된 추적 파일 무시된 env 빌드 출력 정리",

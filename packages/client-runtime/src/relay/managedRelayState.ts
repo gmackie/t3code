@@ -1,7 +1,7 @@
 import { msg } from "gt-i18n";
 import { MarkedText, messageFromError, translatableMessage } from "../errors/translatable.ts";
 import type { EnvironmentId } from "@t3tools/contracts";
-import type { RelayHostRequest } from "@t3tools/contracts/relay";
+import type { RelayHostRequest, RelayPortalRequest } from "@t3tools/contracts/relay";
 import { hostKeyThumbprint, hostRequestCode } from "@t3tools/shared/hostRequest";
 import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
 import * as Cause from "effect/Cause";
@@ -226,6 +226,24 @@ function requireSessionClerkToken(
   }
   return readSessionClerkToken(session);
 }
+
+/** A browser receipt and every later grant mutation belong to the session that began the flow. */
+export const requestManagedRelayPortal = Effect.fn(
+  "clientRuntime.managedRelaySession.gmackoPortal",
+)(function* (
+  registry: AtomRegistry.AtomRegistry,
+  session: ManagedRelaySession,
+  payload: RelayPortalRequest,
+) {
+  const current = () => registry.get(managedRelaySessionAtom) === session;
+  if (!current()) return yield* Effect.interrupt;
+  const clerkToken = yield* readSessionClerkToken(session);
+  const claims = yield* decodeRelayJwt(clerkToken);
+  if (!current() || claims.sub !== session.accountId) return yield* Effect.interrupt;
+  const response = yield* ManagedRelay.gmackoPortal({ clerkToken, payload });
+  if (!current()) return yield* Effect.interrupt;
+  return response;
+});
 
 export const deregisterManagedRelayEnvironment = Effect.fn(
   "clientRuntime.managedRelaySession.deregisterEnvironment",

@@ -1,4 +1,5 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { T3_MCP_PORTAL_NAME } from "@t3tools/provider-core/server/mcpSession";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { parseGrepOutput } from "@t3tools/shared/grepOutput";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
@@ -155,10 +156,12 @@ function openCodeCodeModeToolCalls(
   if (typeof completedMetadata !== "object" || completedMetadata === null) return [];
   const toolCalls = (completedMetadata as Record<string, unknown>)["toolCalls"];
   if (!Array.isArray(toolCalls)) return [];
+  const legacyServerName = mcpServerName.replace(T3_MCP_PORTAL_NAME, "t3-code");
   return toolCalls.flatMap((call: unknown, index) => {
     if (typeof call !== "object" || call === null) return [];
     const { tool, status, input } = call as Record<string, unknown>;
-    return tool === `${mcpServerName}.${toolName}` &&
+    return (tool === `${mcpServerName}.${toolName}` ||
+      tool === `${legacyServerName}.${toolName}`) &&
       status === "completed" &&
       typeof input === "object" &&
       input !== null

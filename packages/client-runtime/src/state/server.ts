@@ -2092,6 +2092,10 @@ export function createServerEnvironmentAtoms<R, E>(
         runStream(WS_METHODS.chatGptHandoffSubscribe, input),
       idleTtlMs: 0,
     }),
+    gmackoPortal: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-tools:gmacko-portal",
+      tag: WS_METHODS.agentToolsGmackoPortal,
+    }),
     mcpOAuthStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:agent-tools:oauth-status",
       tag: WS_METHODS.agentToolsOAuthStatus,

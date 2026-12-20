@@ -376,7 +376,7 @@ const make = Effect.gen(function* () {
       const name = record.manifest.mcpServer.name;
       const effective = resolveProjectSettings(yield* currentSettings, input.projectId).settings;
       const entry = effective.mcpServers[name];
-      if (entry === undefined || !entry.enabled || entry.plugin?.id !== input.pluginId) {
+      if (effective.gmackoPortalOnly || !entry?.enabled || entry.plugin?.id !== input.pluginId) {
         return yield* unavailable;
       }
       const server = yield* withT3Callback(record, { name, transport: entry.transport });

@@ -11,6 +11,7 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { GMACKO_SERVER, gmackoPortalConnection } from "@t3tools/client-runtime/gmacko-portal";
 import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { Link } from "@tanstack/react-router";
@@ -43,6 +44,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { GmackoPortalSettings } from "./GmackoPortalSettings";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -100,6 +102,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     serverEnvironment.mcpGatewaySignInStart.permissionAtom(environmentId),
   );
   const configs = settings?.mcpServers ?? {};
+  const portalOnly = settings?.gmackoPortalOnly ?? false;
   const names = new Set(Object.keys(configs));
   // A server just added at an address signs in as soon as its row shows it offers one.
   const [signInNext, setSignInNext] = useState<string | null>(null);
@@ -130,33 +133,46 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
 
   return (
     <SettingsPageContainer>
-      <SettingsSection
-        id="mcp-servers"
-        title={gt`MCP servers`}
-        headerAction={
-          canManage ? (
-            <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
-              <Button size="sm" variant="outline" disabled={!canEdit} onClick={servers.add}>
-                <PlusIcon aria-hidden />
-                <T>Add server</T>
-              </Button>
-            </EditControl>
-          ) : null
+      <GmackoPortalSettings
+        environmentId={environmentId}
+        config={configs[GMACKO_SERVER]}
+        canManage={canManage}
+        canEdit={canEdit}
+        lockedReason={lockedReason(GMACKO_SERVER)}
+        portalOnly={portalOnly}
+        portalOnlyLockedReason={
+          isManagedSettingPath(policy, "gmackoPortalOnly") ? managed : undefined
         }
-      >
-        <McpServerRows
-          environmentId={environmentId}
-          configs={configs}
-          canManage={canManage}
-          canEdit={canEdit}
-          editDisabledReason={editDisabledReason}
-          lockedReason={lockedReason}
-          onEdit={servers.edit}
-          signInNext={signInNext}
-          onSignInNextHandled={() => setSignInNext(null)}
-        />
-      </SettingsSection>
-      {canManage ? (
+      />
+      {!portalOnly ? (
+        <SettingsSection
+          id="mcp-servers"
+          title={gt`MCP servers`}
+          headerAction={
+            canManage ? (
+              <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
+                <Button size="sm" variant="outline" disabled={!canEdit} onClick={servers.add}>
+                  <PlusIcon aria-hidden />
+                  <T>Add server</T>
+                </Button>
+              </EditControl>
+            ) : null
+          }
+        >
+          <McpServerRows
+            environmentId={environmentId}
+            configs={configs}
+            canManage={canManage}
+            canEdit={canEdit}
+            editDisabledReason={editDisabledReason}
+            lockedReason={lockedReason}
+            onEdit={servers.edit}
+            signInNext={signInNext}
+            onSignInNextHandled={() => setSignInNext(null)}
+          />
+        </SettingsSection>
+      ) : null}
+      {!portalOnly && canManage ? (
         <AgentMcpServerRows
           environmentId={environmentId}
           configs={configs}
@@ -169,7 +185,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           onImport={servers.importServer}
         />
       ) : null}
-      {servers.dialog}
+      {portalOnly ? null : servers.dialog}
     </SettingsPageContainer>
   );
 }
@@ -236,7 +252,12 @@ function McpServerRows({
       </>
     );
   }
-  if (query.data.servers.length === 0) {
+  const servers = query.data.servers.filter(
+    (server) =>
+      configs[server.name]?.plugin === undefined &&
+      !(server.name === GMACKO_SERVER && gmackoPortalConnection(configs[server.name])),
+  );
+  if (servers.length === 0) {
     return (
       <>
         {notice}
@@ -254,10 +275,8 @@ function McpServerRows({
     );
   }
 
-  const offImpact = gatewayOffImpact(query.data.enabled, query.data.servers);
-  const { groups, showGroupHeaders } = groupMcpServers(
-    query.data.servers.filter((server) => configs[server.name]?.plugin === undefined),
-  );
+  const offImpact = gatewayOffImpact(query.data.enabled, servers);
+  const { groups, showGroupHeaders } = groupMcpServers(servers);
   const gridCols = canManage ? TOOLS_GRID_ACTIONS : TOOLS_GRID_READONLY;
   const hasTopBanner = offImpact !== null || editDisabledReason !== undefined;
 

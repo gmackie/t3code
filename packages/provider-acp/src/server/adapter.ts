@@ -27,8 +27,6 @@ import {
   type ProviderRequestKind,
   type ProviderThreadId,
   type ProviderUserInputAnswers,
-  mcpServerVariableRecord,
-  type ResolvedMcpServer,
   type RuntimeMode,
   type RuntimeRequestId,
   type ThreadTokenUsageSnapshot,
@@ -54,7 +52,6 @@ import {
   toolOutputImages,
 } from "@t3tools/shared/toolOutput";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -1286,40 +1283,6 @@ const writeAcpMcpCallLauncher = Effect.fn("AcpAdapterV2.writeAcpMcpCallLauncher"
     ),
   );
 });
-/**
- * The user's MCP servers as ACP entries. ACP wants an absolute command, so a bare name
- * like `npx` is looked up on the agent's PATH (sent as typed if not found). Http entries
- * are dropped later for agents that don't advertise http.
- */
-function acpUserMcpServers(
-  servers: ReadonlyArray<ResolvedMcpServer>,
-  resolveCommand: (server: string, command: string) => string,
-): ReadonlyArray<EffectAcpSchema.McpServer> {
-  return servers.map((server) =>
-    server.transport.type === "stdio"
-      ? {
-          // Untyped like T3's own entry: the shape every ACP version accepts.
-          name: server.name,
-          command: resolveCommand(server.name, server.transport.command),
-          args: [...server.transport.args],
-          env: Object.entries(mcpServerVariableRecord(server.transport.env)).map(
-            ([name, value]) => ({ name, value }),
-          ),
-        }
-      : {
-          type: "http" as const,
-          name: server.name,
-          url: server.transport.url,
-          headers: Object.entries(mcpServerVariableRecord(server.transport.headers)).map(
-            ([name, value]) => ({ name, value }),
-          ),
-        },
-  );
-}
-
-function isGatewayRoutedHttpMcpServer(server: ResolvedMcpServer, endpoint: string): boolean {
-  return server.transport.type === "http" && server.transport.url.startsWith(`${endpoint}/up/`);
-}
 
 export function acpMcpContext(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
@@ -1327,48 +1290,19 @@ export function acpMcpContext(
   mcpOverHttp: boolean | undefined,
   deferMcpTools: boolean | "proxy" | undefined,
   callLauncher: string | undefined,
-  resolveCommand: (server: string, command: string) => string = (_server, command) => command,
 ): AcpMcpContext {
   if (session === undefined) {
     return { servers: [], acpServers: [], httpServers: [] };
   }
   const exposure = mcpToolExposureMode(deferMcpTools);
   const bridgeToolExposure = exposure === "deferred-proxy" ? exposure : undefined;
-  // Both lists carry them: an agent that takes T3's server over ACP or HTTP
-  // gets only that list, so the user's servers would otherwise be lost.
-  const userServers = acpUserMcpServers(session.tools?.servers ?? [], resolveCommand);
-  // The MCP gateway serves servers T3 signed in to at `<endpoint>/up/<name>`, with the session's
-  // own bearer. Agents without HTTP MCP drop those, so they reach them through the stdio bridge.
-  const sourceServers = session.tools?.servers ?? [];
-  const isRouted = (server: ResolvedMcpServer) =>
-    isGatewayRoutedHttpMcpServer(server, session.endpoint);
-  const bridgedUserServers: ReadonlyArray<EffectAcpSchema.McpServer> = [
-    ...acpUserMcpServers(
-      sourceServers.filter((server) => !isRouted(server)),
-      resolveCommand,
-    ),
-    ...sourceServers.filter(isRouted).map((server) => ({
-      name: server.name,
-      command: self.command,
-      args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
-      env: [
-        { name: "ELECTRON_RUN_AS_NODE", value: "1" },
-        {
-          name: "T3_ACP_MCP_ENDPOINT",
-          value: server.transport.type === "http" ? server.transport.url : "",
-        },
-        { name: "T3_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
-      ],
-    })),
-  ];
-  // codex-acp 1.2.0 and pi-acp drop injected HTTP servers, so HTTP is opt-in per flavor.
-  // Cua Driver and browser tabs are already stdio servers, so every list carries them like the
-  // user's servers.
+  // ACP selects one transport per session. The portal owns user-configured upstreams.
+  const name = McpProviderSession.T3_MCP_PORTAL_NAME;
   const local = McpProviderSession.localAcpMcpServers(session);
   return {
     servers: [
       {
-        name: "t3-code",
+        name,
         command: self.command,
         args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
         env: [
@@ -1380,20 +1314,15 @@ export function acpMcpContext(
             : [{ name: "T3_ACP_MCP_TOOL_EXPOSURE", value: bridgeToolExposure }]),
         ],
       },
-      ...bridgedUserServers,
       ...local,
     ],
-    acpServers: [
-      { type: "acp", name: "t3-code", serverId: "t3-code" },
-      ...bridgedUserServers,
-      ...local,
-    ],
+    acpServers: [{ type: "acp", name, serverId: name }, ...local],
     httpServers:
       mcpOverHttp === true
         ? [
             {
               type: "http",
-              name: "t3-code",
+              name,
               url: session.endpoint,
               headers: [
                 { name: "Authorization", value: session.authorizationHeader },
@@ -1402,7 +1331,6 @@ export function acpMcpContext(
                   : [{ name: McpProviderSession.MCP_TOOL_EXPOSURE_HEADER, value: exposure }]),
               ],
             },
-            ...userServers,
             ...local,
           ]
         : [],
@@ -2765,50 +2693,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
   yield* mcpSessions.recoversToolResultImages(options.instanceId);
   const { flavor, selfInvocation: self } = options;
   const callLauncher = yield* writeAcpMcpCallLauncher(host.paths.stateDir);
-  const resolveExecutable = yield* SpawnExecutableResolution;
-  const hostPlatform = yield* HostProcess.Platform;
-  const hostEnvironment = yield* HostProcess.Environment;
-  // Absolute paths for the user's stdio servers; one not found is sent as typed.
-  // Each server's own env (a PATH of its own, say) applies to finding its command.
-  const resolveCommands = (session: McpProviderSession.McpProviderSessionConfig | undefined) =>
-    Effect.forEach(
-      (session?.tools?.servers ?? []).flatMap((server) =>
-        server.transport.type === "stdio" ? [{ name: server.name, ...server.transport }] : [],
-      ),
-      ({ name, command, env }) =>
-        Effect.promise(async () => {
-          try {
-            const environment = {
-              ...hostEnvironment,
-              ...options.environment,
-              ...mcpServerVariableRecord(env),
-            };
-            return [
-              name,
-              (await resolveExecutable(command, hostPlatform, environment)) ?? command,
-            ] as const;
-          } catch {
-            return [name, command] as const;
-          }
-        }),
-    ).pipe(Effect.map((pairs) => new Map(pairs)));
-  const readMcpContext = (threadId: ThreadId | null) =>
-    threadId === null
-      ? Effect.succeed(
-          acpMcpContext(undefined, self, flavor.mcpOverHttp, flavor.deferMcpTools, callLauncher),
-        )
-      : Effect.gen(function* () {
-          const session = yield* mcpSessions.read(threadId);
-          const commands = yield* resolveCommands(session);
-          return acpMcpContext(
-            session,
-            self,
-            flavor.mcpOverHttp,
-            flavor.deferMcpTools,
-            callLauncher,
-            (server, command) => commands.get(server) ?? command,
-          );
-        });
+  const readMcpContext = Effect.fnUntraced(function* (threadId: ThreadId | null) {
+    const session = threadId === null ? undefined : yield* mcpSessions.read(threadId);
+    return acpMcpContext(session, self, flavor.mcpOverHttp, flavor.deferMcpTools, callLauncher);
+  });
   const driver = flavor.driver;
   const continuationRequests = options.continuationRequests;
 
@@ -7059,44 +6947,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               completedAt: now,
               updatedAt: now,
             },
-          });
-        });
-
-        /**
-         * The runtime leaves unbridged http servers out for an agent that does not accept http.
-         * Said once per native session, and again when the skipped set changes.
-         */
-        const noticedSkippedMcpServers = new Map<string, string>();
-        const emitSkippedMcpServersNotice = Effect.fnUntraced(function* (context: ActiveAcpTurn) {
-          const setup = yield* Ref.get(activeSessionSetup);
-          if (
-            setup === null ||
-            (setup.acceptsHttpMcpServers ??
-              AcpSessionRuntime.acceptsHttpMcpServers(setup.initializeResult))
-          ) {
-            return;
-          }
-          const session = yield* mcpSessions.read(context.input.threadId);
-          const names =
-            session === undefined
-              ? []
-              : (session.tools?.servers ?? [])
-                  .filter(
-                    (server) =>
-                      server.transport.type === "http" &&
-                      !isGatewayRoutedHttpMcpServer(server, session.endpoint),
-                  )
-                  .map((server) => server.name);
-          const key = names.join("\n");
-          if (key === (noticedSkippedMcpServers.get(context.nativeThreadId) ?? "")) return;
-          noticedSkippedMcpServers.set(context.nativeThreadId, key);
-          if (names.length === 0) return;
-          yield* emitNotice(context, {
-            severity: "warning",
-            // The row shows one truncated line, so the names come first.
-            title: `MCP servers skipped: ${names.join(", ")}`,
-            description:
-              "This agent does not accept MCP servers that connect over HTTP, so T3 Code left them out of this session. Local command servers and signed-in servers routed through the Labs MCP gateway still work.",
           });
         });
 
@@ -12471,7 +12321,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               createdAt: startedAt,
               updatedAt: startedAt,
             });
-            yield* emitSkippedMcpServersNotice(context);
             if (followsAgentWorkState)
               yield* runtimeCallbackPermit.withPermit(syncNativeChildren(context));
             if (

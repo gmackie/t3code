@@ -494,6 +494,12 @@ describe("McpAppRequests plugin panels", () => {
       const plugins = yield* McpPlugins.McpPlugins;
       const settings = yield* ServerSettings.ServerSettingsService;
 
+      yield* settings.updateSettings({ gmackoPortalOnly: true });
+      assert.equal(yield* reason(requests.openPanel(source)), "plugin-unavailable");
+      assert.isTrue((yield* settings.getSettings).mcpServers.fixture?.enabled);
+      yield* settings.updateSettings({ gmackoPortalOnly: false });
+      assert.equal((yield* requests.openPanel(source)).status, "ready");
+
       yield* plugins.setEnabled(pluginId, false);
       assert.equal(yield* reason(requests.openPanel(source)), "plugin-unavailable");
       assert.isFalse((yield* settings.getSettings).mcpServers.fixture?.enabled);
