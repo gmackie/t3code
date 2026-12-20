@@ -1,4 +1,3 @@
-import { useAuth } from "@clerk/expo";
 import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
@@ -12,21 +11,23 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { WelcomeIntro } from "../../components/ui/WelcomeIntro";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { environmentCatalog } from "../../connection/catalog";
+import { cloudAuthMode, useCloudAuth } from "../cloud/cloudAuth";
 
 export function WelcomeRouteScreen() {
   const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const signIn = gt`Sign in to ${{ product: "T3 Connect" }}`;
+  const product = cloudAuthMode === "oidc" ? "gmackonnect" : "T3 Connect";
+  const signIn = gt`Sign in to ${{ product }}`;
   const pair = gt`Connect locally instead`;
   const focused = useIsFocused();
-  const { isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const { isSignedIn } = useCloudAuth();
   const paired = useAtomValue(
     environmentCatalog.catalogValueAtom,
     (catalog) => catalog.entries.size > 0,
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Clerk and pairing finish outside this screen. Leave any link or subsequent setup sheet in control.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Account sign-in and pairing finish outside this screen. Leave any link or subsequent setup sheet in control.
   useEffect(() => {
     if (focused) {
       if (isSignedIn || paired) navigation.goBack();
