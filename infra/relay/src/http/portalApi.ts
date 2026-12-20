@@ -5,6 +5,7 @@ import {
   type RelayEnvironmentPrincipal,
   type RelayPortalMachineRequest,
   type RelayPortalRequest,
+  type RelayPortalScheme,
 } from "@t3tools/contracts/relay";
 import {
   decodePortalStatus,
@@ -13,6 +14,7 @@ import {
   portalUpdate,
 } from "@t3tools/shared/gmackoPortalAdmin";
 import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Schema from "effect/Schema";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -143,6 +145,52 @@ export const machinePortal = Effect.fn("relay.portal.machine")(function* (
   return { version: request.version, result };
 });
 
+const callbackHeaders = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
+
+// WebKit applies the consent form's form-action policy across redirects. End the
+// form navigation on HTTPS before handing the one-use receipt to the native app.
+function portalReturnPage(scheme: typeof RelayPortalScheme.Type, receipt: string) {
+  const nonce = Base64Url.encode(crypto.getRandomValues(new Uint8Array(18)));
+  const href = `${scheme}://callback?receipt=${encodeURIComponent(receipt)}`;
+  return HttpServerResponse.text(
+    `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Return to T3 Code</title>
+<style nonce="${nonce}">
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { margin: 0; min-height: 100svh; display: grid; place-items: center; }
+  main { max-width: 22rem; padding: 2rem; text-align: center; }
+  h1 { font-size: 1.5rem; letter-spacing: -.03em; margin: 0; }
+  p { margin: .5rem 0 1.5rem; color: light-dark(#52525b, #a1a1aa); }
+  a { display: inline-block; padding: .75rem 1.25rem; border-radius: .75rem;
+      font-weight: 600; color: Canvas; background: CanvasText; text-decoration: none; }
+</style>
+</head>
+<body>
+<main>
+<h1>Finish signing in</h1>
+<p>If T3 Code doesn’t open automatically, use the link below to finish connecting your portal.</p>
+<a id="return" href="${href}">Return to T3 Code</a>
+</main>
+<script nonce="${nonce}">
+  history.replaceState(null, "", location.pathname);
+  location.replace(document.getElementById("return").getAttribute("href"));
+</script>
+</body>
+</html>`,
+    {
+      contentType: "text/html; charset=utf-8",
+      headers: {
+        ...callbackHeaders,
+        "content-security-policy": `default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'`,
+      },
+    },
+  );
+}
+
 export const layerPortalApi = HttpApiBuilder.group(
   RelayApi,
   "portalCallback",
@@ -150,10 +198,9 @@ export const layerPortalApi = HttpApiBuilder.group(
     const grant = yield* PortalGrant;
     return handlers.handleRaw("complete", ({ request }) => {
       const query = new URL(request.url, "https://relay.local").searchParams;
-      const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
       const failure = HttpServerResponse.text("Return to T3 Code and try signing in again.", {
         status: 400,
-        headers,
+        headers: callbackHeaders,
       });
       if (
         query.has("error") ||
@@ -169,11 +216,7 @@ export const layerPortalApi = HttpApiBuilder.group(
         .pipe(
           Effect.match({
             onFailure: () => failure,
-            onSuccess: ({ scheme, receipt }) =>
-              HttpServerResponse.redirect(
-                `${scheme}://callback?receipt=${encodeURIComponent(receipt)}`,
-                { headers },
-              ),
+            onSuccess: ({ scheme, receipt }) => portalReturnPage(scheme, receipt),
           }),
         );
     });

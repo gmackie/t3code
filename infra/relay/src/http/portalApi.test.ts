@@ -193,7 +193,7 @@ it.effect(
 
 // The HTTP handler runs in a separate runtime. Both sides must use the same clock.
 it.live(
-  "redirects only a single valid OAuth callback to the app and keeps the code out of the response",
+  "ends the consent form redirect chain and returns a single-use receipt to the initiating app",
   () =>
     Effect.gen(function* () {
       const { portal, start } = yield* portalFixture;
@@ -228,16 +228,34 @@ it.live(
         expect(failure.headers.has("location")).toBe(false);
         expect(yield* Effect.promise(() => failure.text())).not.toContain(attempt.code);
       }
-      const redirect = yield* request(query);
-      expect(redirect.status).toBeGreaterThanOrEqual(300);
-      expect(redirect.status).toBeLessThan(400);
-      const location = redirect.headers.get("location")!;
-      expect(location).toMatch(/^t3code-gmacko:\/\/callback\?receipt=[\w-]{43}$/u);
-      expect(redirect.headers.get("cache-control")).toBe("no-store");
-      const receipt = new URL(location).searchParams.get("receipt")!;
+      const page = yield* request(query);
+      expect(page.status).toBe(200);
+      expect(page.headers.has("location")).toBe(false);
+      expect(page.headers.get("content-type")).toContain("text/html");
+      expect(page.headers.get("cache-control")).toBe("no-store");
+      expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+      const csp = page.headers.get("content-security-policy");
+      expect(csp).toContain("default-src 'none'");
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(csp).toContain("base-uri 'none'");
+      const html = yield* Effect.promise(() => page.text());
+      expect(html).not.toContain(attempt.code);
+      expect(html).not.toContain(attempt.state);
+      const nonce = /<script nonce="([^"]+)">/u.exec(html)?.[1];
+      expect(nonce).toBeTruthy();
+      expect(csp).toContain(`script-src 'nonce-${nonce}'`);
+      const links = Array.from(html.matchAll(/href="([^"]+)"/gu), (match) => match[1]);
+      expect(links).toEqual([
+        expect.stringMatching(/^t3code-gmacko:\/\/callback\?receipt=[\w-]{43}$/u),
+      ]);
+      const receipt = new URL(links[0]!).searchParams.get("receipt")!;
+      expect((yield* request(query)).status).toBe(400);
       expect(
         (yield* accountPortal(portal, cloudUserId, { action: "finish", receipt })).version,
       ).toBeTruthy();
-      expect((yield* request(query)).status).toBe(400);
+      expect(
+        (yield* Effect.flip(accountPortal(portal, cloudUserId, { action: "finish", receipt })))
+          .reason,
+      ).toBe("expired");
     }).pipe(Effect.scoped),
 );
