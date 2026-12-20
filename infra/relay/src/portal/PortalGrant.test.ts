@@ -2,12 +2,52 @@ import { expect, it } from "@effect/vitest";
 import { eq } from "drizzle-orm";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { relayPortalGrants, relayPortalSignIns } from "../persistence/schema.ts";
 import { portalFixture as fixture, config, issuer, message } from "./portalTestFixture.ts";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+it.effect("starts OAuth on Workers without following or consuming an upstream redirect", () =>
+  Effect.gen(function* () {
+    const { service, db } = yield* fixture;
+    const http = yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer));
+    const portal = yield* service(config, http);
+    const requests: Request[] = [];
+    const redirect = Response.json(
+      { client_id: "untrusted" },
+      {
+        status: 307,
+        headers: { location: "https://other.example/register" },
+      },
+    );
+    const begin = portal.begin("alice", "t3code-gmacko").pipe(
+      Effect.provideService(FetchHttpClient.Fetch, (input, init) => {
+        const request = new Request(input, init);
+        requests.push(request);
+        if (request.redirect === "error") {
+          return Promise.reject(new TypeError("Workers only accepts follow or manual"));
+        }
+        return Promise.resolve(
+          requests.length === 1
+            ? redirect
+            : Response.json({ client_id: "registered" }, { status: 201 }),
+        );
+      }),
+    );
+    expect((yield* Effect.flip(begin)).reason).toBe("unavailable");
+    expect(redirect.bodyUsed).toBe(false);
+    expect(yield* Effect.promise(() => db.select().from(relayPortalSignIns))).toEqual([]);
+    expect((yield* begin).authorizationUrl).toContain(issuer + "/authorize?");
+    expect(requests.map((request) => [request.url, request.redirect])).toEqual([
+      [issuer + "/register", "manual"],
+      [issuer + "/register", "manual"],
+    ]);
+  }),
+);
 
 it.effect(
   "binds state, PKCE and one-time receipts to the initiating account without storing secrets in the clear",

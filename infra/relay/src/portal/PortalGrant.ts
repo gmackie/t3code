@@ -127,12 +127,14 @@ const make = Effect.gen(function* () {
     );
     const response = yield* client.execute(request).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, {
-        redirect: "error",
+        // Workers only supports follow and manual. Never forward credentials to a redirect.
+        redirect: "manual",
         cache: "no-store",
       }),
       Effect.timeout(url === resource ? "35 seconds" : "8 seconds"),
       Effect.mapError(unavailable),
     );
+    if (response.status >= 300 && response.status < 400) return yield* unavailable();
     if (url === issuer + "/revoke" && response.status === 200) return null;
     const value = yield* response.json.pipe(
       Effect.timeout("8 seconds"),
