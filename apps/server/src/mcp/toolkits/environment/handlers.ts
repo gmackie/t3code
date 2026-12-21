@@ -478,9 +478,11 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         if (current.enabled === null) {
           return yield* new OrchestratorMcpFailure({
             code: "capability_denied",
-            message: entry.enabled
-              ? "This portal sign-in cannot change tools. Sign in again with Manage portal connections selected."
-              : "The connection is off. The person can turn it on in Manage portal → Tools.",
+            message: !entry.enabled
+              ? "The connection is off. The person can turn it on in Manage portal → Tools."
+              : portal.canManageTools
+                ? "This portal does not report paused tools, so T3 cannot change them. Update the portal."
+                : "This portal sign-in cannot change tools. Sign in again with Manage portal connections selected.",
           });
         }
         if (current.enabled === enabled) return portalView(portal, connection);

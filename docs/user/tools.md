@@ -97,7 +97,8 @@ you link later, can use the tools you allow without another portal sign-in.
    still needs permission from Gatekeeper. Refresh after an interrupted change.
    You can also ask an agent in Full Access and Default mode to list a connection's tools or
    turn one on or off. Turning a tool off applies at once. Before turning one on, T3 Code asks
-   you in the thread, and the agent cannot answer for you. Only tools listed under the
+   you in the thread, and the agent cannot answer for you. This works in Claude and Codex threads;
+   other agents can only turn tools off. Only tools listed under the
    connection can be turned on. A tool missing there needs a Gatekeeper and Nathan review first.
 3. Ask the agent to search for a cloud tool. In `t3code-gmacko`, the agent can use
    `gmacko.portal_search_tools`, inspect the schema with `gmacko.portal_describe`, then use

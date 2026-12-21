@@ -1917,6 +1917,7 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
   const dispatch = (
     payload: unknown,
     batch: boolean,
+    asked?: Ref.Ref<McpSchema.InputRequired | undefined>,
   ): Effect.Effect<McpSchema.CallToolResult, McpSchema.InternalError | McpSchema.InvalidParams> =>
     Effect.withFiber((fiber) => {
       const invocation = Context.getOrUndefined(
@@ -1987,19 +1988,6 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
           }),
         );
       }
-      // The stand-in client below cannot ask, so its approval would read as a decline.
-      if (
-        name === "t3_portal_tool_update" &&
-        sessionless &&
-        (rawArgs as Record<string, unknown> | undefined)?.enabled === true
-      ) {
-        return Effect.fail(
-          new McpSchema.InvalidParams({
-            message:
-              "This client cannot ask the person to approve turning on a portal tool. Ask them to turn it on in mobile Settings → Agents → Gmacko Portal MCP → Manage portal → Tools.",
-          }),
-        );
-      }
       const requestContext = Context.getOrUndefined(fiber.context, McpSchema.McpRequestContext);
       const client =
         Context.getOrUndefined(fiber.context, McpSchema.McpServerClient) ??
@@ -2022,6 +2010,12 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
         })
         .pipe(
           Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.provideService(
+            McpClientInput.ForwardedRequest,
+            sessionless && asked && requestContext
+              ? { context: requestContext, request: asked }
+              : undefined,
+          ),
           Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
           Effect.catch(
             (
@@ -2066,7 +2060,13 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
       annotations: { readOnlyHint: false, openWorldHint: true },
     }),
     annotations,
-    handle: (payload) => dispatch(payload, false),
+    handle: (payload) => {
+      const asked = Ref.makeUnsafe<McpSchema.InputRequired | undefined>(undefined);
+      // A sessionless client can only be asked through this call's own answer.
+      return dispatch(payload, false, asked).pipe(
+        Effect.map((result) => Ref.getUnsafe(asked) ?? result),
+      );
+    },
   });
   yield* server.addTool({
     tool: new McpSchema.Tool({
