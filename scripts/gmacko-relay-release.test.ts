@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
-import { validateReceipt, verifyServing } from "./gmacko-relay-release.ts";
+import { selectMergedChange, validateReceipt, verifyServing } from "./gmacko-relay-release.ts";
 
 const worker = {
   workerName: "test-worker",
@@ -28,6 +28,21 @@ const pr = {
   targets: { [lane.targetId]: { outcome: "would_credit", proof: "exact" } },
 };
 const plan = { dryRun: true, refusals: [], targets: [lane], report: { prs: [pr] } };
+
+it.effect("the branch tip cannot claim a PR receipt or hide ambiguous merges", () =>
+  Effect.gen(function* () {
+    const merge = { ...current, sourceBranch: "relay-fix", targetBranch: "custom-local" };
+    const branch = { ...merge, id: prior.id, sourceBranch: "custom-local" };
+    const select = (...changesets: ReadonlyArray<typeof merge>) =>
+      selectMergedChange(JSON.stringify({ changesets }), current.headSha);
+    assert.deepStrictEqual(yield* select(branch, merge), current);
+    assert.deepStrictEqual(yield* select(merge), current);
+    yield* Effect.flip(select(branch));
+    yield* Effect.flip(select(merge, { ...merge, id: prior.id, sourceBranch: "another-fix" }));
+    yield* Effect.flip(select({ ...merge, headSha: prior.headSha }));
+    yield* Effect.flip(select({ ...merge, targetBranch: "main" }));
+  }),
+);
 
 it.effect("only accepts a scoped plan for the intended healthy production release", () =>
   Effect.gen(function* () {
