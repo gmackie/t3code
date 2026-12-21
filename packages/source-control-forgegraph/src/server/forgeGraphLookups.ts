@@ -90,8 +90,7 @@ export const make = Effect.gen(function* () {
         ),
       );
 
-  /** Runs `fallback` where the server answered that it has no such route or record. */
-  const orOnMissing =
+  const orOnStatus =
     <A, R>(
       statuses: ReadonlyArray<number>,
       fallback: Effect.Effect<A, ForgeGraphApi.ForgeGraphApiError, R>,
@@ -238,7 +237,7 @@ export const make = Effect.gen(function* () {
       return { pulls, truncated: cursor !== null } satisfies ForgeGraphPullPage;
     },
     (effect, operation, repository, state, limit) =>
-      effect.pipe(orOnMissing([400], listByApp(operation, repository, state, limit))),
+      effect.pipe(orOnStatus([400], listByApp(operation, repository, state, limit))),
   );
 
   /** An older server's branch lookup: the app's changesets on one branch, read in full. */
@@ -291,7 +290,7 @@ export const make = Effect.gen(function* () {
       return page.prs.filter((pull) => pull.sourceBranch === branch).slice(0, limit);
     },
     (effect, operation, repository, branch, state, limit) =>
-      effect.pipe(orOnMissing([400], branchByApp(operation, repository, branch, state, limit))),
+      effect.pipe(orOnStatus([400], branchByApp(operation, repository, branch, state, limit))),
   );
 
   /** An older server's number lookup, through the app's listing. */
@@ -331,7 +330,7 @@ export const make = Effect.gen(function* () {
       },
       Json.ForgeGraphPull,
     ).pipe(
-      orOnMissing(
+      orOnStatus(
         [404],
         Cache.get(changesetIds, `${repository.toLowerCase()}#${number}`).pipe(
           Effect.flatMap((id) => pullById(operation, id)),
@@ -401,10 +400,15 @@ export const make = Effect.gen(function* () {
     (pull: Json.NumberedPull) => {
       const sha = pull.headSha;
       if (!sha) return Effect.succeed(null);
+      const state = Json.stateOf(pull);
+      const path = `/fg/prs/${encodeURIComponent(pull.id)}/checks`;
       return read(
         {
           operation: "readPullChecks",
-          path: `/fg/prs/${encodeURIComponent(pull.id)}/checks?${new URLSearchParams({ sha })}`,
+          path:
+            state === "open"
+              ? `${path}?${new URLSearchParams({ sha })}`
+              : `${path}/history?${new URLSearchParams({ sha, state })}`,
         },
         Json.ForgeGraphPullChecks,
       ).pipe(
@@ -425,8 +429,17 @@ export const make = Effect.gen(function* () {
 
   const pullChecks = (operation: string, repository: string, pull: Json.NumberedPull) => {
     const legacy = gate(operation, repository, pull.headSha);
-    if (pull.prBackend === "native" || Json.stateOf(pull) !== "open") return legacy;
-    return Cache.get(checks, pull).pipe(asOperation(operation), orOnMissing([404], legacy));
+    if (pull.prBackend === "native") return legacy;
+    const result = Cache.get(checks, pull).pipe(asOperation(operation), orOnStatus([404], legacy));
+    if (Json.stateOf(pull) === "open") return result;
+    // An old merge may only record the merge SHA. Keep the PR readable without
+    // attributing the app's gate or an optimistic summary to an unverified head.
+    return result.pipe(
+      orOnStatus(
+        [409, 503],
+        Effect.succeed<Json.ForgeGraphGate | null>({ status: "none", builds: [] }),
+      ),
+    );
   };
 
   return {

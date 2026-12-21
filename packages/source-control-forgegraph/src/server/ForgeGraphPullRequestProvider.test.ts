@@ -293,6 +293,57 @@ describe("ForgeGraphPullRequestProvider", () => {
     }),
   );
 
+  it.effect("shows the original Forgejo jobs after merge or closure, even without an app", () =>
+    Effect.gen(function* () {
+      const job = "https://git.forgegraf.com/gmackie/t3code/actions/runs/1773/jobs/1";
+      for (const state of ["merged", "closed"] as const) {
+        const merged = state === "merged";
+        const { result, fake } = yield* run(
+          {
+            "GET /fg/prs/by-number": detail({ status: state, ci: merged ? "fail" : "pass" }),
+            "GET /fg/prs/cs-33/checks/history": (request: SentRequest) => {
+              assert.strictEqual(request.query.get("sha"), head);
+              assert.strictEqual(request.query.get("state"), state);
+              return [
+                200,
+                {
+                  headSha: head,
+                  status: merged ? "pass" : "fail",
+                  builds: [
+                    {
+                      id: "forgejo:product",
+                      pipelineName: "Product",
+                      status: merged ? "passed" : "failed",
+                      runUrl: job,
+                    },
+                  ],
+                },
+              ];
+            },
+          },
+          (provider) =>
+            Effect.gen(function* () {
+              const summary = yield* provider.getChangeRequestSummary!(target);
+              const detail = yield* provider.getChangeRequest(target);
+              const checks = yield* provider.getChangeRequestChecks!(target);
+              return { summary, detail, checks };
+            }),
+        );
+        assert.strictEqual(result.summary.checksState, merged ? "passing" : "failing");
+        assert.strictEqual(result.detail.checksState, result.summary.checksState);
+        assert.strictEqual(result.checks.state, state);
+        assert.deepStrictEqual(result.checks.checks, result.detail.checks);
+        assert.deepStrictEqual(
+          result.detail.checks.map((c) => [c.name, c.status, c.url]),
+          [["Product", merged ? "success" : "failure", job]],
+        );
+        assert.isFalse(
+          fake.sent.some((r) => r.path === "/fg/ci/gate" || r.path.endsWith("/checks")),
+        );
+      }
+    }),
+  );
+
   it.effect("seeds and refreshes a watch from all checks on the PR head, without an app", () =>
     Effect.gen(function* () {
       const job = "https://git.forgegraf.com/gmackie/t3code/actions/runs/25/jobs/11";
@@ -351,12 +402,17 @@ describe("ForgeGraphPullRequestProvider", () => {
     "refuses a stale checks response or conflict without consulting the deployment gate",
     () =>
       Effect.gen(function* () {
-        for (const status of [200, 409, 503]) {
+        for (const [state, route, status] of [
+          ["open", "checks", 200],
+          ["open", "checks", 409],
+          ["open", "checks", 503],
+          ["merged", "checks/history", 200],
+        ] as const) {
           const { fake } = yield* run(
             {
               ...repositoryRoutes,
-              "GET /fg/prs/by-number": detail({ ci: "pass" }),
-              "GET /fg/prs/cs-33/checks": () => [
+              "GET /fg/prs/by-number": detail({ status: state, ci: "pass" }),
+              [`GET /fg/prs/cs-33/${route}`]: () => [
                 status,
                 { headSha: "older", status: "pass", builds: [] },
               ],
@@ -367,6 +423,36 @@ describe("ForgeGraphPullRequestProvider", () => {
           assert.isFalse(fake.sent.some((r) => r.path === "/fg/ci/gate"));
         }
       }),
+  );
+
+  it.effect("keeps history readable without showing a green gate for unverifiable jobs", () =>
+    Effect.gen(function* () {
+      for (const status of [404, 409, 503]) {
+        const { result, fake } = yield* run(
+          {
+            ...repositoryRoutes,
+            "GET /fg/prs/by-number": detail({ status: "merged", ci: "pass" }),
+            "GET /fg/prs/cs-33/checks/history": () => [status, {}],
+            "GET /fg/ci/gate": {
+              status: "pass",
+              builds: [{ id: "build", pipelineName: "Legacy", status: "passed" }],
+            },
+          },
+          (provider) => provider.getChangeRequest(target),
+        );
+        const oldServer = status === 404;
+        assert.strictEqual(result.state, "merged");
+        assert.strictEqual(
+          fake.sent.some((r) => r.path === "/fg/ci/gate"),
+          oldServer,
+        );
+        assert.strictEqual(result.checksState, oldServer ? "passing" : undefined);
+        assert.deepStrictEqual(
+          result.checks.map((check) => check.name),
+          oldServer ? ["Legacy"] : [],
+        );
+      }
+    }),
   );
 
   it.effect(
