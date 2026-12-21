@@ -2,12 +2,18 @@ import { useAtomValue } from "@effect/atom-react";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
-import * as Effect from "effect/Effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
-import { makeEnvironmentHttpApiClient } from "@t3tools/client-runtime/rpc";
-import { createExpoPushRegistration, type ExpoPushConnection } from "./expoPushRegistration";
+import { createEnvironmentCommand } from "@t3tools/client-runtime/state/runtime";
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { clearExpoPush, registerExpoPush } from "./expoPushHttp";
+import {
+  createDevicePushTokenSource,
+  createExpoPushRegistration,
+  type ExpoPushConnection,
+} from "./expoPushRegistration";
 import { runtime } from "../../lib/runtime";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
@@ -35,25 +41,16 @@ export function useExpoPushStatus() {
   return useSyncExternalStore(subscribe, () => status);
 }
 
-async function register(connection: ExpoPushConnection, token: string | null) {
-  if (!connection.bearerToken) throw new Error("Push registration requires a paired connection.");
-  await runtime.runPromise(
-    Effect.gen(function* () {
-      const client = yield* makeEnvironmentHttpApiClient(connection.httpBaseUrl);
-      yield* client.notifications
-        .register({
-          headers: { authorization: `Bearer ${connection.bearerToken}` },
-          payload: { token },
-        })
-        .pipe(
-          Effect.catchTags({
-            EnvironmentAuthInvalidError: (error) =>
-              token === null ? Effect.void : Effect.fail(error),
-          }),
-          Effect.timeout("15 seconds"),
-        );
-    }),
+const registerPush = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "expo-push:register",
+  execute: registerExpoPush,
+});
+
+async function register({ environmentId }: ExpoPushConnection, token: string | null) {
+  const credentials = await runtime.runPromise(
+    registerPush.run(appAtomRegistry, { environmentId, input: token }),
   );
+  return { environmentId, ...credentials };
 }
 
 type ExpoPushState = {
@@ -66,10 +63,14 @@ function startExpoPushSync(readLatest: () => ExpoPushState) {
   let disposed = false;
   let running = false;
   let again = false;
-  const synchronize = createExpoPushRegistration(register, {
-    read: () => SecureStore.getItemAsync("t3code.expo-push.registrations"),
-    write: (value) => SecureStore.setItemAsync("t3code.expo-push.registrations", value),
-  });
+  const synchronize = createExpoPushRegistration(
+    register,
+    {
+      read: () => SecureStore.getItemAsync("t3code.expo-push.registrations"),
+      write: (value) => SecureStore.setItemAsync("t3code.expo-push.registrations", value),
+    },
+    (connection) => runtime.runPromise(clearExpoPush(connection)),
+  );
   const synchronizeOnce = async (current: ExpoPushState & { readonly enabled: boolean }) => {
     publishStatus({ pending: true, registered: 0, failed: 0 });
     let token: string | null = null;
@@ -83,8 +84,10 @@ function startExpoPushSync(readLatest: () => ExpoPushState) {
             importance: Notifications.AndroidImportance.DEFAULT,
           });
         const permission = await Notifications.getPermissionsAsync();
-        if (permission.granted)
-          token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+        if (permission.granted) {
+          const devicePushToken = await deviceTokens.read(Notifications.getDevicePushTokenAsync);
+          token = (await Notifications.getExpoPushTokenAsync({ projectId, devicePushToken })).data;
+        }
       }
       const result = await synchronize(current.savedConnectionsById, token);
       if (!disposed) publishStatus({ pending: false, ...result });
@@ -98,31 +101,32 @@ function startExpoPushSync(readLatest: () => ExpoPushState) {
     }
   };
   const drain = async () => {
-    while (again && !disposed) {
-      again = false;
-      const current = readLatest();
-      if (current.enabled === null) continue;
-      await synchronizeOnce({ ...current, enabled: current.enabled });
+    try {
+      while (again && !disposed) {
+        again = false;
+        const current = readLatest();
+        if (current.enabled === null) continue;
+        await synchronizeOnce({ ...current, enabled: current.enabled });
+      }
+    } finally {
+      running = false;
     }
   };
   const refresh = () => {
     again = true;
     if (running) return;
     running = true;
-    void drain().then(
-      () => {
-        running = false;
-      },
-      () => {
-        running = false;
-      },
-    );
+    void drain();
   };
+  const deviceTokens = createDevicePushTokenSource(refresh);
   refresh();
   const foreground = AppState.addEventListener("change", (state) => {
-    if (state === "active") refresh();
+    if (state === "active") {
+      deviceTokens.invalidate();
+      refresh();
+    }
   });
-  const tokenChange = Notifications.addPushTokenListener(refresh);
+  const tokenChange = Notifications.addPushTokenListener(deviceTokens.observe);
   return {
     refresh,
     dispose: () => {

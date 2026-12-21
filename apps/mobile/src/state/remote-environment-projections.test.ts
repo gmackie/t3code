@@ -119,6 +119,21 @@ describe("remote environment projections", () => {
     expect(harness.registry.get(secondConsumer)).toBe(rotated);
     expect(harness.registry.get(otherConsumer)).toBe(otherInitial);
 
+    harness.registry.set(
+      harness.preparedConnectionAtom(ENVIRONMENT_ID),
+      Option.some({
+        ...prepared(ENVIRONMENT_ID, "paired", "unused"),
+        httpAuthorization: { _tag: "Dpop", accessToken: "key-bound", expiresAtEpochMs: 1000 },
+      }),
+    );
+    const paired = harness.registry.get(firstConsumer);
+    expect(paired).toMatchObject({
+      authenticationMethod: "dpop",
+      bearerToken: null,
+      dpopAccessToken: "key-bound",
+    });
+    expect(paired?.relayManaged).toBeUndefined();
+
     harness.registry.set(harness.preparedConnectionAtom(ENVIRONMENT_ID), Option.none());
     harness.registry.set(
       harness.presentationAtom(ENVIRONMENT_ID),
