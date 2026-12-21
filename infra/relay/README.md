@@ -75,10 +75,16 @@ dependencies represented at their boundary rather than mocking internal behavior
 
 ## GMACKO production API
 
-Use the GMACKO release command for `relay.gmac.io`. Running raw `alchemy deploy --include Api`
-bypasses receipt reporting. Deployments remain manual. The command records each successful
-upload in ForgeGraph, verifies the sole serving version and live health, then requests signed
-Kanbanger receipts for the affected merges. It does not release desktop or mobile builds.
+Use the GMACKO release command for `relay.gmac.io`. The production stack refuses direct
+Alchemy writes, including the package deploy script, forced updates and `--include Api`.
+For a read-only preview, run `alchemy plan --stage prod --include Api` from this directory
+with the production CLI and settings. State reads and ordinary preview stages remain available.
+
+The release command verifies the source and prepares a private copy of the stack. Only its
+Alchemy child can consume the single-use permit for that copy. The command checks the new
+serving version and live health, records the upload in ForgeGraph and requests signed
+Kanbanger receipts for the affected merges. This guard applies to the current stack.
+Old copies and direct Cloudflare uploads require separate controls on write credentials.
 
 Run from a clean checkout of the current `custom-local` tip with full Git history, Node,
 workspace dependencies, authenticated Forge and Wrangler CLIs, and the production Alchemy
@@ -107,7 +113,7 @@ Cloudflare without invoking a deploy. A queued event is pending delivery until t
 
 ## Deployment
 
-The relay deploys with the Alchemy CLI (`vp run --filter t3code-relay deploy` is `alchemy deploy`
+For other deployments, use the Alchemy CLI (`vp run --filter t3code-relay deploy` is `alchemy deploy`
 in this directory):
 
 ```sh
