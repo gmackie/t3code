@@ -388,7 +388,7 @@ export const makeWith = Effect.fn("ForgeGraphPullRequestProvider.makeWith")(func
       function* (input) {
         const pull = yield* readPull("getChangeRequestSummary", input);
         const server = yield* api.server;
-        if (pull.prBackend === "native" || Json.stateOf(pull) !== "open") {
+        if (pull.prBackend === "native") {
           return Json.toChangeRequest(pull, server);
         }
         const { checksState } = yield* checksFor("getChangeRequestSummary", input, pull);
