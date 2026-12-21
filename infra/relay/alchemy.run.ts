@@ -10,6 +10,7 @@ import * as Planetscale from "@alchemy.run/planetscale";
 
 import { PublishClientConfig, tokenDigest } from "./src/clientConfig.ts";
 import * as RelayDb from "./src/db.ts";
+import { requireRelayRelease } from "./src/gmackoRelease.ts";
 import { MobileSourceMapsUploadCredentials, RelayObservability } from "./src/observability.ts";
 import { isPreviewStage } from "./src/previewStages.ts";
 import { PreviewTunnelSweep, PreviewTunnelSweepProvider } from "./src/previewTunnelSweep.ts";
@@ -24,7 +25,13 @@ export default Alchemy.Stack(
   "T3CodeRelay",
   {
     providers: Layer.mergeAll(
-      Cloudflare.providers(),
+      // Provider setup also covers filtered deploys and pre-deploy drift repair.
+      Layer.effectDiscard(
+        Alchemy.Stack.pipe(
+          Effect.flatMap(({ stage }) => requireRelayRelease(stage, import.meta.filename)),
+          Effect.orDie,
+        ),
+      ).pipe(Layer.provideMerge(Cloudflare.providers())),
       Drizzle.providers(),
       PreviewTunnelSweepProvider(),
       ...(axiomEnabled ? [Axiom.providers()] : []),

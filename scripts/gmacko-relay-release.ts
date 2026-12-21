@@ -281,7 +281,9 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
   const git = (...args: string[]) => output(root, "git", args);
   const dir = path.join(yield* HostProcess.HomeDirectory, ".local/state/t3code");
   const pending = path.join(dir, "gmackonnect-relay.json");
-  const scratch = yield* fs.makeTempDirectoryScoped();
+  const lock = pending + ".lock";
+  const scratch =
+    mode === "deploy" ? path.join(lock, String(process.pid)) : yield* fs.makeTempDirectoryScoped();
   const candidates = yield* decode(
     Targets,
     yield* forge("target", "list", "production"),
@@ -364,11 +366,11 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
 
   if (mode !== "check") {
     yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 });
-    const lock = pending + ".lock";
-    yield* Effect.acquireRelease(fs.makeDirectory(lock), () =>
+    yield* Effect.acquireRelease(fs.makeDirectory(lock, { mode: 0o700 }), () =>
       fs.remove(lock, { recursive: true }).pipe(Effect.orDie),
     );
   }
+  if (mode === "deploy") yield* fs.makeDirectory(scratch, { mode: 0o700 });
   const before = yield* serving();
   const history = yield* decode(
     Schema.Array(
@@ -480,6 +482,11 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
         yield* fs.symlink(path.join(deps, name), path.join(stage, "node_modules", name));
       }
     }
+    // Only this child can consume the permit in the locked staging tree.
+    yield* fs.writeFileString(path.join(scratch, "permit"), "", {
+      flag: "wx",
+      mode: 0o600,
+    });
     yield* output(
       stage,
       alchemy,
