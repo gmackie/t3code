@@ -142,16 +142,34 @@ const lookup = Effect.fn("relay.lookup")(function* (root: string, commit: string
       `${server}/api/v1/changesets/lookup?owner=gmackie&repo=t3code&status=merged&headSha=${commit}`,
     ).pipe(HttpClientRequest.bearerToken(credential)),
   );
-  const { changesets } = yield* decode(
-    Schema.Struct({ changesets: Schema.Array(Change) }),
-    response,
-    "changeset lookup",
+  return yield* selectMergedChange(response, commit);
+});
+
+const Lookup = Schema.Struct({
+  changesets: Schema.Array(
+    Schema.Struct({
+      ...Change.fields,
+      sourceBranch: Schema.NonEmptyString,
+      targetBranch: Schema.NonEmptyString,
+    }),
+  ),
+});
+
+export const selectMergedChange = Effect.fn("relay.selectMergedChange")(function* (
+  response: string,
+  commit: string,
+) {
+  const { changesets } = yield* decode(Lookup, response, "changeset lookup");
+  // ForgeGraph also returns the moving custom-local branch record at the tip.
+  // Only the merge from a distinct source branch can own the PR receipt.
+  const matches = changesets.filter(
+    (row) => row.targetBranch === "custom-local" && row.sourceBranch !== row.targetBranch,
   );
-  const [change] = changesets;
-  if (changesets.length !== 1 || !change || change.headSha !== commit) {
-    return yield* fail(`Expected one merged t3code changeset for ${commit}`);
+  const [change] = matches;
+  if (matches.length !== 1 || !change || change.headSha !== commit) {
+    return yield* fail(`Expected one merged t3code PR for ${commit}`);
   }
-  return change;
+  return { id: change.id, headSha: change.headSha };
 });
 
 export const validateReceipt = Effect.fn("relay.validateReceipt")(function* (
