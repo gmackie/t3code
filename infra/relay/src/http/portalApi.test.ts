@@ -191,6 +191,48 @@ it.effect(
     }),
 );
 
+it.effect("lets a linked machine read connection tools and change one tool on the grant", () =>
+  Effect.gen(function* () {
+    const { active, machine, calls, version } = yield* fixture;
+    const status = yield* machine("desktop", { cloudUserId, action: "status" });
+    expect(status).toEqual({
+      version,
+      canManageTools: true,
+      connections: [
+        {
+          id: "mail",
+          label: "Mail",
+          enabled: true,
+          tools: ["read", "send"],
+          pausedTools: ["send"],
+        },
+      ],
+    });
+    const change = { cloudUserId, action: "tool", version, id: "mail", tool: "send" } as const;
+    yield* machine("desktop", { ...change, enabled: true });
+    expect(calls.at(-2)).toMatchObject({
+      params: {
+        name: "portal_connection_update",
+        arguments: { id: "mail", tool: "send", enabled: true },
+      },
+    });
+    expect(calls.at(-1)).toMatchObject({ params: { name: "portal_status" } });
+    const before = calls.length;
+    active.delete("desktop");
+    for (const forbidden of [
+      machine("desktop", { ...change, enabled: false }),
+      machine("desktop", { cloudUserId, action: "status" }),
+      machine("laptop", { ...change, enabled: false }),
+    ])
+      expect(yield* Effect.isFailure(forbidden)).toBe(true);
+    active.add("desktop");
+    expect(
+      yield* Effect.isFailure(machine("desktop", { ...change, version: "stale", enabled: false })),
+    ).toBe(true);
+    expect(calls).toHaveLength(before);
+  }),
+);
+
 // The HTTP handler runs in a separate runtime. Both sides must use the same clock.
 it.live(
   "ends the consent form redirect chain and returns a single-use receipt to the initiating app",

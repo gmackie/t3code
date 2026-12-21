@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { portalTools } from "./GmackoPortalManager.logic";
+import { portalTools } from "./gmackoPortalAdmin.ts";
 
 const connection = {
   id: "mail",

@@ -1978,14 +1978,25 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
           }),
         );
       }
-      if (
-        name === "pull_request_create" &&
-        !Context.getOrUndefined(fiber.context, McpSchema.McpServerClient)
-      ) {
+      const sessionless = !Context.getOrUndefined(fiber.context, McpSchema.McpServerClient);
+      if (name === "pull_request_create" && sessionless) {
         return Effect.fail(
           new McpSchema.InvalidParams({
             message:
               "Call pull_request_create directly so the client can complete push-hook approval.",
+          }),
+        );
+      }
+      // The stand-in client below cannot ask, so its approval would read as a decline.
+      if (
+        name === "t3_portal_tool_update" &&
+        sessionless &&
+        (rawArgs as Record<string, unknown> | undefined)?.enabled === true
+      ) {
+        return Effect.fail(
+          new McpSchema.InvalidParams({
+            message:
+              "This client cannot ask the person to approve turning on a portal tool. Ask them to turn it on in mobile Settings → Agents → Gmacko Portal MCP → Manage portal → Tools.",
           }),
         );
       }

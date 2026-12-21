@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, GmackoPortalInput, GmackoPortalStatus } from "@t3tools/contracts";
+import { portalTools } from "@t3tools/shared/gmackoPortalAdmin";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
@@ -12,7 +13,6 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
-import { portalTools } from "./GmackoPortalManager.logic";
 
 type Target = { readonly environmentId: EnvironmentId; readonly endpoint: string };
 type Change = Exclude<GmackoPortalInput, { action: "status" }>;

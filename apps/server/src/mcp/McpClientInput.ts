@@ -94,14 +94,25 @@ export const answered = Effect.fn("McpClientInput.answered")(function* (key: str
 /**
  * Asks the person behind the calling MCP client to approve `message`, by MCP elicitation.
  * `state` names what is being approved: an answer counts only for the state it was given for,
- * so asking again with another state asks the person again.
+ * so asking again with another state asks the person again. With `personOnly`, only a thread
+ * whose adapter shows T3 Code's requests in the app can ask; any other client is "unavailable".
  */
 export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (input: {
   readonly key: string;
   readonly state: string;
   readonly message: string;
   readonly pushHooks?: ProviderApprovalPushHooks;
+  readonly personOnly?: boolean;
 }): Effect.fn.Return<Approval> {
+  if (input.personOnly) {
+    const requests = yield* threadRequests;
+    if (
+      requests === undefined ||
+      !(yield* requests.sessions.areApprovalRequestsShown(requests.thread.providerInstanceId))
+    ) {
+      return "unavailable";
+    }
+  }
   const context = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
   const elicitation = context?.clientCapabilities.elicitation;
   // The request is a form. A client that names no mode takes forms; one naming only URLs does not.
