@@ -117,7 +117,7 @@ function ConfiguredSettingsRouteScreen() {
   const gt = useGT();
   const navigation = useNavigation();
   const { email, isLoaded, isSignedIn } = useCloudAuth();
-  const { savedConnectionsById } = useSavedRemoteConnections();
+  const environmentRows = useEnvironmentRows();
   const accountLabel = !isLoaded
     ? gt`Checking`
     : !isSignedIn
@@ -135,7 +135,7 @@ function ConfiguredSettingsRouteScreen() {
           disabled: !isLoaded,
           onPress: () => navigation.navigate("SettingsAuth"),
         },
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+        ...environmentRows,
         {
           id: "SettingsNotifications",
           icon: "bell.badge",
@@ -149,13 +149,11 @@ function ConfiguredSettingsRouteScreen() {
 
 function LocalSettingsRouteScreen() {
   const m = useMessages();
-
-  const gt = useGT();
-  const { savedConnectionsById } = useSavedRemoteConnections();
+  const environmentRows = useEnvironmentRows();
   return (
     <SettingsList
       connections={[
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+        ...environmentRows,
         // Local installs can still receive agent alerts through Expo push.
         ...(usesExpoPush()
           ? [
@@ -172,15 +170,27 @@ function LocalSettingsRouteScreen() {
   );
 }
 
-function environmentsRow(label: string, count: number): SettingsListRow {
-  return {
-    id: "SettingsEnvironments",
-    icon: "desktopcomputer",
-    label,
-    value: `${count}`,
-    valuePosition: "trailing",
-    target: "SettingsEnvironments",
-  };
+function useEnvironmentRows(): SettingsListRow[] {
+  const gt = useGT();
+  const { savedConnectionsById } = useSavedRemoteConnections();
+  return [
+    {
+      id: "SettingsEnvironments",
+      icon: "desktopcomputer",
+      label: gt`Environments`,
+      value: String(Object.keys(savedConnectionsById).length),
+      valuePosition: "trailing",
+      target: "SettingsEnvironments",
+    },
+    {
+      id: "SettingsGmackoPortal",
+      icon: "cloud",
+      label: gt`Machines`,
+      value: GMACKO_PORTAL_NAME,
+      valuePosition: "below",
+      target: "SettingsGmackoPortal",
+    },
+  ];
 }
 
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
@@ -284,7 +294,6 @@ function useSettingsIndexSections(): SettingsListSection[] {
       title: gt`Agents`,
       rows: [
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
-        page("SettingsGmackoPortal", "cloud", GMACKO_PORTAL_NAME),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
       ],

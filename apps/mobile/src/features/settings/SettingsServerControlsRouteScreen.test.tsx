@@ -21,6 +21,8 @@ const { Children, mocks } = vi.hoisted(() => ({
     targets: [] as ReturnType<typeof environment>[],
     readOnly: new Set<string>(),
     signedIn: true,
+    navigate: vi.fn(),
+    linked: [] as { environmentId: string; label: string }[],
     canUpdate: true,
     prompt: vi.fn<(request: TextInputDialogRequest) => void>(),
   },
@@ -46,8 +48,15 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("../cloud/cloudAuth", () => ({
   cloudAuthMode: "oidc",
-  useCloudAuth: () => ({ isLoaded: true, isSignedIn: mocks.signedIn }),
+  useCloudAuth: () => ({ isLoaded: true, isSignedIn: mocks.signedIn, userId: "owner" }),
 }));
+vi.mock("../cloud/managedRelayState", () => ({
+  useManagedRelayEnvironments: () => ({ accountId: "owner", data: mocks.linked }),
+}));
+vi.mock("./GmackoPortalAccount", () => ({ GmackoPortalAccount: () => null }));
+vi.mock("./GmackoPortalSection", () => ({ GmackoPortalSection: () => null }));
+vi.mock("../../components/ui/RefreshControl", () => ({ RefreshControl: () => null }));
+vi.mock("../../components/ui/ListRowLayout", () => ({ ListRowLayout: () => null }));
 vi.mock("../../components/ui/Dialog", () => ({ alert: mocks.alert, prompt: mocks.prompt }));
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: (atom: unknown) =>
@@ -64,7 +73,9 @@ vi.mock("./components/SourceControlProvidersSection", () => ({
   SourceControlProvidersSection: () => null,
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
-vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
+vi.mock("@react-navigation/native", () => ({
+  useNavigation: () => ({ navigate: mocks.navigate }),
+}));
 vi.mock("../../state/session", () => ({
   readEnvironmentScope: () => true,
   useEnvironmentScope: (environmentId: string) => !mocks.readOnly.has(environmentId),
@@ -79,7 +90,10 @@ vi.mock("../../state/server", () => ({
   serverEnvironment: { updateSettings: { permissionAtom: () => mocks.canUpdate } },
 }));
 vi.mock("../../state/environments", () => ({
-  useEnvironments: () => ({ environments: mocks.targets }),
+  useEnvironments: () => ({
+    environments: mocks.targets,
+    presentationById: new Map(mocks.targets.map((target) => [target.environmentId, target])),
+  }),
 }));
 vi.mock("../../state/entities", () => ({ useProjects: () => [] }));
 vi.mock("../../state/project-grouping", () => ({
@@ -188,6 +202,7 @@ vi.mock("./components/BranchNamingSettings", () => ({
   },
 }));
 import { ClefRankingSection } from "./ClefRankingSection";
+import { SettingsGmackoPortalRouteScreen } from "./SettingsGmackoPortalRouteScreen";
 import { SettingsEnvironmentFilterProvider } from "./settings-environment-filter";
 import { SettingsLabsRouteScreen } from "./ThreadSettingsSections";
 import {
@@ -230,6 +245,8 @@ beforeEach(() => {
   root = createRoot(container);
   mocks.targets = [environment("local", "Local")];
   mocks.signedIn = true;
+  mocks.linked = [];
+  mocks.navigate.mockReset();
   mocks.canUpdate = true;
   mocks.prompt.mockReset();
   mocks.readOnly = new Set();
@@ -257,6 +274,25 @@ function buttons(label: string, parent: ParentNode = container) {
 function machineSwitch(feature: string, machine: string) {
   return buttons(machine, container.querySelector(`section[aria-label="Beta: ${feature}"]`)!)[0]!;
 }
+
+describe("SettingsGmackoPortalRouteScreen", () => {
+  it("offers linked machines until they are saved or the account signs out", () => {
+    mocks.linked = [
+      { environmentId: "local", label: "Cloud alias" },
+      { environmentId: "remote", label: "Remote" },
+    ];
+    render(<SettingsGmackoPortalRouteScreen />);
+    expect(buttons("Local")).toHaveLength(1);
+    expect(buttons("Cloud alias")).toHaveLength(0);
+    act(() => buttons("Remote")[0]!.click());
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("SettingsEnvironments");
+
+    mocks.signedIn = false;
+    render(<SettingsGmackoPortalRouteScreen />);
+    expect(buttons("Remote")).toHaveLength(0);
+    expect(buttons("Local")).toHaveLength(1);
+  });
+});
 
 describe("SettingsLabsRouteScreen", () => {
   it("filters all server options together and leaves device settings available", () => {
