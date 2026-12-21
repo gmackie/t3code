@@ -73,6 +73,38 @@ vp run check
 Backend changes should include tests. Prefer testing the real business logic with external
 dependencies represented at their boundary rather than mocking internal behavior.
 
+## GMACKO production API
+
+Use the GMACKO release command for `relay.gmac.io`. Running raw `alchemy deploy --include Api`
+bypasses receipt reporting. Deployments remain manual. The command records each successful
+upload in ForgeGraph, verifies the sole serving version and live health, then requests signed
+Kanbanger receipts for the affected merges. It does not release desktop or mobile builds.
+
+Run from a clean checkout of the current `custom-local` tip with full Git history, Node,
+workspace dependencies, authenticated Forge and Wrangler CLIs, and the production Alchemy
+profile. The production state store requires a newer Alchemy than the workspace CLI. Install
+its release dependencies separately on the release host.
+
+```sh
+npm install --prefix "$HOME/.local/share/t3code/relay-alchemy" --no-save \
+  alchemy@2.0.0-beta.88 @alchemy.run/axiom@2.0.0-beta.88 \
+  @alchemy.run/cloudflare@2.0.0-beta.88 @alchemy.run/drizzle@2.0.0-beta.88 \
+  @alchemy.run/planetscale@2.0.0-beta.88 @distilled.cloud/cloudflare@1.0.0-rc.23
+node scripts/gmacko-relay-release.ts check
+```
+
+`check` only previews receipt eligibility for the last relay change in the serving release.
+For `deploy`, load the production relay settings into the process environment, including
+`RELAY_DOMAIN=relay.gmac.io`. Pipe the repository's deployment reporting token from the
+release host's secret manager into `node scripts/gmacko-relay-release.ts deploy` on standard
+input. Keep the token out of arguments, relay configuration and logs.
+
+The command retries transient failures. If a PR needs another target's proof, the other
+eligible PRs can still finish. To retry pending receipts on the same host, pipe the token
+into `node scripts/gmacko-relay-release.ts retry`. This rechecks the saved release against
+Cloudflare without invoking a deploy. A queued event is pending delivery until the matching
+`production.healthy` rule passes in `kanbanger issue rules list <issue>`.
+
 ## Deployment
 
 The relay deploys with the Alchemy CLI (`vp run --filter t3code-relay deploy` is `alchemy deploy`
