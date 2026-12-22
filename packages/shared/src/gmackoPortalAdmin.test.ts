@@ -56,4 +56,22 @@ describe("portal connection update", () => {
     });
     expect(portalUpdate(allTools, { ...allowed, tool: false })).toBeNull();
   });
+
+  it("never turns on a Runway write, alone or with its whole connection", () => {
+    const allowed = {
+      connection: true,
+      tool: true,
+      startWithReads: true,
+      environment: false,
+      revoke: false,
+    };
+    const on = { endpoint: "https://portal.example/mcp", id: "runway", enabled: true } as const;
+    const tool = (name: string) => ({ ...on, action: "tool", tool: name }) as const;
+    expect(portalUpdate({ ...on, action: "connection", allTools: true }, allowed)).toBeNull();
+    expect(portalUpdate(tool("relay_release_request"), allowed)).toBeNull();
+    expect(portalUpdate(tool("relay_release_status"), allowed)).not.toBeNull();
+    expect(
+      portalUpdate({ ...tool("relay_release_request"), enabled: false }, allowed),
+    ).not.toBeNull();
+  });
 });

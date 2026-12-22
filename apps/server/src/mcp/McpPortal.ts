@@ -13,6 +13,7 @@ import { McpSchema } from "effect/ai";
 import * as GmackoPortalRelay from "./GmackoPortalRelay.ts";
 import { ROUTE_NAME, routeTool } from "./GmackoRoute.ts";
 import * as McpClientPool from "./McpClientPool.ts";
+import * as Runway from "./Runway.ts";
 import type { McpThreadCaller, McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import type { SearchableTool } from "./McpToolExposure.ts";
 
@@ -93,6 +94,7 @@ const unavailable = () =>
 const decodeResult = Schema.decodeUnknownEffect(McpSchema.CallToolResult);
 const make = Effect.gen(function* () {
   const pool = yield* McpClientPool.McpClientPool;
+  const registration = Option.getOrUndefined(yield* Effect.serviceOption(Runway.Registration));
   const relay = Option.getOrUndefined(
     yield* Effect.serviceOption(GmackoPortalRelay.GmackoPortalRelay),
   );
@@ -291,6 +293,39 @@ const make = Effect.gen(function* () {
           return yield* new McpSchema.InvalidParams({
             message: "Use tool_call for this operation so the provider can request approval.",
           });
+        }
+        if (name === "gmacko.portal_call" && args.connection === "runway") {
+          if (!registration || batch || live.access.readOnly) return yield* unavailable();
+          const target =
+            "grantVersion" in catalog
+              ? { grantVersion: catalog.grantVersion }
+              : "transport" in server && server.transport.type === "http"
+                ? { endpoint: server.transport.url }
+                : undefined;
+          if (!target) return yield* unavailable();
+          const stillAllowedHere = current(scope).pipe(
+            Effect.map(
+              (latest) =>
+                latest?.binding === binding &&
+                latest.session.cwd === session.cwd &&
+                latest.session.projectId === session.projectId &&
+                !latest.access.readOnly &&
+                stillAllowed(server, latest.access) === true,
+            ),
+          );
+          const { release } = yield* Runway.invoke(
+            registration,
+            target,
+            binding.owner,
+            args,
+            catalog,
+            stillAllowedHere,
+          ).pipe(Effect.mapError(unavailable));
+          return yield* decodeResult({
+            content: [],
+            isError: "outcome" in release,
+            structuredContent: release,
+          }).pipe(Effect.mapError(unavailable));
         }
         const result = yield* catalog.call(toolName, args);
         if (!result) {

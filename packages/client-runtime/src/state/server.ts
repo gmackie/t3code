@@ -2092,6 +2092,10 @@ export function createServerEnvironmentAtoms<R, E>(
         runStream(WS_METHODS.chatGptHandoffSubscribe, input),
       idleTtlMs: 0,
     }),
+    gmackoRelease: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-tools:gmacko-release",
+      tag: WS_METHODS.agentToolsGmackoRelease,
+    }),
     gmackoPortal: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:agent-tools:gmacko-portal",
       tag: WS_METHODS.agentToolsGmackoPortal,

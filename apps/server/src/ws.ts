@@ -3702,6 +3702,7 @@ export const layerWsRpc = (
           }),
         [WS_METHODS.providerAuthStart]: (input) => providerAuth.start(input, currentSessionId),
         [WS_METHODS.agentToolsGmackoPortal]: (input) => gmackoPortalAdmin.manage(input),
+        [WS_METHODS.agentToolsGmackoRelease]: (input) => gmackoPortalAdmin.release(input),
         [WS_METHODS.agentToolsOAuthStatus]: (input) => mcpRemoteAuth.status(input),
         [WS_METHODS.agentToolsOAuthSignIn]: (input) => mcpRemoteAuth.signIn(input),
         [WS_METHODS.agentToolsOAuthSignOut]: (input) => mcpRemoteAuth.signOut(input),
