@@ -1,0 +1,1 @@
+_t3issuer ALL = (_t3relay) NOPASSWD: NOSETENV: NOLOG_INPUT: /usr/local/lib/t3-relay/bin/run-release preflight, /usr/local/lib/t3-relay/bin/run-release deploy, /usr/local/lib/t3-relay/bin/run-release retry

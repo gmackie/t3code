@@ -75,41 +75,86 @@ dependencies represented at their boundary rather than mocking internal behavior
 
 ## GMACKO production API
 
-Use the GMACKO release command for `relay.gmac.io`. The production stack refuses direct
-Alchemy writes, including the package deploy script, forced updates and `--include Api`.
-For a read-only preview, run `alchemy plan --stage prod --include Api` from this directory
-with the production CLI and settings. State reads and ordinary preview stages remain available.
+Use the protected release host for `relay.gmac.io`. The current stack refuses direct production
+Alchemy writes, including forced updates and `--include Api`. Run
+`alchemy plan --stage prod --include Api` for a read-only preview. An older checkout or another uploader with Workers
+write access can bypass the stack guard. Only Cloudflare permissions can restrict those writers.
 
-The release command verifies the source and prepares a private copy of the stack. Only its
-Alchemy child can consume the single-use permit for that copy. The command checks the new
-serving version and live health, records the upload in ForgeGraph and requests signed
-Kanbanger receipts for the affected merges. This guard applies to the current stack.
-Old copies and direct Cloudflare uploads require separate controls on write credentials.
+### Release host
 
-Run from a clean checkout of the current `custom-local` tip with full Git history, Node,
-workspace dependencies, authenticated Forge and Wrangler CLIs, and the production Alchemy
-profile. The production state store requires a newer Alchemy than the workspace CLI. Install
-its release dependencies separately on the release host.
+Keep two non-login identities with private homes and a root-owned runtime. Neither identity
+may change the issuer, dependencies, launcher, checkout or the checkout's Git metadata.
+
+- `_t3issuer` runs a separately installed copy of
+  [the issuer](../../scripts/gmacko-relay-issuer.ts). Give it a dedicated Cloudflare MCP OAuth
+  registration for account token management (`account-api-tokens.write`). This is a privileged
+  grant. Keep the registration and refresh credentials out of the runner, interactive MCP
+  profiles, build jobs and repositories. Use a private `MCP_REMOTE_CONFIG_DIR` and a distinct
+  loopback callback port. Pin the MCP client and configure `/etc/t3-relay/relay-mcp.json` with
+  `"imports": []` and only `cloudflare-api` pointing to `https://mcp.cloudflare.com/mcp`.
+  Set `CLOUDFLARE_ACCOUNT_ID` and `GMACKO_RELAY_WORKER_ID` from the verified account and
+  immutable Worker tag. Changing these pins requires review.
+- `_t3relay` runs [the release command](../../scripts/gmacko-relay-release.ts) from a clean
+  full-history clone of the published `custom-local` tip. Provide read-only Git access, Forge
+  access for receipt lookup and backfill, production settings including
+  `RELAY_DOMAIN=relay.gmac.io`, and access to the pinned Alchemy state store. Install only the
+  state store entry in `~/.alchemy/profiles/default/state-stores/cloudflare.json`. Keep personal
+  Cloudflare profiles and SSH agents off the runner. Give it writable private staging and
+  receipt storage under `~/.local/state/t3code`.
+- Permit the issuer to run only `/usr/local/lib/t3-relay/bin/run-release` as `_t3relay` with
+  exactly one of `preflight`, `deploy` or `retry`. The root-owned launcher clears the environment,
+  pins HOME, PATH, Node, the production settings file and the release script, and forwards
+  standard input. Disable environment overrides, shell access and input logging for this pipe.
+  Run the issuer from a similarly fixed launcher outside the checkout.
+
+Install the [host files](./release-host) as root. Put the two launchers in
+`/usr/local/lib/t3-relay/bin` alongside the pinned Node, Forge and mcporter executables,
+and install the JSON files in `/etc/t3-relay` for the issuer only. Use mcporter 0.7.3
+and mcp-remote 0.16.0. Bundle the reviewed issuer separately as
+`/usr/local/lib/t3-relay/issuer.mjs`. Validate the sudoers fragment with `visudo`.
+Use `/var/db/t3-relay/{issuer,runner}` for the homes with private temporary directories.
+Restrict `target.env` to the issuer and `production.env` and `gitconfig` to the runner in
+`/etc/t3-relay`. Trust only `/usr/local/lib/t3-relay/checkout` as Git's safe directory.
+After installing the checkout and settings, create the root-owned marker
+`/etc/t3-relay/ready`. Remove it to suspend new runner invocations.
+
+The state store needs a newer Alchemy than the workspace CLI. Prepare these dependencies
+separately and install them read-only at the runner's `~/.local/share/t3code/relay-alchemy`.
 
 ```sh
 npm install --prefix "$HOME/.local/share/t3code/relay-alchemy" --no-save \
   alchemy@2.0.0-beta.88 @alchemy.run/axiom@2.0.0-beta.88 \
   @alchemy.run/cloudflare@2.0.0-beta.88 @alchemy.run/drizzle@2.0.0-beta.88 \
   @alchemy.run/planetscale@2.0.0-beta.88 @distilled.cloud/cloudflare@1.0.0-rc.23
-node scripts/gmacko-relay-release.ts check
 ```
 
-`check` only previews receipt eligibility for the last relay change in the serving release.
-For `deploy`, load the production relay settings into the process environment, including
-`RELAY_DOMAIN=relay.gmac.io`. Pipe the repository's deployment reporting token from the
-release host's secret manager into `node scripts/gmacko-relay-release.ts deploy` on standard
-input. Keep the token out of arguments, relay configuration and logs.
+### Release and recovery
 
-The command retries transient failures. If a PR needs another target's proof, the other
-eligible PRs can still finish. To retry pending receipts on the same host, pipe the token
-into `node scripts/gmacko-relay-release.ts retry`. This rechecks the saved release against
-Cloudflare without invoking a deploy. A queued event is pending delivery until the matching
-`production.healthy` rule passes in `kanbanger issue rules list <issue>`.
+1. From a private session on the release host, run `/usr/local/lib/t3-relay/bin/issue login`
+   as the issuer and complete Cloudflare consent on that host. Keep login output private.
+   Use the same launcher for the following commands. Run `audit` to verify that Cloudflare offers both required permission
+   groups. It creates no token. Then run `preflight` to test the actual grant, production
+   source, state, serving version and ForgeGraph receipt preview without uploading a Worker.
+2. For `deploy`, pipe only the repository's deployment reporting token from the secret manager
+   to the issuer on standard input. Each preflight and deployment requests at most one hour
+   of Individual Workers Editor access to the relay plus account-wide Workers Metadata
+   Read-Only. The issuer reads back the policy before passing the temporary credential to
+   the runner. The runner checks its identity and gives only Alchemy the scoped Cloudflare
+   credential in its environment. A single-use permit authorizes the staged stack.
+3. The runner verifies the serving version and live health, records the upload in ForgeGraph,
+   then requests signed receipts for affected merges. To finish pending receipts, pipe the
+   reporting token to the issuer's `retry` on the same host. Retry requests metadata access
+   only and never deploys. Check `kanbanger issue rules list <issue>` for delivery of each
+   queued `production.healthy` event. The standalone `node scripts/gmacko-relay-release.ts check`
+   remains a read-only preview for an already configured operator.
+4. The issuer revokes the temporary token on exit. If issuance or cleanup is uncertain, check
+   the reported token name in Cloudflare MCP and confirm revocation or expiry before retrying.
+   Never put a credential in arguments, logs, the repository or a receipt.
+
+Before retiring an existing writer, verify every other workload using it can still deploy
+with its replacement. Audit activity alone cannot prove the scope of a grant. Preserve
+administrator recovery and independently verify that routine credentials can no longer
+edit the relay before declaring the cutover complete.
 
 ## Deployment
 

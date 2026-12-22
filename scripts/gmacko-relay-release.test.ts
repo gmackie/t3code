@@ -1,6 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
+import { validateGrant } from "./gmacko-relay-access.ts";
+import { acquireRelayToken } from "./gmacko-relay-issuer.ts";
 import { selectMergedChange, validateReceipt, verifyServing } from "./gmacko-relay-release.ts";
 
 const worker = {
@@ -113,5 +115,68 @@ it.effect("the newest Cloudflare deployment must serve one version at 100% in ei
     yield* Effect.flip(check([old, split]));
     yield* Effect.flip(check([{ ...live, versions: [{ version_id: prior.id, percentage: 100 }] }]));
     yield* Effect.flip(check([live, { ...old, created_on: "2026-01-03T00:00:00Z" }]));
+  }),
+);
+
+it.effect("a relay writer must be short lived and edit only the pinned script", () =>
+  Effect.gen(function* () {
+    const account = "com.cloudflare.api.account.test";
+    const script = "com.cloudflare.edge.worker.script.relay";
+    const edit = {
+      effect: "allow",
+      permission_groups: [{ id: "7e79ec33834341f28dd431ab73884400" }],
+      resources: { [account]: { [script]: "*" } },
+    } as const;
+    const metadata = {
+      effect: "allow",
+      permission_groups: [{ id: "da1261c3d38544a4bba805b22566f8b6" }],
+      resources: { [account]: "*" },
+    } as const;
+    const grant = {
+      id: "issued",
+      status: "active",
+      issued_on: "1970-01-01T00:00:00Z",
+      expires_on: "1970-01-01T00:55:00Z",
+      policies: [metadata, edit],
+    } as const;
+    const check = (details: Parameters<typeof validateGrant>[0]) =>
+      validateGrant(details, "issued", "test", "relay", false);
+    yield* check(grant);
+    const readOnly = { ...grant, policies: [metadata] };
+    yield* validateGrant(readOnly, "issued", "test", "relay", true);
+    yield* Effect.flip(check(readOnly));
+    yield* Effect.flip(validateGrant(grant, "issued", "test", "relay", true));
+    for (const invalid of [
+      { id: "different" },
+      { expires_on: null },
+      { expires_on: "1970-01-01T00:09:00Z" },
+      { expires_on: "1970-01-01T02:00:00Z" },
+      { policies: [metadata, { ...edit, resources: { [account]: "*" } }] },
+      {
+        policies: [metadata, { ...edit, resources: { [account]: { [script]: "*", other: "*" } } }],
+      },
+      {
+        policies: [
+          metadata,
+          edit,
+          { ...metadata, permission_groups: [{ id: "5bc3f8b21c554832afc660159ab75fa4" }] },
+        ],
+      },
+    ] as const)
+      yield* Effect.flip(check({ ...grant, ...invalid }));
+  }),
+);
+
+it.effect("revoke a created token even if its value is missing or the release fails", () =>
+  Effect.gen(function* () {
+    for (const value of [null, "", "two values", "usable"]) {
+      const revoked: Array<string> = [];
+      const attempt = acquireRelayToken(Effect.succeed({ id: "issued", value }), (id) =>
+        Effect.sync(() => revoked.push(id)),
+      ).pipe(Effect.andThen(Effect.fail("release failed")), Effect.scoped);
+      const reason = yield* Effect.flip(attempt);
+      assert.strictEqual(reason === "release failed", value === "usable");
+      assert.deepStrictEqual(revoked, ["issued"]);
+    }
   }),
 );
