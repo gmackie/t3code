@@ -519,23 +519,34 @@ export const layerMetadataApi = HttpApiBuilder.group(
   }),
 );
 
-export const layerHealthApi = HttpApiBuilder.group(
-  RelayApi,
-  "health",
-  Effect.fnUntraced(function* (handlers) {
-    const db = yield* RelayDb.RelayDb;
-    return handlers.handle(
-      "health",
-      Effect.fn("relay.api.health")(
-        function* () {
-          yield* db.execute(drizzleSql`SELECT 1`);
-          return { ok: true, service: "relay" as const };
-        },
-        Effect.catch(() => relayInternalErrorResponse("database_unavailable")),
-      ),
-    );
-  }),
-);
+const isVersionMetadata = Schema.is(Schema.Struct({ id: Schema.String.check(Schema.isUUID()) }));
+
+export const layerHealthApi = (metadata: unknown) =>
+  HttpApiBuilder.group(
+    RelayApi,
+    "health",
+    Effect.fnUntraced(function* (handlers) {
+      const db = yield* RelayDb.RelayDb;
+      return handlers.handle(
+        "health",
+        Effect.fn("relay.api.health")(
+          function* () {
+            yield* HttpEffect.appendPreResponseHandler((_request, response) =>
+              Effect.succeed(
+                HttpServerResponse.setHeaders(response, {
+                  "cache-control": "no-store",
+                  ...(isVersionMetadata(metadata) ? { "x-runway-version": metadata.id } : {}),
+                }),
+              ),
+            );
+            yield* db.execute(drizzleSql`SELECT 1`);
+            return { ok: true, service: "relay" as const };
+          },
+          Effect.catch(() => relayInternalErrorResponse("database_unavailable")),
+        ),
+      );
+    }),
+  );
 
 export const revokeEnvironmentLinkRecord = Effect.fn(
   "relay.api.client.revokeEnvironmentLinkRecord",

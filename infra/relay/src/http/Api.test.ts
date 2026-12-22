@@ -56,6 +56,54 @@ vi.mock("@clerk/backend", () => ({
   verifyToken: vi.fn(),
 }));
 
+it.effect("reports the serving version independently from the database result", () =>
+  Effect.gen(function* () {
+    const id = "22222222-2222-4222-8222-222222222222";
+    const request = Effect.fnUntraced(function* (metadata: unknown, healthy: boolean) {
+      const db = Layer.succeed(RelayDb.RelayDb, {
+        execute: () => (healthy ? Effect.succeed([]) : Effect.fail("offline")),
+      } as unknown as RelayDb.RelayDb["Service"]);
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(
+            HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.health)).pipe(
+              Layer.provide(RelayHttpApi.layerHealthApi(metadata)),
+              Layer.provide(db),
+              Layer.provide(HttpServer.layerServices),
+            ),
+            { disableLogger: true },
+          ),
+        ),
+        (app) => Effect.promise(() => app.dispose()),
+      );
+      const response = yield* Effect.promise(() =>
+        app.handler(
+          new Request("https://relay.example.test/health", {
+            headers: { "x-runway-version": "spoofed" },
+          }),
+        ),
+      );
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      return response;
+    });
+    const ok = yield* request({ id }, true);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("x-runway-version")).toBe(id);
+    expect(yield* Effect.promise(() => ok.json())).toEqual({ ok: true, service: "relay" });
+    const unavailable = yield* request({ id }, false);
+    expect(unavailable.status).toBe(500);
+    expect(unavailable.headers.get("x-runway-version")).toBe(id);
+    expect(yield* Effect.promise(() => unavailable.json())).toMatchObject({
+      reason: "database_unavailable",
+    });
+    for (const metadata of [undefined, { id: "bad value" }]) {
+      const legacy = yield* request(metadata, true);
+      expect(legacy.status).toBe(200);
+      expect(legacy.headers.get("x-runway-version")).toBeNull();
+    }
+  }),
+);
+
 describe("managed endpoint release routing", () => {
   it("uses the persisted provider and rejects a stale T3 lease after switching providers", () => {
     expect(resolveManagedEndpointReleaseProvider({ persistedProvider: "t3_relay" })).toBe(
