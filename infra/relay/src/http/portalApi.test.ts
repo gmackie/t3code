@@ -191,7 +191,7 @@ it.effect(
     }),
 );
 
-it.effect("lets a linked machine read connection tools and change one tool on the grant", () =>
+it.effect("lets a linked machine read connection tools and change a tool or connection", () =>
   Effect.gen(function* () {
     const { active, machine, calls, version } = yield* fixture;
     const status = yield* machine("desktop", { cloudUserId, action: "status" });
@@ -217,9 +217,15 @@ it.effect("lets a linked machine read connection tools and change one tool on th
       },
     });
     expect(calls.at(-1)).toMatchObject({ params: { name: "portal_status" } });
+    // This portal cannot start a connection with reads, so only an all-tools change gets through.
+    const connection = { cloudUserId, action: "connection", version, id: "mail" } as const;
+    yield* machine("desktop", { ...connection, enabled: true });
+    expect(calls.at(-2)).toMatchObject({ params: { name: "portal_connection_update" } });
+    expect(calls.at(-2)).toHaveProperty("params.arguments", { id: "mail", enabled: true });
     const before = calls.length;
     active.delete("desktop");
     for (const forbidden of [
+      machine("desktop", { ...connection, enabled: false }),
       machine("desktop", { ...change, enabled: false }),
       machine("desktop", { cloudUserId, action: "status" }),
       machine("laptop", { ...change, enabled: false }),

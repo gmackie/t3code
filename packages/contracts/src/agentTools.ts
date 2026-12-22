@@ -296,11 +296,25 @@ export const GmackoPortalToolChange = Schema.Struct({
 });
 export type GmackoPortalToolChange = typeof GmackoPortalToolChange.Type;
 
+/** One portal connection turned on or off. */
+export const GmackoPortalConnectionChange = Schema.Struct({
+  id: portalId,
+  enabled: Schema.Boolean,
+});
+export type GmackoPortalConnectionChange = typeof GmackoPortalConnectionChange.Type;
+
 export const GmackoPortalInput = Schema.Union([
   Schema.Struct({ endpoint: portalField, action: Schema.Literal("status") }),
   Schema.Struct({
     endpoint: portalField,
-    action: Schema.Literals(["connection", "environment"]),
+    action: Schema.Literal("connection"),
+    ...GmackoPortalConnectionChange.fields,
+    /** Turn on every reviewed tool the person has not paused, instead of starting with reads. */
+    allTools: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  Schema.Struct({
+    endpoint: portalField,
+    action: Schema.Literal("environment"),
     id: portalId,
     enabled: Schema.Boolean,
   }),

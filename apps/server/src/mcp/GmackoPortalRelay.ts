@@ -1,5 +1,6 @@
 import type {
   GmackoPortalConnection,
+  GmackoPortalConnectionChange,
   GmackoPortalStatus,
   GmackoPortalToolChange,
 } from "@t3tools/contracts";
@@ -37,6 +38,9 @@ export interface PortalToolState {
 export interface RelayPortalTools extends PortalToolState {
   /** Bound to the grant these connections came from. Undefined when T3 could not confirm it. */
   readonly setTool: (change: GmackoPortalToolChange) => Effect.Effect<PortalToolState | undefined>;
+  readonly setConnection: (
+    change: GmackoPortalConnectionChange,
+  ) => Effect.Effect<PortalToolState | undefined>;
 }
 
 const toolState = ({ connections, canManageTools, gatekeeper }: PortalToolState) => ({
@@ -140,11 +144,15 @@ const make = Effect.gen(function* () {
       "15 seconds",
     );
     if (!("connections" in status) || !(yield* relay.stillLinked)) return;
-    const setTool = Effect.fn("GmackoPortalRelay.setTool")(
-      function* (change: GmackoPortalToolChange) {
+    const change = Effect.fn("GmackoPortalRelay.change")(
+      function* (
+        request:
+          | ({ readonly action: "tool" } & GmackoPortalToolChange)
+          | ({ readonly action: "connection" } & GmackoPortalConnectionChange),
+      ) {
         if (!(yield* relay.stillLinked)) return;
         const response = yield* relay.send(
-          { cloudUserId: relay.cloudUserId, action: "tool", version: status.version, ...change },
+          { ...request, cloudUserId: relay.cloudUserId, version: status.version },
           "40 seconds",
         );
         if ("connections" in response && response.version === status.version) {
@@ -153,7 +161,12 @@ const make = Effect.gen(function* () {
       },
       Effect.orElseSucceed(() => undefined),
     );
-    return { ...toolState(status), setTool };
+    return {
+      ...toolState(status),
+      setTool: (tool: GmackoPortalToolChange) => change({ action: "tool", ...tool }),
+      setConnection: (connection: GmackoPortalConnectionChange) =>
+        change({ action: "connection", ...connection }),
+    };
   }).pipe(Effect.orElseSucceed(() => undefined));
 
   return GmackoPortalRelay.of({ list, tools });

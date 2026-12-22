@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { portalTools } from "./gmackoPortalAdmin.ts";
+import { portalTools, portalUpdate } from "./gmackoPortalAdmin.ts";
 
 const connection = {
   id: "mail",
@@ -29,5 +29,31 @@ describe("portal tool disclosure", () => {
       portalTools(admin, { ...connection, enabled: false }).every((tool) => tool.enabled === null),
     ).toBe(true);
     expect(portalTools(admin, legacy).every((tool) => tool.enabled === null)).toBe(true);
+  });
+});
+
+describe("portal connection update", () => {
+  it("starts with reads unless turning on all tools, which needs a portal that keeps pauses", () => {
+    const allowed = {
+      connection: true,
+      tool: true,
+      startWithReads: false,
+      environment: false,
+      revoke: false,
+    };
+    const endpoint = "https://portal.example/mcp";
+    const on = { endpoint, action: "connection", id: "mail", enabled: true } as const;
+    const allTools = { ...on, allTools: true } as const;
+    expect(portalUpdate(on, allowed)).toBeNull();
+    expect(portalUpdate(on, { ...allowed, startWithReads: true })?.arguments).toEqual({
+      id: "mail",
+      enabled: true,
+      startWithReads: true,
+    });
+    expect(portalUpdate(allTools, allowed)).toEqual({
+      name: "portal_connection_update",
+      arguments: { id: "mail", enabled: true },
+    });
+    expect(portalUpdate(allTools, { ...allowed, tool: false })).toBeNull();
   });
 });
