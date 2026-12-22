@@ -3,6 +3,7 @@ import {
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
   GmackoPortalHostedServer,
+  GmackoPortalToolChange,
   HostPressureLevel,
   McpOAuthSettings,
   McpServerName,
@@ -26,6 +27,7 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
+import * as GmackoPortalAdmin from "../../GmackoPortalAdmin.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const PreferenceFields = {
@@ -214,6 +216,64 @@ const LinkedMcpTool = Tool.make("t3_linked_mcp", {
     () => instanceOnly() && McpInvocationContext.hiddenWhileLinksOff(),
   );
 
+const portal = {
+  ...shared,
+  dependencies: [...shared.dependencies, GmackoPortalAdmin.GmackoPortalAdmin],
+};
+const PortalToolsResult = Schema.Struct({
+  shared: Schema.Boolean.annotate({
+    description: "True for the account's shared portal, which every linked machine uses.",
+  }),
+  connections: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      label: Schema.String,
+      enabled: Schema.Boolean,
+      tools: Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          effect: Schema.optionalKey(Schema.Literals(["read", "write", "destructive"])),
+          availability: Schema.Literals([
+            "available",
+            "paused",
+            "restricted",
+            "unknown",
+            "disabled",
+          ]),
+          enabled: Schema.NullOr(Schema.Boolean),
+        }),
+      ),
+    }),
+  ),
+});
+const PortalToolsReadTool = Tool.make("t3_portal_tools_read", {
+  ...portal,
+  description:
+    "List the Gmacko Portal's cloud connections and their reviewed tools: effect, availability and `enabled` (null when this sign-in cannot change it). `restricted` means Gatekeeper policy blocks it; a tool missing here is not reviewed for the portal and cannot be turned on. Pass `connection` for one.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    connection: Schema.optional(GmackoPortalToolChange.fields.id),
+  }),
+  success: PortalToolsResult,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, instanceOnly);
+const PortalToolUpdateTool = Tool.make("t3_portal_tool_update", {
+  ...portal,
+  description:
+    "Turn one reviewed Gmacko Portal tool on or off for every client on the account. Requires full access and default interaction mode. Off applies at once. On always asks the person first: call it with tool_call, never code_mode, and do not retry a declined request. Gatekeeper permissions still apply to every call.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    connection: GmackoPortalToolChange.fields.id,
+    tool: GmackoPortalToolChange.fields.tool,
+    enabled: Schema.Boolean,
+  }),
+  success: PortalToolsResult,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, instanceOnly);
+
 export const EnvironmentToolkit = Toolkit.make(
   LinkedMcpTool,
   EnvironmentUpdateTool,
@@ -222,4 +282,6 @@ export const EnvironmentToolkit = Toolkit.make(
   EnvironmentPreferencesTool,
   McpServersReadTool,
   McpServerUpdateTool,
+  PortalToolsReadTool,
+  PortalToolUpdateTool,
 );

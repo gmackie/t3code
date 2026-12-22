@@ -43,6 +43,7 @@ export const CODE_MODE_DIRECT_ONLY: ReadonlySet<string> = new Set([
   "t3_environment_update",
   "t3_environment_preferences_update",
   "t3_mcp_server_update",
+  "t3_portal_tool_update",
   "t3_rex",
   "t3_linked_mcp",
   ...T3_MCP_PORTAL_PROXY_TOOLS,

@@ -14,6 +14,7 @@ import {
   isGmackoHostedServer,
   isGmackoMachineServer,
 } from "@t3tools/shared/gmackoPortal";
+import { portalTools } from "@t3tools/shared/gmackoPortalAdmin";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Instance from "../../../environment/InstanceOperations.ts";
@@ -25,6 +26,8 @@ import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
+import * as GmackoPortalAdmin from "../../GmackoPortalAdmin.ts";
+import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
@@ -304,6 +307,50 @@ const requireProject = Effect.fn("EnvironmentToolkit.requireProject")(function* 
   if (Option.isNone(project)) return yield* invalid("The project was not found.");
 });
 
+type PortalView = Pick<
+  GmackoPortalAdmin.PortalTools,
+  "shared" | "connections" | "canManageTools" | "gatekeeper"
+>;
+
+/** What agents see of a portal: each reviewed tool's state, never grants or account activity. */
+function portalView(portal: PortalView, connection?: string) {
+  return {
+    shared: portal.shared,
+    connections: portal.connections
+      .filter(({ id }) => connection === undefined || id === connection)
+      .map((entry) => ({
+        id: entry.id,
+        label: entry.label,
+        enabled: entry.enabled,
+        tools: portalTools(portal, entry).map(({ name, effect, availability, enabled }) => ({
+          name,
+          ...(effect === undefined ? {} : { effect }),
+          availability,
+          enabled,
+        })),
+      })),
+  };
+}
+
+const portalFailure = (error: { readonly detail: string }) =>
+  new OrchestratorMcpFailure({ code: "orchestration_error", message: error.detail });
+
+const PORTAL_TOOL_REFUSED = {
+  declined: "The person declined. The tool stays off. Do not ask again unless they request it.",
+  unconfirmed:
+    "T3 Code has no approval from the person for this change. The tool stays off. Call again to ask.",
+  unavailable:
+    "T3 Code cannot ask the person in the app from this thread, so the tool stays off. Ask them to turn it on in mobile Settings → Agents → Gmacko Portal MCP → Manage portal → Tools.",
+  // Never read: the question is this call's answer.
+  asked: "Waiting for approval.",
+} as const;
+
+const readPortal = Effect.gen(function* () {
+  yield* access;
+  const admin = yield* GmackoPortalAdmin.GmackoPortalAdmin;
+  return yield* admin.tools.pipe(Effect.mapError(portalFailure));
+});
+
 const GB = 1e9;
 const gigabytes = (bytes: number) => Math.round((bytes / GB) * 10) / 10;
 
@@ -407,6 +454,62 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         ? update
         : executor.withLock(scope.thread.threadId, update);
     }),
+  ),
+  t3_portal_tools_read: McpToolAccess.readsInstance(({ connection }) =>
+    Effect.gen(function* () {
+      const portal = yield* readPortal;
+      if (connection !== undefined && !portal.connections.some(({ id }) => id === connection)) {
+        return yield* invalid(`The portal has no connection named ${connection}.`);
+      }
+      return portalView(portal, connection);
+    }),
+  ),
+  t3_portal_tool_update: McpToolAccess.writesEnvironment(
+    ({ connection, tool, enabled }, check) =>
+      Effect.gen(function* () {
+        const portal = yield* readPortal;
+        const entry = portal.connections.find(({ id }) => id === connection);
+        const current = entry && portalTools(portal, entry).find(({ name }) => name === tool);
+        if (!entry || !current) {
+          return yield* invalid(
+            `${connection}/${tool} is not a reviewed portal tool. Only tools listed by t3_portal_tools_read can be turned on.`,
+          );
+        }
+        if (current.enabled === null) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: !entry.enabled
+              ? "The connection is off. The person can turn it on in Manage portal → Tools."
+              : portal.canManageTools
+                ? "This portal does not report paused tools, so T3 cannot change them. Update the portal."
+                : "This portal sign-in cannot change tools. Sign in again with Manage portal connections selected.",
+          });
+        }
+        if (current.enabled === enabled) return portalView(portal, connection);
+        // Full access does not cover granting new cloud tools: the person approves each one.
+        if (enabled) {
+          const target = `${connection}/${tool}`;
+          const answer = yield* McpClientInput.askApproval({
+            key: "portal-tool",
+            personOnly: true,
+            state: `${portal.shared ? "shared" : "environment"} ${target} on`,
+            message: `Turn on ${target}${current.effect ? ` (${current.effect})` : ""} in ${portal.shared ? "the shared Gmacko Portal" : "this environment's Gmacko Portal"}? Every client on the account can call it when Gatekeeper allows.`,
+          });
+          if (answer !== "accepted") {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: PORTAL_TOOL_REFUSED[answer],
+            });
+          }
+          // The thread's modes may have changed while the person decided.
+          yield* check;
+        }
+        const after = yield* portal
+          .setTool({ id: connection, tool, enabled })
+          .pipe(Effect.mapError(portalFailure));
+        return portalView({ ...after, shared: portal.shared }, connection);
+      }),
+    { instanceOnly: true },
   ),
   t3_mcp_servers_read: McpToolAccess.readsInstance(({ projectId }) =>
     Effect.gen(function* () {

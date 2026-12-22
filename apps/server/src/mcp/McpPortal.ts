@@ -1,5 +1,6 @@
 import type { ProjectId, ResolvedMcpServer, ThreadId } from "@t3tools/contracts";
 import { GMACKO_SERVER } from "@t3tools/shared/gmackoPortal";
+import { portalAdminTools } from "@t3tools/shared/gmackoPortalAdmin";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -59,7 +60,8 @@ export class McpPortal extends Context.Service<
   }
 >()("t3/mcp/McpPortal") {}
 
-const canList = (tool: McpClientPool.McpPoolTool, access: PortalAccess) => {
+const canList = (server: string, tool: McpClientPool.McpPoolTool, access: PortalAccess) => {
+  if (server === GMACKO_SERVER && portalAdminTools.has(tool.name)) return false;
   const meta = tool._meta;
   const visibility =
     Predicate.isObject(meta) && Predicate.isObject(meta.ui) ? meta.ui.visibility : undefined;
@@ -235,7 +237,7 @@ const make = Effect.gen(function* () {
         }
         for (const tool of catalog) {
           const name = server.name + "." + tool.name;
-          if (!canList(tool, live.access)) continue;
+          if (!canList(server.name, tool, live.access)) continue;
           if (name === ROUTE_NAME) {
             if (fleetClient(server, "fleet:read")) {
               tools.push(routeTool(!live.access.readOnly && !!fleetClient(server, "fleet:manage")));
@@ -272,7 +274,7 @@ const make = Effect.gen(function* () {
           live.session.cwd !== session.cwd ||
           live.session.projectId !== session.projectId ||
           !tool ||
-          !canList(tool, live.access) ||
+          !canList(server.name, tool, live.access) ||
           !stillAllowed(server, live.access)
         ) {
           return yield* unavailable();

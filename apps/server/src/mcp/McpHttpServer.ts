@@ -1917,6 +1917,7 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
   const dispatch = (
     payload: unknown,
     batch: boolean,
+    asked?: Ref.Ref<McpSchema.InputRequired | undefined>,
   ): Effect.Effect<McpSchema.CallToolResult, McpSchema.InternalError | McpSchema.InvalidParams> =>
     Effect.withFiber((fiber) => {
       const invocation = Context.getOrUndefined(
@@ -1978,10 +1979,8 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
           }),
         );
       }
-      if (
-        name === "pull_request_create" &&
-        !Context.getOrUndefined(fiber.context, McpSchema.McpServerClient)
-      ) {
+      const sessionless = !Context.getOrUndefined(fiber.context, McpSchema.McpServerClient);
+      if (name === "pull_request_create" && sessionless) {
         return Effect.fail(
           new McpSchema.InvalidParams({
             message:
@@ -2011,6 +2010,12 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
         })
         .pipe(
           Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.provideService(
+            McpClientInput.ForwardedRequest,
+            sessionless && asked && requestContext
+              ? { context: requestContext, request: asked }
+              : undefined,
+          ),
           Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
           Effect.catch(
             (
@@ -2055,7 +2060,13 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
       annotations: { readOnlyHint: false, openWorldHint: true },
     }),
     annotations,
-    handle: (payload) => dispatch(payload, false),
+    handle: (payload) => {
+      const asked = Ref.makeUnsafe<McpSchema.InputRequired | undefined>(undefined);
+      // A sessionless client can only be asked through this call's own answer.
+      return dispatch(payload, false, asked).pipe(
+        Effect.map((result) => Ref.getUnsafe(asked) ?? result),
+      );
+    },
   });
   yield* server.addTool({
     tool: new McpSchema.Tool({
