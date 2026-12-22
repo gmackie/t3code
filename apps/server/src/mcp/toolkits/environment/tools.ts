@@ -2,6 +2,7 @@ import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
+  GmackoPortalConnectionChange,
   GmackoPortalHostedServer,
   GmackoPortalToolChange,
   HostPressureLevel,
@@ -273,6 +274,19 @@ const PortalToolUpdateTool = Tool.make("t3_portal_tool_update", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, instanceOnly);
+const PortalConnectionUpdateTool = Tool.make("t3_portal_connection_update", {
+  ...portal,
+  description:
+    "Turn a Gmacko Portal connection on with every reviewed tool, or off, for every client on the account. Requires full access and default interaction mode. Off applies at once. On asks the person once for the whole connection: call it with tool_call, never code_mode, and do not retry a declined request. Tools the person paused stay paused, and a connection already on is left as it is; use t3_portal_tool_update for one tool. Gatekeeper permissions still apply to every call.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    connection: GmackoPortalConnectionChange.fields.id,
+    enabled: GmackoPortalConnectionChange.fields.enabled,
+  }),
+  success: PortalToolsResult,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, instanceOnly);
 
 export const EnvironmentToolkit = Toolkit.make(
   LinkedMcpTool,
@@ -284,4 +298,5 @@ export const EnvironmentToolkit = Toolkit.make(
   McpServerUpdateTool,
   PortalToolsReadTool,
   PortalToolUpdateTool,
+  PortalConnectionUpdateTool,
 );

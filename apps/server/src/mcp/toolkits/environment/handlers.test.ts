@@ -528,18 +528,21 @@ it.effect(
 describe("portal tools", () => {
   const off = { connection: "cloudflare", tool: "whoami", enabled: false };
   const on = { connection: "cloudflare", tool: "execute", enabled: true };
+  const connectionOn = { connection: "cloudflare", enabled: true };
   const question =
     "Turn on cloudflare/execute (write) in the shared Gmacko Portal? Every client on the account can call it when Gatekeeper allows.";
   const makePortal = () => {
     const paused = new Set(["execute"]);
+    let enabled = true;
     const changes: Array<{ id: string; tool: string; enabled: boolean }> = [];
+    const connectionChanges: Array<{ id: string; enabled: boolean }> = [];
     const state = () => ({
       canManageTools: true,
       connections: [
         {
           id: "cloudflare",
           label: "Cloudflare",
-          enabled: true,
+          enabled,
           tools: ["whoami", "execute"],
           pausedTools: [...paused],
           effects: { whoami: "read", execute: "write" } as const,
@@ -556,17 +559,27 @@ describe("portal tools", () => {
           else paused.add(change.tool);
           return state();
         }),
+      setConnection: (change) =>
+        Effect.sync(() => {
+          connectionChanges.push(change);
+          enabled = change.enabled;
+          return state();
+        }),
     }));
-    return { tools, changes };
+    return { tools, changes, connectionChanges };
   };
   const call = (
-    args: typeof on,
+    args: typeof on | typeof connectionOn,
     client: { sessions?: McpProviderSessions.McpProviderSessions["Service"]; state?: string },
   ) =>
     Effect.gen(function* () {
       const toolkit = yield* EnvironmentToolkit;
+      const [name, key] =
+        "tool" in args
+          ? (["t3_portal_tool_update", "portal-tool"] as const)
+          : (["t3_portal_connection_update", "portal-connection"] as const);
       const request = Ref.makeUnsafe<McpSchema.InputRequired | undefined>(undefined);
-      const events = yield* toolkit.handle("t3_portal_tool_update", args).pipe(
+      const events = yield* toolkit.handle(name, args).pipe(
         Stream.unwrap,
         Stream.runCollect,
         Effect.provideService(McpClientInput.McpClientInput, {
@@ -582,7 +595,7 @@ describe("portal tools", () => {
             ...(client.state === undefined
               ? {}
               : {
-                  inputResponses: { "portal-tool": { action: "accept" } },
+                  inputResponses: { [key]: { action: "accept" } },
                   requestState: client.state,
                 }),
           }),
@@ -634,6 +647,34 @@ describe("portal tools", () => {
         connections: [{ tools: [{}, { name: "execute", effect: "write", enabled: true }] }],
       });
       expect(portal.changes.at(-1)).toEqual({ id: "cloudflare", tool: "execute", enabled: true });
+    }).pipe(provide(portal.tools));
+  });
+
+  it.effect("turns a connection off at once, and on with all its tools after one approval", () => {
+    const portal = makePortal();
+    return Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* sessions.showsApprovalRequests(ProviderInstanceId.make("codex"));
+
+      const off = yield* call({ ...connectionOn, enabled: false }, { sessions });
+      expect(off.asked).toBeUndefined();
+      expect(off.result).toMatchObject({ connections: [{ id: "cloudflare", enabled: false }] });
+
+      const asked = yield* call(connectionOn, { sessions });
+      expect(asked.result).toMatchObject({ code: "capability_denied" });
+      expect(portal.connectionChanges).toEqual([{ id: "cloudflare", enabled: false }]);
+      yield* sessions.answerApprovalRequests(
+        threadId,
+        "Turn on the cloudflare connection with 1 tool (1 read) in the shared Gmacko Portal? 1 tool you paused stays paused. Every client on the account can call them when Gatekeeper allows.",
+        true,
+      );
+      const approved = yield* call(connectionOn, { sessions, state: asked.asked! });
+      expect(approved.asked).toBeUndefined();
+      expect(approved.result).toMatchObject({
+        connections: [{ enabled: true, tools: [{ enabled: true }, { enabled: false }] }],
+      });
+      expect(portal.connectionChanges.at(-1)).toEqual({ id: "cloudflare", enabled: true });
+      expect(portal.changes).toEqual([]);
     }).pipe(provide(portal.tools));
   });
 

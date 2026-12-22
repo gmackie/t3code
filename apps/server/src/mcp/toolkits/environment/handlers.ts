@@ -1,4 +1,5 @@
 import {
+  type GmackoPortalConnection,
   type McpOAuthSettings,
   type McpServerConfig,
   type McpServerProjectOverride,
@@ -335,15 +336,33 @@ function portalView(portal: PortalView, connection?: string) {
 const portalFailure = (error: { readonly detail: string }) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message: error.detail });
 
-const PORTAL_TOOL_REFUSED = {
-  declined: "The person declined. The tool stays off. Do not ask again unless they request it.",
+const PORTAL_REFUSED = {
+  declined: "The person declined. It stays off. Do not ask again unless they request it.",
   unconfirmed:
-    "T3 Code has no approval from the person for this change. The tool stays off. Call again to ask.",
+    "T3 Code has no approval from the person for this change. It stays off. Call again to ask.",
   unavailable:
-    "T3 Code cannot ask the person in the app from this thread, so the tool stays off. Ask them to turn it on in mobile Settings → Agents → Gmacko Portal MCP → Manage portal → Tools.",
+    "T3 Code cannot ask the person in the app from this thread, so it stays off. Ask them to turn it on in mobile Settings → Agents → Gmacko Portal MCP → Manage portal → Tools.",
   // Never read: the question is this call's answer.
   asked: "Waiting for approval.",
 } as const;
+
+const portalName = (shared: boolean) =>
+  shared ? "the shared Gmacko Portal" : "this environment's Gmacko Portal";
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+/** What turning a connection on with all its tools turns on, as the person approves it. */
+function connectionTools(portal: PortalView, entry: GmackoPortalConnection) {
+  const paused = new Set(entry.pausedTools);
+  const tools = portalTools(portal, entry).filter(({ name }) => !paused.has(name));
+  const effects = (["read", "write", "destructive", undefined] as const).flatMap((effect) => {
+    const n = tools.filter((tool) => tool.effect === effect).length;
+    return n === 0 ? [] : [`${n} ${effect ?? "of unknown effect"}`];
+  });
+  return {
+    summary: `${count(tools.length, "tool")}${effects.length ? ` (${effects.join(", ")})` : ""}`,
+    paused: entry.tools.length - tools.length,
+  };
+}
 
 const readPortal = Effect.gen(function* () {
   yield* access;
@@ -479,7 +498,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
           return yield* new OrchestratorMcpFailure({
             code: "capability_denied",
             message: !entry.enabled
-              ? "The connection is off. The person can turn it on in Manage portal → Tools."
+              ? "The connection is off. Turn it on with t3_portal_connection_update, or the person can turn it on in Manage portal → Tools."
               : portal.canManageTools
                 ? "This portal does not report paused tools, so T3 cannot change them. Update the portal."
                 : "This portal sign-in cannot change tools. Sign in again with Manage portal connections selected.",
@@ -493,12 +512,12 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
             key: "portal-tool",
             personOnly: true,
             state: `${portal.shared ? "shared" : "environment"} ${target} on`,
-            message: `Turn on ${target}${current.effect ? ` (${current.effect})` : ""} in ${portal.shared ? "the shared Gmacko Portal" : "this environment's Gmacko Portal"}? Every client on the account can call it when Gatekeeper allows.`,
+            message: `Turn on ${target}${current.effect ? ` (${current.effect})` : ""} in ${portalName(portal.shared)}? Every client on the account can call it when Gatekeeper allows.`,
           });
           if (answer !== "accepted") {
             return yield* new OrchestratorMcpFailure({
               code: "capability_denied",
-              message: PORTAL_TOOL_REFUSED[answer],
+              message: PORTAL_REFUSED[answer],
             });
           }
           // The thread's modes may have changed while the person decided.
@@ -506,6 +525,45 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         }
         const after = yield* portal
           .setTool({ id: connection, tool, enabled })
+          .pipe(Effect.mapError(portalFailure));
+        return portalView({ ...after, shared: portal.shared }, connection);
+      }),
+    { instanceOnly: true },
+  ),
+  t3_portal_connection_update: McpToolAccess.writesEnvironment(
+    ({ connection, enabled }, check) =>
+      Effect.gen(function* () {
+        const portal = yield* readPortal;
+        const entry = portal.connections.find(({ id }) => id === connection);
+        if (!entry) return yield* invalid(`The portal has no connection named ${connection}.`);
+        if (entry.enabled === enabled) return portalView(portal, connection);
+        if (enabled) {
+          if (!portal.canManageTools) {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message:
+                "This portal sign-in cannot turn connections on. Sign in again with Manage portal connections selected.",
+            });
+          }
+          const { summary, paused } = connectionTools(portal, entry);
+          // The state carries the summary, so an answer counts only for the tools the person saw.
+          const answer = yield* McpClientInput.askApproval({
+            key: "portal-connection",
+            personOnly: true,
+            state: `${portal.shared ? "shared" : "environment"} connection ${connection} on ${summary}`,
+            message: `Turn on the ${connection} connection with ${summary} in ${portalName(portal.shared)}?${paused ? ` ${count(paused, "tool")} you paused ${paused === 1 ? "stays" : "stay"} paused.` : ""} Every client on the account can call them when Gatekeeper allows.`,
+          });
+          if (answer !== "accepted") {
+            return yield* new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: PORTAL_REFUSED[answer],
+            });
+          }
+          // The thread's modes may have changed while the person decided.
+          yield* check;
+        }
+        const after = yield* portal
+          .setConnection({ id: connection, enabled })
           .pipe(Effect.mapError(portalFailure));
         return portalView({ ...after, shared: portal.shared }, connection);
       }),

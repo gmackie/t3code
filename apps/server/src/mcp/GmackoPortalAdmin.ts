@@ -1,4 +1,5 @@
 import {
+  type GmackoPortalConnectionChange,
   type GmackoPortalInput,
   type GmackoPortalStatus,
   type GmackoPortalToolChange,
@@ -31,6 +32,10 @@ export interface PortalTools extends PortalToolState {
   readonly shared: boolean;
   readonly setTool: (
     change: GmackoPortalToolChange,
+  ) => Effect.Effect<PortalToolState, McpOAuthError>;
+  /** Turning a connection on turns on every reviewed tool the person has not paused. */
+  readonly setConnection: (
+    change: GmackoPortalConnectionChange,
   ) => Effect.Effect<PortalToolState, McpOAuthError>;
 }
 
@@ -83,7 +88,12 @@ const make = Effect.gen(function* () {
     if (input.action !== "status") {
       const update = portalUpdate(input, allowed);
       if (!update) {
-        if (input.action === "connection" && input.enabled && allowed.connection) {
+        if (
+          input.action === "connection" &&
+          input.enabled &&
+          !input.allTools &&
+          allowed.connection
+        ) {
           return yield* failure(
             "Update the portal to support read-only activation before enabling this connection.",
           );
@@ -124,6 +134,10 @@ const make = Effect.gen(function* () {
         shared: false,
         setTool: (change: GmackoPortalToolChange) =>
           manage({ endpoint, action: "tool", ...change }).pipe(Effect.map(toolState)),
+        setConnection: (change: GmackoPortalConnectionChange) =>
+          manage({ endpoint, action: "connection", ...change, allTools: true }).pipe(
+            Effect.map(toolState),
+          ),
       } satisfies PortalTools;
     }
     if (!relay || !allowsSharedGmackoPortal(current, settings.managedPolicy)) {
@@ -135,19 +149,16 @@ const make = Effect.gen(function* () {
         "T3 could not read the shared portal. Check the shared portal sign-in on mobile under Settings → Agents → Gmacko Portal MCP and that this machine is linked.",
       );
     }
-    const { setTool: _, ...state } = shared;
+    const confirmed = (result: Effect.Effect<PortalToolState | undefined>) =>
+      result.pipe(
+        Effect.filterOrFail((state): state is PortalToolState => state !== undefined, unconfirmed),
+      );
     return {
-      ...state,
+      ...shared,
       shared: true,
-      setTool: (change: GmackoPortalToolChange) =>
-        shared
-          .setTool(change)
-          .pipe(
-            Effect.filterOrFail(
-              (state): state is PortalToolState => state !== undefined,
-              unconfirmed,
-            ),
-          ),
+      setTool: (change: GmackoPortalToolChange) => shared.setTool(change).pipe(confirmed),
+      setConnection: (change: GmackoPortalConnectionChange) =>
+        shared.setConnection(change).pipe(confirmed),
     } satisfies PortalTools;
   }).pipe(Effect.withSpan("GmackoPortalAdmin.tools"));
 

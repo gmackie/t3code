@@ -63,8 +63,11 @@ export function portalUpdate(
   allowed: Capabilities,
 ) {
   if (!allowed[input.action]) return null;
-  const startWithReads = input.action === "connection" && input.enabled;
+  const allTools = input.action === "connection" && input.enabled && input.allTools === true;
+  const startWithReads = input.action === "connection" && input.enabled && !allTools;
   if (startWithReads && !allowed.startWithReads) return null;
+  // Only a portal that keeps per-tool pauses leaves the person's paused tools paused.
+  if (allTools && !allowed.tool) return null;
   return {
     name: actions[input.action],
     arguments: {

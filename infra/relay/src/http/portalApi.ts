@@ -126,6 +126,31 @@ const managePortal = Effect.fn("relay.portal.manage")(function* (
   return { ...status, grants: status.grants.filter(({ id }) => id !== grantId) };
 });
 
+function machineChange(
+  request: Exclude<RelayPortalMachineRequest, { action: "list" | "call" }>,
+): GmackoPortalInput {
+  switch (request.action) {
+    case "status":
+      return { endpoint, action: "status" };
+    case "tool":
+      return {
+        endpoint,
+        action: "tool",
+        id: request.id,
+        tool: request.tool,
+        enabled: request.enabled,
+      };
+    case "connection":
+      return {
+        endpoint,
+        action: "connection",
+        id: request.id,
+        enabled: request.enabled,
+        allTools: true,
+      };
+  }
+}
+
 export const machinePortal = Effect.fn("relay.portal.machine")(function* (
   grant: PortalGrant["Service"],
   links: Pick<EnvironmentLinks["Service"], "getForUser">,
@@ -144,17 +169,16 @@ export const machinePortal = Effect.fn("relay.portal.machine")(function* (
     const { tools } = yield* portalClient(grant, userId, version).list;
     return { version, tools: tools.filter((tool) => portalMachineTools.has(tool.name)) };
   }
-  // The machine's T3 server asks its person before turning a tool on. See 06_t3-connect.md.
-  if (request.action === "status" || request.action === "tool") {
-    const version = request.action === "tool" ? request.version : yield* grant.status(userId);
+  // The machine's T3 server asks its person before turning a tool or connection on. See
+  // 06_t3-connect.md.
+  if (request.action !== "call") {
+    const version = request.action === "status" ? yield* grant.status(userId) : request.version;
     if (!version) return { version: null };
     const { connections, canManageTools, gatekeeper } = yield* managePortal(
       grant,
       userId,
       version,
-      request.action === "tool"
-        ? { endpoint, action: "tool", id: request.id, tool: request.tool, enabled: request.enabled }
-        : { endpoint, action: "status" },
+      machineChange(request),
     );
     return {
       version,

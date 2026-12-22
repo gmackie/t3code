@@ -500,6 +500,10 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   ),
   t3_portal_tools_read: tool(["List", "Listing", "Listed", "portal tools"], "portal"),
   t3_portal_tool_update: tool(["Change", "Changing", "Changed", "a portal tool"], "portal"),
+  t3_portal_connection_update: tool(
+    ["Change", "Changing", "Changed", "a portal connection"],
+    "portal",
+  ),
   t3_thread_launch: tool(["Launch", "Launching", "Launched", "a project thread"], "thread-create"),
   t3_thread_import: tool(
     ["Import", "Importing", "Imported", "a thread from another environment"],

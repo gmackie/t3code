@@ -16,6 +16,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import {
+  GmackoPortalConnectionChange,
   GmackoPortalConnections,
   GmackoPortalInput,
   GmackoPortalStatus,
@@ -1367,7 +1368,8 @@ export const RelayWakeHeldHooksResponse = Schema.Struct({
 });
 export type RelayWakeHeldHooksResponse = typeof RelayWakeHeldHooksResponse.Type;
 
-// A machine may read connection tools and change one tool, never connections, machines or grants.
+// A machine may read connection tools, turn a connection on with all its tools or off, and change
+// one tool. It never changes machines or grants.
 export const RelayPortalMachineRequest = Schema.Union([
   Schema.Struct({ cloudUserId: TrimmedNonEmptyString, action: Schema.Literal("list") }),
   Schema.Struct({ cloudUserId: TrimmedNonEmptyString, action: Schema.Literal("status") }),
@@ -1383,6 +1385,12 @@ export const RelayPortalMachineRequest = Schema.Union([
     action: Schema.Literal("tool"),
     version: portalVersion,
     ...GmackoPortalToolChange.fields,
+  }),
+  Schema.Struct({
+    cloudUserId: TrimmedNonEmptyString,
+    action: Schema.Literal("connection"),
+    version: portalVersion,
+    ...GmackoPortalConnectionChange.fields,
   }),
 ]);
 export type RelayPortalMachineRequest = typeof RelayPortalMachineRequest.Type;
