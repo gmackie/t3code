@@ -7,6 +7,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as Digest from "effect/crypto/Digest";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
@@ -17,6 +18,8 @@ import * as Stream from "effect/Stream";
 import { Argument, Command } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+import { relayAccess } from "./gmacko-relay-access.ts";
 
 const server = "https://forgegraf.com";
 const targetId = "bba5e326-6222-4e52-877d-f4def3ef9874";
@@ -92,6 +95,7 @@ const output = Effect.fn("relay.output")(function* (
   executable: string,
   args: ReadonlyArray<string>,
   env: Record<string, string> = {},
+  extendEnv = true,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   return yield* Effect.scoped(
@@ -100,7 +104,7 @@ const output = Effect.fn("relay.output")(function* (
         ChildProcess.make(executable, args, {
           cwd,
           env,
-          extendEnv: true,
+          extendEnv,
           stdin: "ignore",
           stderr: "ignore",
         }),
@@ -289,7 +293,8 @@ export const verifyServing = Effect.fn("relay.verifyServing")(function* (
 const encodeRelease = Schema.encodeEffect(Schema.fromJsonString(Release));
 const decodeRelease = Schema.decodeUnknownEffect(Release);
 
-const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "retry") {
+const modes = ["check", "preflight", "deploy", "retry"] as const;
+const run = Effect.fn("relay.release")(function* (mode: (typeof modes)[number]) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* path.fromFileUrl(new URL("..", import.meta.url));
@@ -320,28 +325,61 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
     ".local/share/t3code/relay-alchemy/node_modules",
   );
   const alchemy = path.join(runtime, ".bin/alchemy");
+  if (mode === "deploy" || mode === "retry") {
+    yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 });
+    yield* Effect.acquireRelease(fs.makeDirectory(lock, { mode: 0o700 }), () =>
+      fs.remove(lock, { recursive: true }).pipe(Effect.orDie),
+    );
+  }
+  if (mode === "deploy") yield* fs.makeDirectory(scratch, { mode: 0o700 });
+
+  const stdin = Effect.gen(function* () {
+    const stdio = yield* Stdio.Stdio;
+    if (yield* stdio.stdinIsTerminal) return yield* fail("Pipe release credentials on stdin");
+    const value = (yield* stdio.stdin.pipe(Stream.decodeText(), Stream.mkString)).trim();
+    if (!value) return yield* fail("Missing release credentials");
+    return Redacted.make(value);
+  });
+  const access =
+    mode !== "check"
+      ? yield* relayAccess(
+          yield* stdin,
+          config.cloudflareAccountId,
+          config.workerName,
+          scratch,
+          mode,
+        )
+      : undefined;
   const state = Effect.fn("relay.state")(function* () {
     const row = yield* decode(
       Schema.Struct({
         logicalId: Schema.Literal("Api"),
         status: Schema.Literals(["created", "updated", "replaced"]),
-        attr: Worker,
+        attr: Schema.Struct({ ...Worker.fields, workerId: Schema.optional(Schema.NonEmptyString) }),
       }),
-      yield* output(path.dirname(runtime), alchemy, [
-        "state",
-        "read",
-        "T3CodeRelay/prod/Api",
-        "--backend",
-        "cloudflare",
-        "--log-level",
-        "error",
-        "--no-input",
-      ]),
+      yield* output(
+        path.dirname(runtime),
+        alchemy,
+        [
+          "state",
+          "read",
+          "T3CodeRelay/prod/Api",
+          "--backend",
+          "cloudflare",
+          "--log-level",
+          "error",
+          "--no-input",
+        ],
+        access?.alchemyEnv,
+        !access,
+      ),
       "Alchemy API state",
     );
     const worker = row.attr;
     if (worker.workerName !== config.workerName || worker.accountId !== config.cloudflareAccountId)
       return yield* fail("Production target and Alchemy disagree");
+    if (access && worker.workerId !== access.workerId)
+      return yield* fail("Production Worker ID changed");
     return worker;
   });
 
@@ -349,15 +387,17 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
     const worker = yield* state();
     yield* verifyServing(
       worker,
-      yield* output(
-        scratch,
-        "wrangler",
-        ["deployments", "list", "--name", worker.workerName, "--json"],
-        {
-          CLOUDFLARE_ACCOUNT_ID: worker.accountId,
-          WRANGLER_SEND_METRICS: "false",
-        },
-      ),
+      access
+        ? yield* access.deployments()
+        : yield* output(
+            scratch,
+            "wrangler",
+            ["deployments", "list", "--name", worker.workerName, "--json"],
+            {
+              CLOUDFLARE_ACCOUNT_ID: worker.accountId,
+              WRANGLER_SEND_METRICS: "false",
+            },
+          ),
     );
     return worker;
   });
@@ -382,13 +422,22 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
     yield* Console.log(yield* validateReceipt(text, release, change, deployment, dryRun));
   });
 
-  if (mode !== "check") {
-    yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 });
-    yield* Effect.acquireRelease(fs.makeDirectory(lock, { mode: 0o700 }), () =>
-      fs.remove(lock, { recursive: true }).pipe(Effect.orDie),
+  const verifySource = Effect.fn("relay.verifySource")(function* (activeCommit: string) {
+    const commit = yield* git("rev-parse", "HEAD");
+    const tip = yield* git(
+      "ls-remote",
+      "ssh://git@git.forgegraf.com/gmackie/t3code.git",
+      "refs/heads/custom-local",
     );
-  }
-  if (mode === "deploy") yield* fs.makeDirectory(scratch, { mode: 0o700 });
+    if (!tip.startsWith(commit + "\t") || (yield* git("status", "--porcelain")))
+      return yield* fail("Deploy from a clean custom-local tip");
+    yield* git("merge-base", "--is-ancestor", activeCommit, commit);
+    if ((yield* Config.String("RELAY_DOMAIN")) !== new URL(health).hostname) {
+      return yield* fail("Expected the GMACKO production relay domain");
+    }
+    return commit;
+  });
+
   const before = yield* serving();
   const history = yield* decode(
     Schema.Array(
@@ -409,9 +458,10 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
       d.batchId === before.deploymentId &&
       d.versionId === before.versionId,
   );
-  if (mode === "check") {
+  if (mode === "check" || mode === "preflight") {
     if (!current || !Schema.is(sha)(current.commitSha))
       return yield* fail("No matching active deployment");
+    if (mode === "preflight") yield* verifySource(current.commitSha);
     const last = yield* git(
       "--literal-pathspecs",
       "log",
@@ -432,13 +482,8 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
     );
   }
 
-  const stdio = yield* Stdio.Stdio;
-  if (yield* stdio.stdinIsTerminal)
-    return yield* fail("Pipe the deployment reporting token on stdin");
-  const token = Redacted.make(
-    (yield* stdio.stdin.pipe(Stream.decodeText(), Stream.mkString)).trim(),
-  );
-  if (!Redacted.value(token)) return yield* fail("Missing deployment reporting token");
+  if (!access) return yield* fail("Missing scoped Cloudflare release credentials");
+  const token = access.reporting;
 
   const previous = (yield* fs.exists(pending))
     ? yield* decode(Release, yield* fs.readFileString(pending), "pending release")
@@ -453,15 +498,7 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
       return yield* fail("Reconcile pending evidence before deploying");
     if (!current || !Schema.is(sha)(current.commitSha))
       return yield* fail("Reconcile the active deployment before releasing");
-    const commit = yield* git("rev-parse", "HEAD");
-    const tip = yield* git(
-      "ls-remote",
-      "ssh://git@git.forgegraf.com/gmackie/t3code.git",
-      "refs/heads/custom-local",
-    );
-    if (!tip.startsWith(commit + "\t") || (yield* git("status", "--porcelain")))
-      return yield* fail("Deploy from a clean custom-local tip");
-    yield* git("merge-base", "--is-ancestor", current.commitSha, commit);
+    const commit = yield* verifySource(current.commitSha);
     const revisions = yield* git(
       "--literal-pathspecs",
       "log",
@@ -478,9 +515,6 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
     // A mixed PR can still be waiting for the Bob service when a later fix ships.
     // Re-prove its inclusion on the newer deployment without blocking the release.
     changes.push(...(previous?.changes ?? []));
-    if ((yield* Config.String("RELAY_DOMAIN")) !== new URL(health).hostname) {
-      return yield* fail("Expected the GMACKO production relay domain");
-    }
     yield* Console.log(`Releasing GMACKO API from ${commit}`);
     const stage = path.join(scratch, "infra/relay");
     for (const file of ["tsconfig.base.json", "tsconfig.effect.json"]) {
@@ -510,9 +544,10 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
       alchemy,
       ["deploy", "--stage", "prod", "--no-input", "--include", "Api", "--yes"],
       {
-        CLOUDFLARE_ACCOUNT_ID: before.accountId,
+        ...access.alchemyEnv,
         T3CODE_RELAY_CLIENT_CONFIG_ENV: path.join(scratch, "client.env"),
       },
+      false,
     );
     const worker = yield* state().pipe(
       Effect.retry({ times: 2, schedule: Schedule.spaced("5 seconds") }),
@@ -597,14 +632,14 @@ const run = Effect.fn("relay.release")(function* (mode: "check" | "deploy" | "re
 const command = Command.make(
   "gmacko-relay-release",
   {
-    mode: Argument.Literals("mode", ["check", "deploy", "retry"]),
+    mode: Argument.Literals("mode", modes),
   },
   ({ mode }) => Effect.scoped(run(mode)),
 );
 
 if (import.meta.main) {
   Command.run(command, { version: "0.0.0" }).pipe(
-    Effect.provide([NodeServices.layer, FetchHttpClient.layer]),
+    Effect.provide([NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto]),
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
     NodeRuntime.runMain,
   );

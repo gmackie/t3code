@@ -1,0 +1,19 @@
+#!/bin/sh -p
+set -eu
+umask 077
+test "$(/usr/bin/id -un)" = _t3relay && test "$#" = 1 || exit 77
+case "$1" in deploy|preflight|retry) ;; *) exit 64 ;; esac
+base=/usr/local/lib/t3-relay
+home=/var/db/t3-relay/runner
+cd "$base"
+if ! test -f /etc/t3-relay/ready || ! test -r /etc/t3-relay/production.env ||
+   ! test -r "$base/checkout/scripts/gmacko-relay-access.ts"; then
+  echo 'Protected production checkout or settings are not installed.' >&2
+  exit 78
+fi
+exec /usr/bin/env -i PATH="$base/bin:/usr/bin:/bin" HOME="$home" USER=_t3relay LOGNAME=_t3relay \
+  TMPDIR="$home/tmp" FG_APP=t3code GIT_CONFIG_GLOBAL=/etc/t3-relay/gitconfig \
+  GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 \
+  GIT_SSH_COMMAND='/usr/bin/ssh -oBatchMode=yes -oIdentitiesOnly=yes -oStrictHostKeyChecking=yes' \
+  "$base/bin/node" --env-file=/etc/t3-relay/production.env \
+  "$base/checkout/scripts/gmacko-relay-release.ts" "$1"

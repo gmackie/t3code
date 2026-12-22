@@ -1,0 +1,25 @@
+#!/bin/sh -p
+set -eu
+umask 077
+test "$(/usr/bin/id -un)" = _t3issuer && test "$#" = 1 || exit 77
+base=/usr/local/lib/t3-relay
+home=/var/db/t3-relay/issuer
+cd "$home"
+case "$1" in
+  login)
+    # Keep this callback and registration separate from interactive Cloudflare MCP.
+    set -- "$base/node_modules/mcp-remote/dist/client.js" https://mcp.cloudflare.com/mcp 49171 \
+      --transport http-only --host 127.0.0.1 --bind-host 127.0.0.1 --auth-timeout 600 \
+      --static-oauth-client-metadata @/etc/t3-relay/oauth.json
+    ;;
+  audit|preflight|deploy|retry)
+    if [ "$1" != audit ] && [ ! -f /etc/t3-relay/ready ]; then
+      echo 'Protected runner has not been commissioned.' >&2
+      exit 78
+    fi
+    set -- --env-file=/etc/t3-relay/target.env "$base/issuer.mjs" "$1"
+    ;;
+  *) exit 64 ;;
+esac
+exec /usr/bin/env -i PATH="$base/bin" HOME="$home" USER=_t3issuer LOGNAME=_t3issuer \
+  TMPDIR="$home/tmp" MCP_REMOTE_CONFIG_DIR="$home/.mcp-auth" "$base/bin/node" "$@"
