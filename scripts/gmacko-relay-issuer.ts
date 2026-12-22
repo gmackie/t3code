@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Install separately from the deployment checkout. Only the issuer can use
-// Cloudflare MCP. The checkout and Alchemy execute as a different OS user.
+// Cloudflare MCP. The observer executes as a different OS user.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -10,7 +10,6 @@ import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import { Argument, Command } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -84,9 +83,10 @@ export const acquireRelayToken = Effect.fn("relay.acquireRelayToken")(function* 
 
 const modes = ["audit", "preflight", "deploy", "retry"] as const;
 const issue = Effect.fn("relay.issue")(function* (mode: (typeof modes)[number]) {
+  if (mode === "deploy") return yield* refuse("Legacy relay deployment is disabled");
   const accountId = yield* Config.NonEmptyString("CLOUDFLARE_ACCOUNT_ID");
   const workerId = yield* Config.NonEmptyString("GMACKO_RELAY_WORKER_ID");
-  const policy = yield* releasePolicy(accountId, workerId, mode === "retry");
+  const policy = yield* releasePolicy(accountId, workerId);
   const groups = yield* encode(policy.policies.map((p) => p.permission_groups[0].id));
   yield* mcp(
     accountId,
@@ -98,16 +98,7 @@ const issue = Effect.fn("relay.issue")(function* (mode: (typeof modes)[number]) 
     "Cloudflare MCP cannot authorize the required relay permissions. Check the issuer grant.",
   );
   if (mode === "audit")
-    return yield* Console.log("Both release permission groups are selectable. No token issued.");
-
-  const stdio = yield* Stdio.Stdio;
-  const needsReporting = mode === "deploy" || mode === "retry";
-  const reporting =
-    needsReporting && !(yield* stdio.stdinIsTerminal)
-      ? (yield* stdio.stdin.pipe(Stream.decodeText(), Stream.mkString)).trim()
-      : "";
-  if (needsReporting && !/^[^\s{}]+$/.test(reporting))
-    return yield* refuse("Pipe only the deployment reporting token on stdin");
+    return yield* Console.log("The observer permission group is selectable. No token issued.");
 
   const body = yield* encode(policy);
   const token = yield* acquireRelayToken(
@@ -140,12 +131,12 @@ const issue = Effect.fn("relay.issue")(function* (mode: (typeof modes)[number]) 
     Details,
     "Cannot verify the issued Cloudflare policy",
   );
-  yield* validateGrant(details, token.id, accountId, workerId, mode === "retry");
+  yield* validateGrant(details, token.id, accountId);
 
   const input = yield* encode({
-    writer: Redacted.value(token.value),
+    accountId,
+    observer: Redacted.value(token.value),
     details,
-    ...(reporting ? { reporting } : {}),
   }).pipe(
     Effect.mapError(() => refuse("Cannot prepare release credentials")),
     Effect.map(Redacted.make),

@@ -6,8 +6,10 @@ import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
+import { admitLegacyRelease } from "./legacyRelayIntent.ts";
 import { relayStageSlug } from "./deploymentConfig.ts";
 
 // Fingerprint the account resolved by the provider. A domain override must not
@@ -21,7 +23,7 @@ class RelayReleaseRequired extends Schema.TaggedError<RelayReleaseRequired>()(
 ) {
   readonly [UserFacingError] = true;
   override get message() {
-    return "GMACKO production requires deployment receipts. Use gmacko-relay-release deploy, or alchemy plan for a read-only preview.";
+    return "GMACKO production requires deployment receipts. Legacy uploads are disabled. Use alchemy plan for a read-only preview.";
   }
 }
 
@@ -79,15 +81,15 @@ export const requireRelayRelease = Effect.fn("relay.requireRelease")(function* (
   // consume this permit. Removing it before planning makes it single-use.
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const staging = path.join(
+  const pending = path.join(
     yield* fs.realPath(yield* HostProcess.HomeDirectory),
-    ".local/state/t3code/gmackonnect-relay.json.lock",
-    String(process.ppid),
+    ".local/state/t3code/gmackonnect-relay.json",
   );
+  const staging = path.join(pending + ".lock", String(process.ppid));
   if ((yield* fs.realPath(entrypoint)) !== path.join(staging, "infra/relay/alchemy.run.ts")) {
     return yield* new RelayReleaseRequired({});
   }
-  yield* fs
-    .remove(path.join(staging, "permit"))
-    .pipe(Effect.mapError((cause) => new RelayReleaseRequired({ cause })));
+  yield* admitLegacyRelease(pending, path.join(staging, "permit")).pipe(
+    Effect.mapError((cause) => new RelayReleaseRequired({ cause: Redacted.make(cause) })),
+  );
 });

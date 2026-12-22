@@ -5,6 +5,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { isManagedEndpointHostname, relayCreatesEdgeWildcardDns } from "./deploymentConfig.ts";
@@ -23,6 +24,8 @@ describe("managed endpoint names", () => {
     expect(isManagedEndpointHostname("dev-julius.example.com.", "example.com")).toBe(false);
   });
 });
+
+const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 it("requires a single-use receipt permit for the exact production upload", () =>
   Effect.gen(function* () {
@@ -69,8 +72,35 @@ it("requires a single-use receipt permit for the exact production upload", () =>
     yield* fs.writeFileString(checkout, "");
     yield* Effect.flip(check(release, "prod", "relay.gmac.io", true, checkout));
     yield* Effect.flip(check([...release, "--force"]));
-    yield* check(release);
     yield* Effect.flip(check(release));
+    const intent = {
+      operationId: "66666666-6666-4666-8666-666666666666",
+      targetId: "bba5e326-6222-4e52-877d-f4def3ef9874",
+      commit: "a".repeat(40),
+      predecessor: {
+        workerName: "worker",
+        accountId: "account",
+        deploymentId: "11111111-1111-4111-8111-111111111111",
+        versionId: "22222222-2222-4222-8222-222222222222",
+      },
+      changes: [{ id: "33333333-3333-4333-8333-333333333333", headSha: "a".repeat(40) }],
+    };
+    const pending = path.join(home, ".local/state/t3code/gmackonnect-relay.json");
+    const encoded = yield* encode(intent);
+    yield* fs.writeFileString(permit, encoded);
+    yield* fs.writeFileString(pending, "outstanding receipt");
+    yield* Effect.flip(check(release));
+    yield* fs.remove(pending);
+    yield* check(release);
+    expect(yield* fs.readFileString(pending + ".intent")).toBe(encoded);
+    expect(yield* fs.exists(permit)).toBe(false);
+    // Losing the transient lock and getting another permit cannot replay an uncertain upload.
+    yield* fs.remove(lock, { recursive: true });
+    yield* fs.makeDirectory(path.dirname(entrypoint), { recursive: true });
+    yield* fs.writeFileString(entrypoint, "");
+    yield* fs.writeFileString(permit, encoded);
+    yield* Effect.flip(check(release));
+    expect(yield* fs.readFileString(pending + ".intent")).toBe(encoded);
   }).pipe(
     Effect.scoped,
     Effect.provide([NodeServices.layer, Digest.layerWebCrypto]),

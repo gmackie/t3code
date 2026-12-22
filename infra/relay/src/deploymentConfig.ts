@@ -15,6 +15,14 @@ export const RELAY_WORKER_OBSERVABILITY = {
   logs: { enabled: true, invocationLogs: false, headSamplingRate: 0.01 },
 } as const;
 
+export const RELAY_API_SETTINGS = {
+  compatibility: { date: "2026-05-22", flags: ["nodejs_compat"] },
+  // Keep sequential Postgres queries near PlanetScale rather than paying one
+  // cross-region round trip per query at the user's edge.
+  placement: { region: "aws:us-west-2" },
+  observability: RELAY_WORKER_OBSERVABILITY,
+};
+
 export class RelayPublicDomainLabelTooLongError extends Schema.TaggedError<RelayPublicDomainLabelTooLongError>()(
   "RelayPublicDomainLabelTooLongError",
   {

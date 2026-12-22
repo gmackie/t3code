@@ -33,10 +33,7 @@ import { layerPortalApi } from "./http/portalApi.ts";
 import * as CloudMintSigner from "./auth/CloudMintSigner.ts";
 import * as RelayHttpApi from "./http/Api.ts";
 import { ManagedEndpointZone, RelayApiZone, RelayDeploymentConfig } from "./zone.ts";
-import {
-  MANAGED_ENDPOINT_ZONE_OWNER_STAGE,
-  RELAY_WORKER_OBSERVABILITY,
-} from "./deploymentConfig.ts";
+import { MANAGED_ENDPOINT_ZONE_OWNER_STAGE, RELAY_API_SETTINGS } from "./deploymentConfig.ts";
 import { RelayObservability } from "./observability.ts";
 import * as Observability from "./observability.ts";
 import * as DeliveryAttempts from "./agentActivity/DeliveryAttempts.ts";
@@ -111,7 +108,6 @@ const layerHttpPlatformNotSupported = Layer.succeed(HttpPlatform.HttpPlatform, {
 
 const layerRelayApi = Layer.mergeAll(
   layerPortalApi,
-  RelayHttpApi.layerHealthApi,
   RelayHttpApi.layerMetadataApi,
   RelayHttpApi.layerMobileApi,
   RelayHttpApi.layerClientApi,
@@ -160,16 +156,8 @@ export const layer = Api.make(
   RelayDeploymentConfig.pipe(
     Effect.map(({ relayPublicDomain }) => ({
       main: import.meta.filename,
-      compatibility: {
-        date: "2026-05-22",
-        flags: ["nodejs_compat"],
-      },
-      // Requests run several Postgres queries in sequence. At the user's edge
-      // each one paid the round trip to the database (~300 ms from JNB); next
-      // to PlanetScale `us-west` the request pays that distance once.
-      placement: { region: "aws:us-west-2" },
+      ...RELAY_API_SETTINGS,
       domain: relayPublicDomain,
-      observability: RELAY_WORKER_OBSERVABILITY,
     })),
     Effect.orDie,
   ),
@@ -627,7 +615,10 @@ export const layer = Api.make(
       ),
     );
 
+    // Observe an existing native binding without asking Alchemy to change the installation.
+    const env = yield* Cloudflare.Workers.WorkerEnvironment;
     const layerApp = Layer.mergeAll(
+      RelayHttpApi.layerHealthApi(env.CF_VERSION_METADATA),
       layerRelayApi.pipe(
         Layer.provide(layerHostRequestRateLimiter),
         Layer.provide(layerAgentActivityPublishRateLimiter),
