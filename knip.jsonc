@@ -49,6 +49,7 @@
         "verify-windows-desktop-artifact.ts",
         // Forgejo workflows and the TestFlight script run these by path.
         "gmacko-bundle-check.mjs",
+        "gmacko-relay-package.ts!",
         "gmacko-ios-profiles.ts",
         "sync-bob-contract.mjs",
         // Run by hand per docs/operations/metamask.md.
@@ -199,6 +200,9 @@
         "scripts/test-edge-canary.mjs",
         "src/persistence/schema.ts!",
         "src/worker.ts!",
+        // The isolated relay builder and its module entrypoint are loaded by path.
+        "scripts/bundle.ts!",
+        "src/packageWorker.ts!",
       ],
     },
     "packages/*": {

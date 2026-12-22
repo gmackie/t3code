@@ -1,12 +1,13 @@
+import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as FileSystem from "effect/FileSystem";
-import { Command, Flag } from "effect/cli";
-import { RELAY_API_SETTINGS } from "../src/deploymentConfig.ts";
 import * as Bundle from "alchemy/Bundle/Bundle";
-import { WorkerBundle } from "@alchemy.run/cloudflare/Workers/Sources/Rolldown";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import { Command, Flag } from "effect/cli";
+
+import { RELAY_API_SETTINGS } from "../src/deploymentConfig.ts";
 
 const bundleRelay = Effect.fn("relay.bundle")(function* (output: string) {
   const bundle = yield* WorkerBundle;

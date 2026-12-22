@@ -2,8 +2,15 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import { validateGrant } from "./gmacko-relay-access.ts";
+import { configuration, compareInfrastructure } from "./gmacko-relay-package.ts";
 import { acquireRelayToken } from "./gmacko-relay-issuer.ts";
-import { selectMergedChange, validateReceipt, verifyServing } from "./gmacko-relay-release.ts";
+import {
+  reconcile,
+  selectMergedChange,
+  validateReceipt,
+  verifyServing,
+  verifyHealth,
+} from "./gmacko-relay-release.ts";
 
 const worker = {
   workerName: "test-worker",
@@ -112,58 +119,110 @@ it.effect("the newest Cloudflare deployment must serve one version at 100% in ei
     const check = (rows: ReadonlyArray<typeof live>) => verifyServing(worker, JSON.stringify(rows));
     yield* check([live, old]);
     yield* check([old, live]);
+    yield* Effect.flip(check([live, { ...old, created_on: live.created_on }]));
     yield* Effect.flip(check([old, split]));
     yield* Effect.flip(check([{ ...live, versions: [{ version_id: prior.id, percentage: 100 }] }]));
     yield* Effect.flip(check([live, { ...old, created_on: "2026-01-03T00:00:00Z" }]));
   }),
 );
 
-it.effect("a relay writer must be short lived and edit only the pinned script", () =>
+it.effect(
+  "readiness and receipt recovery reject writer authority and expired metadata grants",
+  () =>
+    Effect.gen(function* () {
+      const account = "com.cloudflare.api.account.test";
+      const metadata = {
+        effect: "allow",
+        permission_groups: [{ id: "da1261c3d38544a4bba805b22566f8b6" }],
+        resources: { [account]: "*" },
+      } as const;
+      const editor = {
+        effect: "allow",
+        permission_groups: [{ id: "7e79ec33834341f28dd431ab73884400" }],
+        resources: { [account]: { "com.cloudflare.edge.worker.script.relay": "*" } },
+      } as const;
+      const grant = {
+        id: "issued",
+        status: "active",
+        issued_on: "1970-01-01T00:00:00Z",
+        expires_on: "1970-01-01T00:55:00Z",
+        policies: [metadata],
+      } as const;
+      const check = (details: Parameters<typeof validateGrant>[0]) =>
+        validateGrant(details, "issued", "test");
+      yield* check(grant);
+      for (const invalid of [
+        { id: "different" },
+        { expires_on: null },
+        { expires_on: "1970-01-01T00:09:00Z" },
+        { expires_on: "1970-01-01T02:00:00Z" },
+        { policies: [metadata, editor] },
+        { policies: [editor] },
+        { policies: [{ ...metadata, resources: { "com.cloudflare.api.account.*": "*" } }] },
+      ] as const)
+        yield* Effect.flip(check({ ...grant, ...invalid }));
+    }),
+);
+
+it.effect("an exact serving version and healthy DB are both necessary", () =>
   Effect.gen(function* () {
-    const account = "com.cloudflare.api.account.test";
-    const script = "com.cloudflare.edge.worker.script.relay";
-    const edit = {
-      effect: "allow",
-      permission_groups: [{ id: "7e79ec33834341f28dd431ab73884400" }],
-      resources: { [account]: { [script]: "*" } },
-    } as const;
-    const metadata = {
-      effect: "allow",
-      permission_groups: [{ id: "da1261c3d38544a4bba805b22566f8b6" }],
-      resources: { [account]: "*" },
-    } as const;
-    const grant = {
-      id: "issued",
-      status: "active",
-      issued_on: "1970-01-01T00:00:00Z",
-      expires_on: "1970-01-01T00:55:00Z",
-      policies: [metadata, edit],
-    } as const;
-    const check = (details: Parameters<typeof validateGrant>[0]) =>
-      validateGrant(details, "issued", "test", "relay", false);
-    yield* check(grant);
-    const readOnly = { ...grant, policies: [metadata] };
-    yield* validateGrant(readOnly, "issued", "test", "relay", true);
-    yield* Effect.flip(check(readOnly));
-    yield* Effect.flip(validateGrant(grant, "issued", "test", "relay", true));
-    for (const invalid of [
-      { id: "different" },
-      { expires_on: null },
-      { expires_on: "1970-01-01T00:09:00Z" },
-      { expires_on: "1970-01-01T02:00:00Z" },
-      { policies: [metadata, { ...edit, resources: { [account]: "*" } }] },
-      {
-        policies: [metadata, { ...edit, resources: { [account]: { [script]: "*", other: "*" } } }],
-      },
-      {
-        policies: [
-          metadata,
-          edit,
-          { ...metadata, permission_groups: [{ id: "5bc3f8b21c554832afc660159ab75fa4" }] },
-        ],
-      },
-    ] as const)
-      yield* Effect.flip(check({ ...grant, ...invalid }));
+    const body = '{"ok":true,"service":"relay"}';
+    yield* verifyHealth(worker.versionId, 200, worker.versionId, body);
+    yield* Effect.flip(verifyHealth(worker.versionId, 200, undefined, body));
+    yield* Effect.flip(verifyHealth(worker.versionId, 200, prior.id, body));
+    yield* Effect.flip(verifyHealth(worker.versionId, 500, worker.versionId, body));
+    yield* Effect.flip(
+      verifyHealth(worker.versionId, 200, worker.versionId, '{"ok":false,"service":"relay"}'),
+    );
+  }),
+);
+
+it.effect("reconciles only the recorded successor and complete existing receipt evidence", () =>
+  Effect.gen(function* () {
+    const predecessor = { ...worker, deploymentId: prior.id, versionId: current.id };
+    const operationId = "66666666-6666-4666-8666-666666666666";
+    const intent = JSON.stringify({
+      operationId,
+      targetId: lane.targetId,
+      predecessor,
+      commit: release.commit,
+      changes: [current],
+    });
+    const queued = {
+      ...pr,
+      outcome: "queued",
+      targets: { [lane.targetId]: { outcome: "queued", proof: "exact", eventId: "fge_test" } },
+    };
+    const evidence = {
+      operationId,
+      deploymentId: lane.deploymentId,
+      release: { ...release, changes: [current] },
+      reports: [
+        {
+          lookup: JSON.stringify({
+            changesets: [{ ...current, sourceBranch: "relay", targetBranch: "custom-local" }],
+          }),
+          preview: JSON.stringify(plan),
+          queued: JSON.stringify({ ...plan, dryRun: false, report: { prs: [queued] } }),
+        },
+      ],
+    };
+    const text = JSON.stringify(evidence);
+    assert.strictEqual(yield* reconcile(intent, text, worker, predecessor), operationId);
+    yield* Effect.flip(reconcile(intent, text, worker, undefined));
+    yield* Effect.flip(
+      reconcile(intent, text, worker, { ...predecessor, versionId: lane.deploymentId }),
+    );
+    yield* Effect.flip(reconcile(intent, text, predecessor, predecessor));
+    for (const mismatch of [
+      { operationId: prior.id },
+      { reports: [] },
+      { release },
+      { deploymentId: worker.deploymentId },
+    ])
+      yield* Effect.flip(
+        reconcile(intent, JSON.stringify({ ...evidence, ...mismatch }), worker, predecessor),
+      );
   }),
 );
 
@@ -178,5 +237,46 @@ it.effect("revoke a created token even if its value is missing or the release fa
       assert.strictEqual(reason === "release failed", value === "usable");
       assert.deepStrictEqual(revoked, ["issued"]);
     }
+  }),
+);
+
+it.effect("requires an unchanged target, complete binding inventory and migration baseline", () =>
+  Effect.gen(function* () {
+    const digest = "sha256:" + "a".repeat(64);
+    const changed = "sha256:" + "b".repeat(64);
+    const bindings = Object.fromEntries(
+      Object.entries(configuration.requiredBindings).map(([name, type]) => [
+        name,
+        { type, digest },
+      ]),
+    );
+    const baseline = {
+      stage: "staging",
+      targetDigest: digest,
+      configurationDigest: digest,
+      bindings,
+      settingsDigest: digest,
+      secretVersionsDigest: digest,
+      routesDigest: digest,
+      migrationsDigest: digest,
+      triggersDigest: digest,
+    };
+    const text = JSON.stringify(baseline);
+    yield* compareInfrastructure(text, text, digest);
+    yield* Effect.flip(compareInfrastructure(text, text, changed));
+    for (const drift of [
+      { stage: "production" },
+      { targetDigest: changed },
+      { migrationsDigest: changed },
+      { routesDigest: changed },
+      { secretVersionsDigest: changed },
+      { bindings: { ...bindings, extra: { type: "plain_text", digest } } },
+      { bindings: { ...bindings, CF_VERSION_METADATA: { type: "plain_text", digest } } },
+    ])
+      yield* Effect.flip(
+        compareInfrastructure(text, JSON.stringify({ ...baseline, ...drift }), digest),
+      );
+    const incomplete = JSON.stringify({ ...baseline, bindings: {} });
+    yield* Effect.flip(compareInfrastructure(incomplete, incomplete, digest));
   }),
 );

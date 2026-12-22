@@ -20,7 +20,7 @@ class PackageError extends Schema.TaggedError<PackageError>()("RelayPackageError
 }) {}
 const refuse = (message: string) => new PackageError({ message });
 
-const configuration = {
+export const configuration = {
   schema: "gmacko-relay.configuration.v1",
   ...RELAY_API_SETTINGS,
   requiredBindings: {
@@ -184,8 +184,12 @@ const build = Effect.fn("relay.package")(function* (options: {
     /-----BEGIN [A-Z ]*PRIVATE KEY-----|sourceMappingURL=/.test(text)
   )
     return yield* refuse("Unexpected relay bundle contents");
+  const config = json({
+    ...configuration,
+    postgresMigrationsTree: yield* exec("git", "rev-parse", "HEAD:infra/relay/migrations/postgres"),
+    inboxStoreBlob: yield* exec("git", "rev-parse", "HEAD:infra/relay/src/hooks/HookInboxStore.ts"),
+  });
   if (!Equal.equals(before, yield* source())) return yield* refuse("Source changed during build");
-  const config = json(configuration);
   const configurationDigest = yield* hash(config);
   if (Option.isSome(options.baseline) && Option.isSome(options.observed)) {
     yield* compareInfrastructure(
@@ -219,6 +223,8 @@ const build = Effect.fn("relay.package")(function* (options: {
   });
   const files = { "worker.js": worker, "configuration.json": config, "manifest.json": manifest };
   if (!options.verify) yield* fs.makeDirectory(options.output, { mode: 0o700 });
+  if ((yield* fs.lstat(options.output)).type !== "Directory")
+    return yield* refuse("Expected a real package directory");
   for (const [name, bytes] of Object.entries(files)) {
     const file = path.join(options.output, name);
     if (!options.verify) yield* fs.writeFile(file, bytes, { flag: "wx" });

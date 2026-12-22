@@ -12,7 +12,8 @@ case "$1" in
       --transport http-only --host 127.0.0.1 --bind-host 127.0.0.1 --auth-timeout 600 \
       --static-oauth-client-metadata @/etc/t3-relay/oauth.json
     ;;
-  audit|preflight|deploy|retry)
+  deploy) echo "Legacy relay deployment is disabled." >&2; exit 78 ;;
+  audit|preflight|retry)
     if [ "$1" != audit ] && [ ! -f /etc/t3-relay/ready ]; then
       echo 'Protected runner has not been commissioned.' >&2
       exit 78
