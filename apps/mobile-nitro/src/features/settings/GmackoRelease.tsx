@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createReleaseTracker, releasePresentation } from "@t3tools/client-runtime/gmacko-portal";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useState, useSyncExternalStore } from "react";
 
@@ -9,7 +9,7 @@ import { copyText } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
-import { ActionRow, FieldRow, TextBlock } from "./controls.tsx";
+import { ActionRow, ConfirmRow, FieldRow, TextBlock } from "./controls.tsx";
 
 export function GmackoReleaseSection(props: { readonly environmentId: EnvironmentId }) {
   const allowed = useAtomValue(serverEnvironment.gmackoRelease.permissionAtom(props.environmentId));
@@ -29,7 +29,9 @@ function ReleaseSection({ environmentId }: { readonly environmentId: Environment
         { environmentId, input },
         { reportFailure: false },
       );
-      return result._tag === "Success" ? result.value : null;
+      return result._tag === "Success"
+        ? { value: result.value }
+        : { error: squashAtomCommandFailure(result) };
     }),
   );
   const state = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
@@ -51,6 +53,21 @@ function ReleaseSection({ environmentId }: { readonly environmentId: Environment
         />
       ) : null}
       {ui.notice === null ? null : <TextBlock lines={[ui.notice]} />}
+      {ui.confirm ? <TextBlock title={ui.confirm.title} lines={[ui.confirm.note]} /> : null}
+      {ui.confirm?.rows.map(([label, value]) => (
+        <TextBlock key={label} title={label} lines={[value]} />
+      ))}
+      {ui.confirm ? (
+        <ConfirmRow
+          icon="checkmark.circle"
+          title={ui.confirm.send}
+          confirmTitle={ui.confirm.title}
+          onConfirm={() => void tracker.confirm()}
+        />
+      ) : null}
+      {ui.confirm ? (
+        <ActionRow icon="xmark" title={ui.confirm.cancel} onPress={tracker.cancel} />
+      ) : null}
       {ui.rows.map(([label, value]) => (
         <TextBlock key={label} title={label} lines={[value]} />
       ))}
@@ -63,7 +80,7 @@ function ReleaseSection({ environmentId }: { readonly environmentId: Environment
           onPress={() => void tracker.copyReviewId(copyText)}
         />
       )}
-      {state.operationId === undefined ? null : (
+      {state.operationId === undefined || ui.confirm ? null : (
         <ActionRow
           icon="arrow.clockwise"
           title={ui.refresh}

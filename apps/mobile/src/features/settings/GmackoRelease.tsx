@@ -1,11 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createReleaseTracker, releasePresentation } from "@t3tools/client-runtime/gmacko-portal";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
 import { useState, useSyncExternalStore } from "react";
 import { TextInput, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
@@ -25,11 +27,14 @@ function ReleaseRows({ environmentId }: { readonly environmentId: EnvironmentId 
   const [tracker] = useState(() =>
     createReleaseTracker(async (input) => {
       const result = await command({ environmentId, input });
-      return result._tag === "Success" ? result.value : null;
+      return result._tag === "Success"
+        ? { value: result.value }
+        : { error: squashAtomCommandFailure(result) };
     }),
   );
   const state = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
   const ui = releasePresentation(state, m);
+  const { confirm } = ui;
   return (
     <>
       <ListActionRow
@@ -77,6 +82,32 @@ function ReleaseRows({ environmentId }: { readonly environmentId: EnvironmentId 
               {ui.notice}
             </AppText>
           ) : null}
+          {confirm ? (
+            <>
+              <AppText className="px-4 pt-3 font-t3-medium text-foreground">
+                {confirm.title}
+              </AppText>
+              {confirm.rows.map(([label, value]) => (
+                <ListRowLayout key={label} label={label} description={value} />
+              ))}
+              <AppText textRole="footnote" className="px-4 py-2 text-foreground-muted">
+                {confirm.note}
+              </AppText>
+              <ListActionRow
+                icon="checkmark.circle"
+                label={confirm.send}
+                onPress={() =>
+                  Dialog.confirm({
+                    title: confirm.title,
+                    message: confirm.rows.map(([label, value]) => `${label}: ${value}`).join("\n"),
+                    confirmText: confirm.send,
+                    onConfirm: () => void tracker.confirm(),
+                  })
+                }
+              />
+              <ListActionRow icon="xmark" label={confirm.cancel} onPress={tracker.cancel} />
+            </>
+          ) : null}
           {ui.rows.map(([label, value]) => (
             <ListRowLayout key={label} label={label} description={value} />
           ))}
@@ -93,7 +124,7 @@ function ReleaseRows({ environmentId }: { readonly environmentId: EnvironmentId 
               />
             </>
           ) : null}
-          {state.operationId ? (
+          {state.operationId && !confirm ? (
             <ListActionRow
               icon="arrow.clockwise"
               label={ui.refresh}

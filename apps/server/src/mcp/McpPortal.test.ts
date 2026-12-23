@@ -636,7 +636,7 @@ it.effect("sends an agent's relay write only after the person approves it in the
     expect(ran.splice(0)).toEqual(["prepare", "prepare"]);
 
     const second = yield* call("relay_release_reconcile");
-    const message = String(second.asked!.inputRequests!["relay-write"]!.params.message);
+    const message = String(second.asked?.inputRequests?.["relay-write"]?.params?.message);
     yield* sessions.answerApprovalRequests(scope.thread.threadId, message, true);
     const approved = yield* call("relay_release_reconcile", { state: second.asked!.requestState! });
     expect(approved.ok).toBe(true);

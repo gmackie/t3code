@@ -161,6 +161,22 @@ addresses.
   it in Gatekeeper first.
 - **A late message is not a refusal.** Gatekeeper refuses both with a 403 and marks lateness with
   `reason: "time"`. Treating it as final could delete a key that a person has just approved.
+- **T3 signs only what it built itself.** [RelayCalls](../../apps/server/src/relayEnrollment/RelayCalls.ts)
+  makes each request from T3's own pinned tools, the values saved at enrollment and the reviewed
+  policy revision. Nothing the Portal returns is signed. Gatekeeper rebuilds the same bytes, so
+  key order in [relayRequest](../../apps/server/src/relayEnrollment/relayRequest.ts) is part of the
+  contract.
+- **Signed calls never use the shared MCP pool.** The pool puts headers on a whole connection and
+  resends after a 401. [RelayPortal](../../apps/server/src/relayEnrollment/RelayPortal.ts) opens a
+  connection for one call and lets its two signatures leave once. They are redacted until then,
+  because spans keep what a function returns.
+- **A machine enrolls and signs only through its own Portal connection.** The shared one signs in
+  as a different client and has no field for a signature.
+- **A person confirms every write, and the server sends what they saw.** `prepare` holds the call
+  and `confirm` takes only its ID. An agent's write waits for the person's answer in the app. This
+  guards against a misled agent, not a hostile one: a Full Access agent can issue itself a session.
+- **A sent write is recorded before it leaves.** If its reply is lost it stays unknown and blocked.
+  T3 must not say that nothing was requested until Runway can confirm that.
 - **Only `enroll` is ever resent.** Its exact message is saved before it is sent, since the
   confirmation code is a digest of it. Every other retry signs a new message.
 

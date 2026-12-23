@@ -1,21 +1,37 @@
 import {
+  type GmackoRelayConfirmation,
+  type GmackoReleaseCallInput,
+  type GmackoReleaseCallResult,
   GmackoReleaseInput,
-  type GmackoReleaseResult,
   GmackoReleaseView,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { msg, type M } from "gt-i18n";
+import { mFallback, msg, type M } from "gt-i18n";
+
+import { relayEnrollmentProblem } from "./relayEnrollment.ts";
 
 const isCall = Schema.is(GmackoReleaseInput);
 const sameView = Schema.toEquivalence(GmackoReleaseView);
 
 type Snapshot = {
-  readonly phase: "idle" | "loading" | "invalid" | "unavailable" | "unknown" | "stale" | "ready";
+  readonly phase:
+    | "idle"
+    | "loading"
+    | "invalid"
+    | "failed"
+    | "unknown"
+    | "stale"
+    | "confirm"
+    | "ready";
   readonly operationId?: string;
   readonly view?: GmackoReleaseView;
+  readonly error?: unknown;
+  readonly confirmation?: GmackoRelayConfirmation;
   readonly request?: Extract<GmackoReleaseInput, { tool: "relay_release_request" }>;
 };
+
+type Reply = { readonly value: GmackoReleaseCallResult } | { readonly error: unknown };
 
 function read(value: string): GmackoReleaseInput | null {
   const id = value.trim();
@@ -29,71 +45,72 @@ function read(value: string): GmackoReleaseInput | null {
   return isCall(call) ? call : null;
 }
 
-// Reopening the view must not offer a submission whose reply was lost.
-const submitted = new Set<string>();
-
-// One tracker per mounted environment. Only the operation ID survives a failed read.
-// A submission consumes the action before dispatch, even if its response never arrives.
-export function createReleaseTracker(
-  send: (input: GmackoReleaseInput) => Promise<GmackoReleaseResult | null>,
-) {
+// One tracker per mounted environment. The machine remembers which writes were sent, so a lost
+// reply stays unknown on every client and after a reload.
+export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Promise<Reply>) {
   let state: Snapshot = { phase: "idle" };
   let latest: GmackoReleaseView | undefined;
+  let asked: Snapshot = state;
   const listeners = new Set<() => void>();
   const publish = (next: Snapshot) => {
     state = next;
     for (const change of listeners) change();
   };
-  async function run(input: GmackoReleaseInput | null) {
+  async function run(input: GmackoReleaseCallInput, operationId?: string) {
     if (state.phase === "loading") return;
-    if (!input) return publish({ phase: "invalid" });
-    const write = input.tool === "relay_release_request";
-    const expected = write
-      ? state.operationId
-      : input.tool === "relay_release_status"
-        ? input.arguments.operationId
-        : undefined;
-    const known = expected ? { operationId: expected } : {};
-    if (write && expected) submitted.add(expected);
+    const known = operationId === undefined ? {} : { operationId };
     publish({ phase: "loading", ...known });
-    const result = await send(input).catch(() => null);
-    const view = result?.release;
-    if (!view || "outcome" in view || (expected && expected !== view.operationId)) {
-      return publish({ phase: write ? "unknown" : "unavailable", ...known });
+    const reply = await send(input).catch((error: unknown) => ({ error }));
+    if ("error" in reply) {
+      // The machine explains a write it did not send. Any other failure may have hidden its answer.
+      const explained = relayEnrollmentProblem(reply.error, mFallback) !== null;
+      const lost = input.action === "confirm" && !explained;
+      return publish({ phase: lost ? "unknown" : "failed", error: reply.error, ...known });
     }
+    const { value } = reply;
+    if (value.kind === "unknown") {
+      return publish({ phase: "unknown", operationId: value.operationId });
+    }
+    if (value.kind === "confirm") {
+      return publish({ phase: "confirm", ...known, confirmation: value.confirmation });
+    }
+    const { release: view, canRequest, unanswered } = value;
     const previous = latest?.operationId === view.operationId ? latest : undefined;
     if (
-      previous &&
-      (view.planDigest !== previous.planDigest ||
-        view.mergeSha !== previous.mergeSha ||
-        view.revision < previous.revision ||
-        (view.revision === previous.revision && !sameView(view, previous)))
+      (operationId !== undefined && operationId !== view.operationId) ||
+      (previous &&
+        (view.planDigest !== previous.planDigest ||
+          view.mergeSha !== previous.mergeSha ||
+          view.revision < previous.revision ||
+          (view.revision === previous.revision && !sameView(view, previous))))
     ) {
-      return publish({ phase: write ? "unknown" : "stale", operationId: previous.operationId });
+      return publish({ phase: "stale", operationId: operationId ?? view.operationId });
     }
     latest = view;
-    const request =
-      input.tool === "relay_release_plan" &&
-      result.canRequest &&
-      !submitted.has(view.operationId) &&
-      view.leg !== "rollback" &&
-      view.decision === "none" &&
-      view.execution === "planned" &&
-      view.delivery === "pending"
-        ? ({
-            connection: "runway",
-            tool: "relay_release_request",
-            arguments: { planDigest: view.planDigest, leg: view.leg },
-          } as const)
-        : undefined;
     publish({
-      phase: "ready",
+      phase: unanswered ? "unknown" : "ready",
       operationId: view.operationId,
       view,
-      ...(request ? { request } : {}),
+      ...(canRequest && view.leg !== "rollback"
+        ? {
+            request: {
+              connection: "runway",
+              tool: "relay_release_request",
+              arguments: { planDigest: view.planDigest, leg: view.leg },
+            },
+          }
+        : {}),
     });
   }
-  const refresh = () => run(read(state.operationId ?? ""));
+  const lookup = async (text: string) => {
+    const call = read(text);
+    if (!call) return publish({ phase: "invalid" });
+    await run(
+      { action: "read", call },
+      call.tool === "relay_release_status" ? call.arguments.operationId : undefined,
+    );
+  };
+  const refresh = () => lookup(state.operationId ?? "");
   return {
     snapshot: () => state,
     subscribe: (change: () => void) => {
@@ -102,9 +119,23 @@ export function createReleaseTracker(
         listeners.delete(change);
       };
     },
-    lookup: (text: string) => run(read(text)),
+    lookup,
     refresh,
-    request: () => state.request && run(state.request),
+    /** Fetches what a person must see. Nothing is sent until they confirm it. */
+    request: async () => {
+      if (!state.request) return;
+      asked = state;
+      await run({ action: "prepare", call: state.request }, state.operationId);
+    },
+    cancel: () => {
+      if (state.phase === "confirm") publish(asked);
+    },
+    confirm: async () => {
+      const { confirmation } = state;
+      if (confirmation) {
+        await run({ action: "confirm", id: confirmation.id }, confirmation.operationId);
+      }
+    },
     async copyReviewId(copy: (id: string) => void) {
       const id = state.view?.reviewRequestId;
       if (!id) return;
@@ -118,8 +149,9 @@ const phases = {
   idle: msg("Enter a merge SHA to inspect a plan or an operation ID to continue on this machine."),
   invalid: msg("Enter a full 40-character merge SHA or a Runway operation ID."),
   loading: msg("Checking Runway…"),
-  unavailable: msg("Release on hold. Check the Portal connection and access to Runway."),
-  unknown: msg("Request outcome unknown. Check the original operation without submitting again."),
+  unknown: msg(
+    "Outcome unknown. This may have been requested, so T3 Code won't send it again. Check status later.",
+  ),
   stale: msg("Runway returned an older or conflicting status. Check again."),
 };
 const labels = {
@@ -139,7 +171,7 @@ const labels = {
 };
 
 export function releasePresentation(state: Snapshot, m: M) {
-  const { view } = state;
+  const { view, confirmation } = state;
   const review = view?.reviewRequestId !== undefined;
   return {
     title: m(msg("Relay release")),
@@ -152,11 +184,14 @@ export function releasePresentation(state: Snapshot, m: M) {
     busy: state.phase === "loading",
     canRequest: state.request !== undefined,
     notice:
-      state.phase !== "ready"
-        ? m(phases[state.phase])
-        : view?.decision === "pending" && !review
-          ? m(msg("Review handoff on hold. Check status later."))
-          : null,
+      state.phase === "failed"
+        ? (relayEnrollmentProblem(state.error, m) ??
+          m(msg("This machine didn't answer. Check its connection and try again.")))
+        : state.phase !== "ready" && state.phase !== "confirm"
+          ? m(phases[state.phase])
+          : view?.decision === "pending" && !review
+            ? m(msg("Review handoff on hold. Check status later."))
+            : null,
     rows: view
       ? ([
           [m(msg("Decision")), m(labels[view.decision])],
@@ -175,6 +210,31 @@ export function releasePresentation(state: Snapshot, m: M) {
           ],
         ] as const)
       : [],
+    confirm: confirmation && {
+      title: m(msg("Send this request to Runway?")),
+      rows: [
+        [m(msg("Tool")), confirmation.tool],
+        ...confirmation.values.map(({ name, value }) => [name, value] as const),
+        [m(msg("Operation ID")), confirmation.operationId],
+        ...(confirmation.mergeSha === null
+          ? []
+          : [[m(msg("Merge SHA, as the Portal reported it")), confirmation.mergeSha] as const]),
+        [m(msg("Target")), confirmation.target],
+        [m(msg("Machine")), confirmation.machineId],
+        [m(msg("Policy revision")), confirmation.revision],
+        [
+          m(msg("Confirm before")),
+          DateTime.toDateUtc(DateTime.makeUnsafe(confirmation.expiresAt)).toLocaleTimeString(),
+        ],
+      ] as ReadonlyArray<readonly [string, string]>,
+      note: m(
+        msg(
+          "T3 Code can't check that the plan digest belongs to this merge. The release itself is decided in Gmacko.",
+        ),
+      ),
+      send: m(msg("Send request")),
+      cancel: m(msg("Cancel")),
+    },
     operation: m(msg("Operation ID")),
     handoff: review
       ? m(

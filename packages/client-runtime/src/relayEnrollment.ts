@@ -45,6 +45,19 @@ const problems: Record<RelayEnrollmentFailure, string> = {
   unavailable: msg("Gatekeeper isn't available. Try again later."),
   tooEarly: msg("This access can't be renewed yet."),
   notActive: msg("This machine has no active access."),
+  ownPortal: msg(
+    "This machine needs its own connection to the staging Portal. The shared portal can't carry this machine's signature.",
+  ),
+  portalSignIn: msg("Sign in to this machine's own Portal connection, then try again."),
+  portalConsent: msg("Connect the Portal to Gatekeeper first, then try again."),
+  portalUnavailable: msg("The Portal isn't available. Try again later."),
+  noRunwayGrant: msg("This machine's access doesn't include Runway yet, so relay calls stay off."),
+  noSession: msg("Start a relay session on this machine first."),
+  notAllowed: msg("This machine's access doesn't include that action."),
+  planFirst: msg("Look up the merge SHA on this machine first."),
+  rollbackOff: msg("Rollback requests are off for now."),
+  alreadySent: msg("This was already sent and its outcome is unknown. Check status later."),
+  confirmAgain: msg("The confirmation expired. Request it again."),
 };
 const labels = {
   refresh: msg("Check status"),

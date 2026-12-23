@@ -1,9 +1,11 @@
+import { mFallback } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
-import type {
-  GmackoReleaseInput,
-  GmackoReleaseResult,
-  GmackoReleaseView,
+import {
+  type GmackoReleaseCallInput,
+  type GmackoReleaseCallResult,
+  type GmackoReleaseView,
+  RelayEnrollmentError,
 } from "@t3tools/contracts";
 
 import {
@@ -11,6 +13,7 @@ import {
   gmackoPortalConfig,
   gmackoPortalConnection,
   gmackoPortalOrigin,
+  releasePresentation,
 } from "./gmackoPortal.ts";
 
 describe("Gmacko Portal MCP", () => {
@@ -124,36 +127,79 @@ describe("Relay release tracker", () => {
     execution: "planned",
     delivery: "pending",
   });
-  const tracked = (reply: (input: GmackoReleaseInput) => GmackoReleaseResult | null) => {
+  const tracked = (reply: (input: GmackoReleaseCallInput) => GmackoReleaseCallResult | Error) => {
     const sent: string[] = [];
     const tracker = createReleaseTracker(async (input) => {
-      sent.push(input.tool);
-      return reply(input);
+      sent.push(input.action);
+      const value = reply(input);
+      return value instanceof Error ? { error: value } : { value };
     });
     return { sent, tracker };
   };
+  const found = (view: GmackoReleaseView, canRequest = false, unanswered = false) =>
+    ({ kind: "release", release: view, canRequest, unanswered }) as const;
 
-  it("submits once when the reply is lost, then only reads that operation, even after reopening", async () => {
+  it("sends a request only after a person confirms what the machine will sign", async () => {
     const view = release("1");
-    const reply = (input: GmackoReleaseInput) =>
-      input.tool === "relay_release_request" ? null : { release: view, canRequest: true };
-    const first = tracked(reply);
-    await first.tracker.lookup(view.mergeSha);
-    await Promise.all([first.tracker.request(), first.tracker.request()]);
-    expect(first.tracker.snapshot()).toEqual({ phase: "unknown", operationId: view.operationId });
-    await first.tracker.refresh();
-    await first.tracker.request();
-    expect(first.sent).toEqual([
-      "relay_release_plan",
-      "relay_release_request",
-      "relay_release_status",
-    ]);
+    let answer: GmackoReleaseCallResult | Error = new Error("socket closed");
+    const { sent, tracker } = tracked((input) =>
+      input.action === "read"
+        ? found(view, true)
+        : input.action === "confirm"
+          ? answer
+          : {
+              kind: "confirm",
+              confirmation: {
+                id: "one",
+                tool: "relay_release_request",
+                effect: "write",
+                values: [
+                  { name: "planDigest", value: view.planDigest },
+                  { name: "leg", value: "upload" },
+                ],
+                operationId: view.operationId,
+                mergeSha: view.mergeSha,
+                machineId: "machine-1",
+                target: "gmacko-relay · staging",
+                revision: "f".repeat(64),
+                expiresAt: 1,
+              },
+            },
+    );
+    await tracker.confirm();
+    await tracker.lookup(view.mergeSha);
+    await tracker.request();
+    expect(sent).toEqual(["read", "prepare"]);
+    const shown = releasePresentation(tracker.snapshot(), mFallback).confirm!.rows.flat();
+    for (const value of ["relay_release_request", view.planDigest, "upload", "machine-1"]) {
+      expect(shown).toContain(value);
+    }
 
-    const reopened = tracked(reply);
-    await reopened.tracker.lookup(view.mergeSha);
-    expect(reopened.tracker.snapshot().phase).toBe("ready");
-    await reopened.tracker.request();
-    expect(reopened.sent).toEqual(["relay_release_plan"]);
+    tracker.cancel();
+    expect(tracker.snapshot()).toMatchObject({ phase: "ready", view });
+    await tracker.request();
+    expect(sent.splice(2)).toEqual(["prepare"]);
+
+    // The client can lose the machine's answer too. Then nobody knows whether it was sent.
+    await Promise.all([tracker.confirm(), tracker.confirm()]);
+    expect(tracker.snapshot().phase).toBe("unknown");
+    await tracker.confirm();
+    expect(sent).toEqual(["read", "prepare", "confirm"]);
+
+    // The machine's own explanation means it sent nothing.
+    answer = new RelayEnrollmentError({ reason: "confirmAgain" });
+    await tracker.lookup(view.mergeSha);
+    await tracker.request();
+    await tracker.confirm();
+    expect(tracker.snapshot().phase).toBe("failed");
+  });
+
+  it("shows unknown while the machine has an unanswered write, with no way to resend", async () => {
+    const view = release("4");
+    const { tracker } = tracked(() => found(view, false, true));
+    await tracker.lookup(view.mergeSha);
+    expect(tracker.snapshot()).toMatchObject({ phase: "unknown", view });
+    expect(releasePresentation(tracker.snapshot(), mFallback).canRequest).toBe(false);
   });
 
   it("drops an older revision and copies a review ID only while a fresh read still returns it", async () => {
@@ -161,7 +207,7 @@ describe("Relay release tracker", () => {
     const reviewRequestId = `rwc_${"3".repeat(64)}`;
     const pending = { ...view, decision: "pending", reviewRequestId } as const;
     let current: GmackoReleaseView = pending;
-    const { tracker } = tracked(() => ({ release: current, canRequest: false }));
+    const { tracker } = tracked(() => found(current));
     const copied: string[] = [];
     tracker.subscribe(() => {});
     await tracker.lookup(view.operationId);

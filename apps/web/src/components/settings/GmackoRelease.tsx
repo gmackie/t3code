@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createReleaseTracker, releasePresentation } from "@t3tools/client-runtime/gmacko-portal";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { useId, useState, useSyncExternalStore } from "react";
@@ -71,7 +72,9 @@ function ReleaseDialog({
   const [tracker] = useState(() =>
     createReleaseTracker(async (input) => {
       const result = await command({ environmentId, input });
-      return result._tag === "Success" ? result.value : null;
+      return result._tag === "Success"
+        ? { value: result.value }
+        : { error: squashAtomCommandFailure(result) };
     }),
   );
   const state = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
@@ -122,6 +125,20 @@ function ReleaseDialog({
               {ui.notice}
             </p>
           ) : null}
+          {ui.confirm ? (
+            <section className="space-y-3 rounded-lg bg-muted p-3" aria-label={ui.confirm.title}>
+              <p className="font-medium">{ui.confirm.title}</p>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
+                {ui.confirm.rows.map(([label, value]) => (
+                  <div className="contents" key={label}>
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="select-text wrap-anywhere">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="text-muted-foreground">{ui.confirm.note}</p>
+            </section>
+          ) : null}
           {ui.rows.length ? (
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2" aria-live="polite">
               {ui.rows.map(([label, value]) => (
@@ -147,8 +164,16 @@ function ReleaseDialog({
         </div>
       </DialogPanel>
       <DialogFooter>
-        <Button variant="outline" onClick={close}>{gt`Close`}</Button>
-        {state.operationId ? (
+        {ui.confirm ? (
+          <Button key="cancel" autoFocus variant="outline" onClick={tracker.cancel}>
+            {ui.confirm.cancel}
+          </Button>
+        ) : (
+          <Button variant="outline" onClick={close}>{gt`Close`}</Button>
+        )}
+        {ui.confirm ? (
+          <Button onClick={() => void tracker.confirm()}>{ui.confirm.send}</Button>
+        ) : state.operationId ? (
           <Button variant="secondary" disabled={ui.busy} onClick={() => void tracker.refresh()}>
             {ui.refresh}
           </Button>
