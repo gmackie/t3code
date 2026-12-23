@@ -16,7 +16,8 @@ export const RELAY_WORKER_OBSERVABILITY = {
 } as const;
 
 export const RELAY_API_SETTINGS = {
-  compatibility: { date: "2026-05-22", flags: ["nodejs_compat"] },
+  // Alchemy adds new_module_registry by itself. Releases must repeat the live flags exactly.
+  compatibility: { date: "2026-05-22", flags: ["nodejs_compat", "new_module_registry"] },
   // Keep sequential Postgres queries near PlanetScale rather than paying one
   // cross-region round trip per query at the user's edge.
   placement: { region: "aws:us-west-2" },

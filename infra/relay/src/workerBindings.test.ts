@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/layer-merge-all-with-dependencies -- Alchemy provider helpers expose framework-owned any requirements.
 import * as Axiom from "@alchemy.run/axiom";
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import { getCompatibility } from "@alchemy.run/cloudflare/Workers/Compatibility";
 import * as Drizzle from "@alchemy.run/drizzle";
 import * as Planetscale from "@alchemy.run/planetscale";
 import { expect, it } from "@effect/vitest";
@@ -122,3 +123,8 @@ it.live("the package lists every binding the relay Worker can have", () =>
     );
   }),
 );
+
+it("the package lists every compatibility flag the relay Worker gets", () => {
+  const { compatibility } = configuration;
+  expect(getCompatibility({ main: "worker.ts", compatibility })).toEqual(compatibility);
+});
