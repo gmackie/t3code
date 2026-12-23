@@ -34,6 +34,11 @@ export const RelayEnrollmentState = Schema.NullOr(
     machineId: Schema.String,
     request: Schema.NullOr(RelayEnrollmentRequest),
     access: Schema.NullOr(RelayEnrollmentAccess),
+    /**
+     * Why this machine gets read tools only: its key isn't in the Mac's Secure Enclave, or its
+     * system has no equivalent that T3 supports. `null` once the key can't be copied.
+     */
+    writesOff: Schema.NullOr(Schema.Literals(["secureEnclave", "platform"])),
     checkedAt: Schema.NullOr(NonNegativeInt),
   }),
 );
@@ -64,6 +69,7 @@ export const RelayEnrollmentFailure = Schema.Literals([
   "unavailable",
   "tooEarly",
   "notActive",
+  "writesOff",
 ]);
 export type RelayEnrollmentFailure = typeof RelayEnrollmentFailure.Type;
 

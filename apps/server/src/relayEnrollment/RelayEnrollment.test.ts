@@ -404,6 +404,19 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
     }),
   );
 
+  it.effect("never asks for a write tool with a key that could be copied", () =>
+    Effect.gen(function* () {
+      // "relay_new_tool" stands for any tool this version hasn't reviewed.
+      for (const tool of ["relay_release_request", "relay_rollback_request", "relay_new_tool"]) {
+        const tools = ["relay_release_plan", tool];
+        const t3 = yield* setup(JSON.stringify({ ...profile, tools }));
+        expect(yield* t3.reason("request")).toBe("writesOff");
+        expect([t3.made.length, t3.messages.length]).toEqual([0, 0]);
+        expect((yield* t3.get)?.writesOff).not.toBeNull();
+      }
+    }),
+  );
+
   it.effect("warns when Gatekeeper's code differs and never passes that code on", () =>
     Effect.gen(function* () {
       const t3 = yield* setup();

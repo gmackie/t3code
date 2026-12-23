@@ -30,6 +30,8 @@ export const machineKeyIdInput = (algorithm: MachineKeyAlgorithm, publicKey: str
 export class MachineKeys extends Context.Service<
   MachineKeys,
   {
+    /** Whether a key made by `create` is held by hardware that never gives it out. */
+    readonly createsHardwareBound: boolean;
     readonly create: Effect.Effect<MachineKey, RelayEnrollmentError>;
     /** A compact JWS whose header is exactly the key's algorithm, `typ` and `kid`. */
     readonly sign: (
@@ -84,7 +86,8 @@ const makeEd25519 = Effect.gen(function* () {
     return Redacted.value(message);
   });
 
-  return MachineKeys.of({ create, sign, remove: store.remove });
+  // A credential store hands the key to other programs running as the same user.
+  return MachineKeys.of({ createsHardwareBound: false, create, sign, remove: store.remove });
 });
 
 export const layer = Layer.effect(MachineKeys, makeEd25519);

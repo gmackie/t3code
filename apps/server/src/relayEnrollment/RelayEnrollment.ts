@@ -4,6 +4,7 @@ import {
   type RelayEnrollmentFailure,
   type RelayEnrollmentState,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -30,6 +31,9 @@ const BACKDATE_SECONDS = 5;
 const CALL_SECONDS = 30;
 const REQUEST_SECONDS = 600;
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+// An allowlist, so a tool this version doesn't know counts as a write.
+const READ_TOOLS: ReadonlySet<string> = new Set(["relay_release_plan", "relay_release_status"]);
 
 const Identifier = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/));
 /** The reviewed values a machine enrolls with. T3 ships none, so enrollment is off until they are set. */
@@ -175,6 +179,7 @@ const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
+  const platform = yield* HostProcess.Platform;
   const machineId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity).getEnvironmentId;
   const oneAtATime = yield* Semaphore.make(1);
   const audience = `${profile.origin}/machine/v1`;
@@ -396,6 +401,10 @@ const make = Effect.gen(function* () {
     const replaces = access?.status === "active" && !access.keyMissing ? access : null;
     if (replaces !== null && now < replaces.renewFrom) return yield* fail("tooEarly");
 
+    // The owner's rule: a key that another program could copy never gets a write tool.
+    if (!keys.createsHardwareBound && !profile.tools.every((tool) => READ_TOOLS.has(tool))) {
+      return yield* fail("writesOff");
+    }
     const { origin: _origin, subjectId, ...claims } = profile;
     // The key and the message are both stored before anything is sent, so a crash can lose neither.
     const { kid, publicKey } = yield* keys.create;
@@ -550,6 +559,11 @@ const make = Effect.gen(function* () {
             : null,
         keyMissing: access.keyMissing,
       },
+      writesOff: keys.createsHardwareBound
+        ? null
+        : platform === "darwin"
+          ? "secureEnclave"
+          : "platform",
       checkedAt,
     } satisfies RelayEnrollmentState;
   });
