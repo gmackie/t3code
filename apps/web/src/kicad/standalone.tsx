@@ -1,5 +1,5 @@
-import { m } from "~/i18n/messages";
-import { msg, useMessages } from "gt-react";
+import "../i18n/initializeI18n";
+import { GTProvider, msg, useMessages } from "gt-react";
 /* eslint-disable react/iframe-missing-sandbox -- The bundled CAD runtime needs same-origin module and worker access. */
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -41,17 +41,17 @@ type Manifest = KiCadProjectManifest & {
   warnings?: string[];
 };
 const tabs = [
-  { id: "veritas", label: m(msg("Veritas")), icon: Cpu },
-  { id: "gerbers", label: m(msg("GERBERs")), icon: Layers3 },
+  { id: "veritas", label: msg("Veritas"), icon: Cpu },
+  { id: "gerbers", label: msg("GERBERs"), icon: Layers3 },
   { id: "pcb", label: "PCB", icon: CircuitBoard },
-  { id: "schematic", label: m(msg("Schematic")), icon: FileText },
-  { id: "3d", label: m(msg("3D model")), icon: Box },
+  { id: "schematic", label: msg("Schematic"), icon: FileText },
+  { id: "3d", label: msg("3D model"), icon: Box },
 ] as const;
 const optionalTabs = [
   { id: "bom", label: "BOM", icon: List },
-  { id: "footprint", label: m(msg("Footprints")), icon: Shapes },
-  { id: "symbol", label: m(msg("Symbols")), icon: Cpu },
-  { id: "analysis", label: m(msg("EMerge / Analysis")), icon: Radio },
+  { id: "footprint", label: msg("Footprints"), icon: Shapes },
+  { id: "symbol", label: msg("Symbols"), icon: Cpu },
+  { id: "analysis", label: msg("EMerge / Analysis"), icon: Radio },
 ] as const;
 const allTabs = [...tabs, ...optionalTabs];
 const params = new URLSearchParams(location.hash.slice(1));
@@ -286,13 +286,13 @@ function App() {
                 }}
               >
                 <Icon size={14} />
-                {label}
+                {m(label)}
               </button>
               {openTabs.includes(id) && (
                 <button
                   type="button"
                   className="kicad-icon-button"
-                  aria-label={m(msg`Close ${{ value0: label }}`)}
+                  aria-label={m(msg`Close ${{ value0: m(label) }}`)}
                   onClick={() => {
                     setOpenTabs((old) => old.filter((tab) => tab !== id));
                     if (view === id) chooseView("pcb");
@@ -317,7 +317,7 @@ function App() {
           <option value="">{m(msg("+ Open view"))}</option>
           {optionalTabs.map((tab) => (
             <option key={tab.id} value={tab.id}>
-              {tab.label}
+              {m(tab.label)}
             </option>
           ))}
         </select>
@@ -465,5 +465,9 @@ function App() {
 }
 
 const root = createRoot(document.getElementById("root")!);
-root.render(<App />);
+root.render(
+  <GTProvider>
+    <App />
+  </GTProvider>,
+);
 import.meta.hot?.dispose(() => root.unmount());

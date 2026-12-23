@@ -102,7 +102,7 @@ export function McpOAuthSignIn({
       toastManager.add({
         type: "error",
         title: m(msg("Sign-in failed")),
-        description: formatEnvironmentQueryError(result.cause),
+        description: formatEnvironmentQueryError(result.cause, m),
       });
     }
   };

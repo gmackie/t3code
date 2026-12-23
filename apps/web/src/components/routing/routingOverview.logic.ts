@@ -1,15 +1,14 @@
-import { m } from "~/i18n/messages";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 import type { RoutingMetricRow, RoutingWindow } from "@t3tools/contracts";
 
 export type RoutingRange = "24h" | "7d";
 
 export const RANGE_OPTIONS: ReadonlyArray<{
   readonly value: RoutingRange;
-  readonly label: string;
+  readonly label: string | Msg;
 }> = [
-  { value: "24h", label: m(msg("24 hours")) },
-  { value: "7d", label: m(msg("7 days")) },
+  { value: "24h", label: msg("24 hours") },
+  { value: "7d", label: msg("7 days") },
 ];
 
 const HOUR = 3600;

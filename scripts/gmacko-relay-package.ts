@@ -39,6 +39,7 @@ export const configuration = {
     HookInboxObject: "durable_object_namespace",
     RelayApnsDeliveryQueue: "queue",
     RelayFcmDeliveryQueue: "queue",
+    RelayTunnelReleaseQueue: "queue",
     MobileSourceMapsBucket: "r2_bucket",
     ACCOUNT_EMAIL: "send_email",
     HOOK_RATE_LIMIT: "ratelimit",
@@ -48,7 +49,7 @@ export const configuration = {
     AGENT_ACTIVITY_PUBLISH_RATE_LIMIT: "ratelimit",
   },
   durableObjectClasses: ["HookInboxObject"],
-  schedules: ["*/5 * * * *"],
+  schedules: ["* * * * *", "*/5 * * * *"],
   preserve: ["bindings", "settings", "secrets", "routes", "migrations", "triggers"],
 } as const;
 
@@ -71,7 +72,7 @@ const Snapshot = Schema.Struct({
 const decodePins = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
-      engines: Schema.Struct({ node: Schema.Literal("26.14.0") }),
+      engines: Schema.Struct({ node: Schema.Literal("26.15.1") }),
       packageManager: Schema.Literal("pnpm@12.26.0"),
     }),
   ),

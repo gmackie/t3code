@@ -25,6 +25,7 @@ export class ThreadViewers extends Context.Service<
       threadId: string,
     ) => <A, E, R>(stream: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R>;
     readonly view: (threadId: string) => Effect.Effect<void, never, Scope.Scope>;
+    readonly whenViewed: (threadId: string) => Effect.Effect<void>;
     readonly isViewed: (threadId: string) => boolean;
     /** The threads shown now, or within the last couple of minutes. */
     readonly viewed: Effect.Effect<ReadonlySet<string>>;
@@ -37,12 +38,18 @@ export class ThreadViewers extends Context.Service<
 export const make = Effect.sync(() => {
   const open = new Map<string, number>();
   const leftAt = new Map<string, number>();
+  const waiting = new Map<string, Set<() => void>>();
   const previewThemes = new Map<string, Set<HtmlPreviewTheme>>();
 
   const arrive = (threadId: string) =>
     Effect.sync(() => {
       open.set(threadId, (open.get(threadId) ?? 0) + 1);
       leftAt.delete(threadId);
+      const listeners = waiting.get(threadId);
+      if (listeners) {
+        waiting.delete(threadId);
+        for (const wake of listeners) wake();
+      }
     });
   const leave = (threadId: string) =>
     Clock.currentTimeMillis.pipe(
@@ -75,6 +82,19 @@ export const make = Effect.sync(() => {
     viewed,
     view: Effect.fn("ThreadViewers.view")((threadId: string) =>
       Effect.asVoid(Effect.acquireRelease(arrive(threadId), () => leave(threadId))),
+    ),
+    whenViewed: Effect.fn("ThreadViewers.whenViewed")((threadId) =>
+      Effect.callback<void>((resume) => {
+        if (open.has(threadId)) return resume(Effect.void);
+        const listeners = waiting.get(threadId) ?? new Set<() => void>();
+        waiting.set(threadId, listeners);
+        const wake = () => resume(Effect.void);
+        listeners.add(wake);
+        return Effect.sync(() => {
+          listeners.delete(wake);
+          if (listeners.size === 0 && waiting.get(threadId) === listeners) waiting.delete(threadId);
+        });
+      }),
     ),
     isViewed: (threadId) => open.has(threadId),
     previewTheme: (threadId) => [...(previewThemes.get(threadId) ?? [])].at(-1),

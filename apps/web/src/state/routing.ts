@@ -1,5 +1,4 @@
-import { m } from "~/i18n/messages";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 /**
  * What each environment's Pistache router reports. Every connected environment answers the same
  * typed query; the page lists environments with a configured router, and the composer badge asks
@@ -22,7 +21,7 @@ export interface EnvironmentRoutingStatus {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly isPending: boolean;
-  readonly error: string | null;
+  readonly error: string | Msg | null;
   readonly overview: RoutingOverview | null;
 }
 
@@ -35,8 +34,7 @@ const routingOverviewsAtom = Atom.make((get): readonly EnvironmentRoutingStatus[
       environmentId,
       label: presentation.entry.target.label,
       isPending: result.waiting,
-      error:
-        result._tag === "Failure" ? m(msg("This environment could not report routing.")) : null,
+      error: result._tag === "Failure" ? msg("This environment could not report routing.") : null,
       overview: Option.getOrNull(AsyncResult.value(result)),
     });
   }

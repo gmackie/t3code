@@ -10,7 +10,7 @@ import { flushSync } from "react-dom";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
 import { RefreshIcon } from "../ui/refresh-icon";
@@ -39,6 +39,7 @@ function ReleaseHeader({
   publishedAt: string | null;
   children?: ReactNode;
 }) {
+  const m = useMessages();
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <a
@@ -51,7 +52,7 @@ function ReleaseHeader({
       </a>
       {publishedAt ? (
         <span className="text-xs text-muted-foreground">
-          {formatRelativeTimeLabel(publishedAt)}
+          {formatRelativeTimeLabel(publishedAt, m)}
         </span>
       ) : null}
       {children}
@@ -266,7 +267,7 @@ export function ChangelogSettingsPanel() {
         {data?.fetchedAt ? (
           <span className="text-xs text-muted-foreground">
             {m(msg("Updated "))}
-            {formatRelativeTimeLabel(data.fetchedAt)}
+            {formatRelativeTimeLabel(data.fetchedAt, m)}
           </span>
         ) : null}
       </div>

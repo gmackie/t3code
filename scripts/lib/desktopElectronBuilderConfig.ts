@@ -190,6 +190,8 @@ interface CreateDesktopElectronBuilderConfigInput {
   readonly mockUpdateServerUrl: string;
   readonly wslRuntimeBundled: boolean;
   readonly repoRoot: string;
+  /** Mac Office assets kept outside the ASAR, for the same reason as the client fonts. */
+  readonly officeUnpack?: readonly string[] | undefined;
   readonly macSignScriptPath?: string | undefined;
   readonly macPasskeySigning?:
     | {
@@ -240,7 +242,10 @@ export function createDesktopElectronBuilderConfig(
             ...CUA_SDK_ASAR_UNPACK_GLOBS,
             // Independent ZIP entries let the Mac updater reuse these assets across ASAR changes.
             ...(platform === "mac"
-              ? ["apps/server/dist/client/assets/*.{otf,ttf,woff,woff2,glb}"]
+              ? [
+                  "apps/server/dist/client/assets/*.{otf,ttf,woff,woff2,glb}",
+                  ...(input.officeUnpack ?? []),
+                ]
               : []),
           ],
         }),

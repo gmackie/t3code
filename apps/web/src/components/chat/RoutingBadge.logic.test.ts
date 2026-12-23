@@ -1,4 +1,5 @@
 import { ProviderInstanceId, ThreadId, type RoutingDecision } from "@t3tools/contracts";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -48,16 +49,18 @@ describe("RoutingBadge logic", () => {
   });
 
   it("formats the decision the way the router titles it", () => {
-    expect(formatRoutingDecision(decision)).toBe("Routed to Sol (tier 2) · extraction 0.92");
+    expect(formatRoutingDecision(decision, mSource)).toBe(
+      "Routed to Sol (tier 2) · extraction 0.92",
+    );
     expect(formatRoutingBadgeLabel(decision)).toBe("Sol · T2");
     expect(formatRoutingSource(decision)).toBe("jev · continuation");
     expect(formatRoutingSource({ ...decision, turn: "user" })).toBe("jev · user turn");
   });
 
   it("explains advice and stays quiet without it", () => {
-    expect(formatRoutingAdvice("compact")).toContain("compacting");
-    expect(formatRoutingAdvice("handoff")).toContain("switching models");
-    expect(formatRoutingAdvice(null)).toBeNull();
+    expect(formatRoutingAdvice("compact", mSource)).toContain("compacting");
+    expect(formatRoutingAdvice("handoff", mSource)).toContain("switching models");
+    expect(formatRoutingAdvice(null, mSource)).toBeNull();
   });
 });
 

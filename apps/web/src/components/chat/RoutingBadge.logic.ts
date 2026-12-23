@@ -1,6 +1,7 @@
-import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 import type { ProviderInstanceId, RoutingDecision, RoutingThreadHistory } from "@t3tools/contracts";
+
+import type { MessageResolver } from "~/i18n/messages";
 
 /** The badge is only meaningful for threads that run through the router. */
 const PISTACHE_INSTANCE_ID = "pistache";
@@ -20,8 +21,8 @@ export function latestRoutingDecision(
 }
 
 /** "Routed to Sol (tier 2) · extraction 0.92" */
-export function formatRoutingDecision(decision: RoutingDecision): string {
-  return m(
+export function formatRoutingDecision(decision: RoutingDecision, resolve: MessageResolver): string {
+  return resolve(
     msg`Routed to ${{ value0: decision.label }} (tier ${{ value1: decision.tier }}) · ${{ value2: decision.kind }} ${{ value3: decision.confidence.toFixed(2) }}`,
   );
 }
@@ -31,12 +32,15 @@ export function formatRoutingBadgeLabel(decision: RoutingDecision): string {
   return `${decision.label} · T${decision.tier}`;
 }
 
-export function formatRoutingAdvice(advice: RoutingDecision["advice"]): string | null {
+export function formatRoutingAdvice(
+  advice: RoutingDecision["advice"],
+  resolve: MessageResolver,
+): string | null {
   switch (advice) {
     case "compact":
-      return m(msg("The router advises compacting this thread before the next turn."));
+      return resolve(msg("The router advises compacting this thread before the next turn."));
     case "handoff":
-      return m(msg("The router is switching models; the cached prefix will go cold."));
+      return resolve(msg("The router is switching models; the cached prefix will go cold."));
     case null:
       return null;
   }

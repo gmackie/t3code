@@ -81,6 +81,8 @@ export class RelayConfiguration extends Context.Service<
     readonly preferredManagedEndpointProvider?: RelayManagedEndpointProvider;
     readonly legacyManagedEndpointCleanupMode?: ManagedEndpointCleanupMode;
     readonly legacyTunnelGraceMinutes?: number;
+    /** Seals cached connector tokens. */
+    readonly managedEndpointConnectorTokenKey: Redacted.Redacted<string>;
     readonly t3Chat?: T3ChatSettings;
   }
 >()("t3code-relay/Config/RelayConfiguration") {}

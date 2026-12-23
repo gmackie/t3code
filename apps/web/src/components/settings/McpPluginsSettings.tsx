@@ -1,4 +1,4 @@
-import { m } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { msg, useMessages } from "gt-react";
 import { useAtomRefresh } from "@effect/atom-react";
 import type { EnvironmentId, McpPluginEntry, McpServerVariable } from "@t3tools/contracts";
@@ -24,13 +24,17 @@ import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 const EMPTY_PLUGINS: ReadonlyArray<McpPluginEntry> = [];
 
-const reportFailure = (title: string, result: AtomCommandResult<unknown, unknown>) => {
+const reportFailure = (
+  title: string,
+  result: AtomCommandResult<unknown, unknown>,
+  resolve: MessageResolver,
+) => {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
   const error = squashAtomCommandFailure(result);
   toastManager.add({
     type: "error",
     title,
-    description: error instanceof Error ? error.message : m(msg("Something went wrong.")),
+    description: error instanceof Error ? error.message : resolve(msg("Something went wrong.")),
   });
 };
 
@@ -67,7 +71,7 @@ function McpPluginsSettings(props: { readonly environmentId: EnvironmentId }) {
     const result = await action();
     setPending(false);
     if (result._tag !== "Success") {
-      reportFailure(title, result);
+      reportFailure(title, result, m);
       return false;
     }
     refresh();

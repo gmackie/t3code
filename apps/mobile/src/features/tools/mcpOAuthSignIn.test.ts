@@ -2,6 +2,7 @@ import type { McpOAuthSignInEvent } from "@t3tools/contracts";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
+import { mSource } from "gt-react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
@@ -46,6 +47,7 @@ const input = {
   httpBaseUrl: "https://t3.example/path",
   server: "forgegraph",
   projectId: ProjectId.make("project"),
+  messages: mSource,
 };
 let emit: (result: AsyncResult.AsyncResult<McpOAuthSignInEvent, unknown>) => void;
 const authorize = () =>

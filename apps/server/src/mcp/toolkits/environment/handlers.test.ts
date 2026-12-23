@@ -1,166 +1,258 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  CALM_HOST_PRESSURE,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
-  type ServerSelfUpdateInput,
-  type Project,
+  EventId,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   SecretRef,
-  type ServerSettingsPatch,
   ThreadId,
+  type OrchestrationV2DomainEvent,
+  type ServerSelfUpdateInput,
+  type ServerSettings,
+  type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { McpSchema } from "effect/ai";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Layer from "effect/Layer";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
+import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as NpmRelease from "../../../cloud/npmRelease.ts";
 import * as SelfUpdate from "../../../cloud/selfUpdate.ts";
 import * as InstanceOperations from "../../../environment/InstanceOperations.ts";
 import * as LinkedMcp from "../../../environment/LinkedMcp.ts";
-import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as GmackoChangelog from "../../../gmackoChangelog/GmackoChangelog.ts";
+import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
+import * as EventSink from "../../../orchestration-v2/EventSink.ts";
+import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../../../processRunner.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
-import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
-import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
-import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
-import * as Projects from "../../../project/ProjectService.ts";
+import * as NativeTelemetryClient from "../../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
 import * as GmackoPortalAdmin from "../../GmackoPortalAdmin.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpSignInNotices from "../../McpSignInNotices.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as EnvironmentHandlers from "./handlers.ts";
 import { EnvironmentToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment:preferences");
 const threadId = ThreadId.make("thread:preferences");
 const projectId = ProjectId.make("project:preferences");
+const runId = RunId.make("run:preferences");
 
-const layerEnvironment = (overrides: {
-  readonly getThreadShell: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"];
-  readonly updateSettings?: Settings.ServerSettingsService["Service"]["updateSettings"];
-  readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
-  readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
-  readonly settings?: typeof DEFAULT_SERVER_SETTINGS;
-  readonly runtime?: NodeJS.ProcessEnv;
-  readonly run?: ProcessRunner.ProcessRunner["Service"]["run"];
-  readonly update?: SelfUpdate.ServerSelfUpdate["Service"]["update"];
-  readonly client?: McpInvocationContext.McpClientCaller;
-  readonly credentialActive?: Effect.Effect<boolean>;
-  readonly availableVersion?: string;
-  readonly desktop?: boolean;
-  readonly portal?: GmackoPortalAdmin.GmackoPortalAdmin["Service"]["tools"];
-}) =>
-  Layer.mergeAll(
-    Layer.mock(GmackoPortalAdmin.GmackoPortalAdmin)(
-      overrides.portal ? { tools: overrides.portal } : {},
-    ),
-    ThreadCommandExecutor.layer,
-    Layer.mock(LinkedMcp.LinkedMcp)({}),
-    InstanceOperations.layer.pipe(
-      Layer.provide(
-        Layer.mock(ProcessRunner.ProcessRunner)(overrides.run ? { run: overrides.run } : {}),
-      ),
-      Layer.provide(
-        Layer.mock(SelfUpdate.ServerSelfUpdate)(
-          overrides.update ? { update: overrides.update } : {},
-        ),
-      ),
-      Layer.provide(Layer.mock(GmackoChangelog.GmackoChangelog)({})),
-      Layer.provide(
-        Layer.mock(NpmRelease.NpmRelease)({
-          get: () => Effect.succeed({ version: overrides.availableVersion ?? "1.1.0" }),
+const seedState = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const projectStore = yield* ProjectStore.ProjectStoreV2;
+    yield* projectStore.apply({
+      sequence: 1,
+      eventId: EventId.make("seed:project:preferences"),
+      aggregateKind: "project",
+      aggregateId: projectId,
+      occurredAt: "2026-10-18T00:00:00.000Z",
+      commandId: null,
+      causationEventId: null,
+      correlationId: null,
+      metadata: {},
+      type: "project.created",
+      payload: {
+        projectId,
+        title: "Preferences",
+        workspaceRoot: "/workspace/preferences",
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: "2026-10-18T00:00:00.000Z",
+        updatedAt: "2026-10-18T00:00:00.000Z",
+      },
+    });
+    const eventSink = yield* EventSink.EventSinkV2;
+    const shell = { ...liveThreadShell(threadId), projectId };
+    const events: ReadonlyArray<OrchestrationV2DomainEvent> = [
+      {
+        id: EventId.make("seed:thread:preferences"),
+        type: "thread.created",
+        threadId,
+        occurredAt: DateTime.makeUnsafe(0),
+        payload: idleThreadProjection(shell).thread,
+      },
+      {
+        id: EventId.make("seed:run:preferences"),
+        type: "run.created",
+        threadId,
+        runId,
+        occurredAt: DateTime.makeUnsafe(0),
+        payload: {
+          id: runId,
+          threadId,
+          ordinal: 1,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+          providerThreadId: null,
+          userMessageId: MessageId.make("msg:preferences:1"),
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "running",
+          requestedAt: DateTime.makeUnsafe(0),
+          startedAt: null,
+          completedAt: null,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      },
+    ];
+    yield* eventSink.write({ events });
+  }),
+);
+
+const layerEnvironment = (
+  overrides: {
+    readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
+    readonly settings?: Partial<ServerSettings>;
+    readonly getThreadShell?: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"];
+    readonly updateSettings?: Settings.ServerSettingsService["Service"]["updateSettings"];
+    readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
+    readonly runtime?: NodeJS.ProcessEnv;
+    readonly run?: ProcessRunner.ProcessRunner["Service"]["run"];
+    readonly update?: SelfUpdate.ServerSelfUpdate["Service"]["update"];
+    readonly client?: McpInvocationContext.McpClientCaller;
+    readonly credentialActive?: Effect.Effect<boolean>;
+    readonly availableVersion?: string;
+    readonly desktop?: boolean;
+    readonly portal?: GmackoPortalAdmin.GmackoPortalAdmin["Service"]["tools"];
+  } = {},
+) => {
+  const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
+    prefix: "t3-mcp-environment-",
+    name: "mcp-environment",
+    environmentDescriptor: {
+      environmentId,
+      label: "Test",
+      platform: { os: "linux", arch: "x64" },
+      serverVersion: "1.0.0",
+      capabilities: {
+        repositoryIdentity: false,
+        serverSelfUpdate: overrides.desktop ? "desktop-managed" : "boot-service",
+        serverUpdateStaging: !overrides.desktop,
+        desktopAppUpdate: overrides.desktop === true,
+      },
+    },
+    ...(overrides.settings === undefined ? {} : { settings: overrides.settings }),
+  });
+  const layerSupport = Layer.mergeAll(
+    Layer.effect(
+      ThreadManagement.ThreadManagementService,
+      Effect.map(ThreadManagement.ThreadManagementService, (real) =>
+        ThreadManagement.ThreadManagementService.of({
+          ...real,
+          ...(overrides.getThreadShell === undefined
+            ? {}
+            : { getThreadShell: overrides.getThreadShell }),
         }),
       ),
-      Layer.provide(Layer.succeed(HostProcess.Environment, overrides.runtime ?? {})),
     ),
-    Layer.mock(McpSignIn.McpSignIn)({
-      // Saves as settings would; sign-in cleanup is McpSignIn's own concern, tested there.
-      saveServer: ({ name, config }) =>
-        overrides.updateSettings === undefined
-          ? Effect.die("updateSettings not mocked")
-          : overrides.updateSettings({ mcpServers: { [name]: config } }),
-    }),
-    Layer.succeed(McpInvocationContext.McpInvocationContext, {
-      environmentId,
-      requestNamespace: "provider:preferences",
-      thread: overrides.client
-        ? undefined
-        : {
-            threadId,
-            providerSessionId: "provider:preferences",
-            providerInstanceId: ProviderInstanceId.make("codex"),
-          },
-      client: overrides.client,
-      ...(overrides.credentialActive ? { credentialActive: overrides.credentialActive } : {}),
-      capabilities: new Set(["orchestration" as const]),
-      issuedAt: 0,
-    }),
-    Layer.mock(ThreadManagement.ThreadManagementService)({
-      getThreadShell: overrides.getThreadShell,
-    }),
-    Layer.mock(Environment.ServerEnvironment)({
-      getDescriptor: Effect.succeed({
-        environmentId,
-        label: "Test",
-        platform: { os: "linux", arch: "x64" },
-        serverVersion: "1.0.0",
-        capabilities: {
-          repositoryIdentity: false,
-          serverSelfUpdate: overrides.desktop ? "desktop-managed" : "boot-service",
-          serverUpdateStaging: !overrides.desktop,
-          desktopAppUpdate: overrides.desktop === true,
-        },
-      }),
-    }),
-    Layer.mock(Settings.ServerSettingsService)({
-      getSettings: Effect.succeed(overrides.settings ?? DEFAULT_SERVER_SETTINGS),
-      ...(overrides.updateSettings === undefined
-        ? {}
-        : { updateSettings: overrides.updateSettings }),
-      ...(overrides.updateProjectMcpServer === undefined
-        ? {}
-        : { updateProjectMcpServer: overrides.updateProjectMcpServer }),
-    }),
-    Layer.mock(Projects.ProjectService)({
-      getById: (id) =>
-        id === projectId
-          ? Effect.succeedSome({ id: projectId } as unknown as Project)
-          : Effect.succeedNone,
-    }),
-    Layer.mock(SecretRequests.SecretRequests)(
-      overrides.consumeSecret === undefined ? {} : { consume: overrides.consumeSecret },
+    Layer.effect(
+      Settings.ServerSettingsService,
+      Effect.map(Settings.ServerSettingsService, (real) =>
+        Settings.ServerSettingsService.of({
+          ...real,
+          ...(overrides.updateSettings === undefined
+            ? {}
+            : { updateSettings: overrides.updateSettings }),
+          ...(overrides.updateProjectMcpServer === undefined
+            ? {}
+            : { updateProjectMcpServer: overrides.updateProjectMcpServer }),
+        }),
+      ),
     ),
-    Layer.mock(HostResources.HostResources)({
-      read: Effect.succeed({
-        sampledAt: 0,
-        cpuUtilization: 0.934,
-        cpuCount: 16,
-        availableMemoryBytes: 3.26e9,
-        totalMemoryBytes: 64e9,
-        diskFreeBytes: 812e9,
-        diskTotalBytes: 2e12,
-      }),
-      readPressure: Effect.succeed({ ...CALM_HOST_PRESSURE, memory: "severe", cpu: "elevated" }),
-    }),
+  ).pipe(Layer.provideMerge(seedState.pipe(Layer.provideMerge(layerBase))));
+  const layerSecrets =
+    overrides.consumeSecret === undefined
+      ? layerSupport
+      : Layer.effect(
+          SecretRequests.SecretRequests,
+          Effect.map(SecretRequests.SecretRequests, (real) =>
+            SecretRequests.SecretRequests.of({
+              ...real,
+              consume: overrides.consumeSecret!,
+            }),
+          ),
+        ).pipe(Layer.provideMerge(layerSupport));
+  const layerSignIn = Layer.merge(
+    layerSecrets,
+    Layer.fresh(McpSignIn.layer).pipe(
+      Layer.provide(McpSignInNotices.layer),
+      Layer.provide(McpProviderSessions.layer),
+      Layer.provide(layerSecrets),
+    ),
   );
+
+  return McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        layerSignIn,
+        Layer.mock(GmackoPortalAdmin.GmackoPortalAdmin)(
+          overrides.portal ? { tools: overrides.portal } : {},
+        ),
+        Layer.mock(LinkedMcp.LinkedMcp)({}),
+        InstanceOperations.layer.pipe(
+          Layer.provide(
+            Layer.mock(ProcessRunner.ProcessRunner)(overrides.run ? { run: overrides.run } : {}),
+          ),
+          Layer.provide(
+            Layer.mock(SelfUpdate.ServerSelfUpdate)(
+              overrides.update ? { update: overrides.update } : {},
+            ),
+          ),
+          Layer.provide(Layer.mock(GmackoChangelog.GmackoChangelog)({})),
+          Layer.provide(
+            Layer.mock(NpmRelease.NpmRelease)({
+              get: () => Effect.succeed({ version: overrides.availableVersion ?? "1.1.0" }),
+            }),
+          ),
+          Layer.provide(Layer.succeed(HostProcess.Environment, overrides.runtime ?? {})),
+        ),
+        Layer.succeed(McpInvocationContext.McpInvocationContext, {
+          environmentId,
+          requestNamespace: "provider:preferences",
+          thread: overrides.client
+            ? undefined
+            : {
+                threadId,
+                providerSessionId: "provider:preferences",
+                providerInstanceId: ProviderInstanceId.make("codex"),
+              },
+          client: overrides.client,
+          ...(overrides.credentialActive ? { credentialActive: overrides.credentialActive } : {}),
+          capabilities: new Set(["orchestration" as const]),
+          issuedAt: 0,
+        }),
+        HostResources.layer.pipe(
+          Layer.provide(NativeTelemetryClient.layerTest()),
+          Layer.provide(layerSignIn),
+        ),
+      ),
+    ),
+  );
+};
 
 it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
   const ref = SecretRef.make("secret-ref:linear");
   const clientRef = SecretRef.make("secret-ref:linear-client");
-  let saved: ServerSettingsPatch | undefined;
   return Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
+    const settings = yield* Settings.ServerSettingsService;
     const result = yield* toolkit
       .handle("t3_mcp_server_update", {
         name: "linear",
@@ -175,15 +267,6 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
       })
       .pipe(Stream.unwrap, Stream.runCollect);
 
-    expect(saved?.mcpServers?.linear?.transport).toEqual({
-      type: "http",
-      url: "https://mcp.linear.app/mcp",
-      headers: [
-        { name: "Authorization", value: "Bearer lin-secret", sensitive: true },
-        { name: "X-Team", value: "${LINEAR_TEAM}", sensitive: false },
-      ],
-      oauth: { clientId: "lin-client", clientSecret: { value: "client-secret", sensitive: true } },
-    });
     expect(result.at(-1)?.result).toEqual({
       portalOnly: false,
       servers: {
@@ -195,29 +278,34 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
         },
       },
     });
+    const saved = yield* settings.getSettings;
+    expect(saved.mcpServers).toEqual({
+      linear: {
+        enabled: true,
+        transport: {
+          type: "http",
+          url: "https://mcp.linear.app/mcp",
+          headers: [
+            { name: "Authorization", value: "Bearer lin-secret", sensitive: true },
+            { name: "X-Team", value: "${LINEAR_TEAM}", sensitive: false },
+          ],
+          oauth: {
+            clientId: "lin-client",
+            clientSecret: { value: "client-secret", sensitive: true },
+          },
+        },
+      },
+    });
   }).pipe(
     Effect.provide(
-      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
-        Layer.provideMerge(
-          layerEnvironment({
-            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
-            consumeSecret: (input) =>
-              input.ref === ref
-                ? Effect.succeed("lin-secret")
-                : input.ref === clientRef
-                  ? Effect.succeed("client-secret")
-                  : Effect.die("unexpected secretRef"),
-            updateSettings: (patch) =>
-              Effect.sync(() => {
-                saved = patch;
-                return {
-                  ...DEFAULT_SERVER_SETTINGS,
-                  mcpServers: { linear: patch.mcpServers!.linear! },
-                };
-              }),
-          }),
-        ),
-      ),
+      layerEnvironment({
+        consumeSecret: (input) =>
+          input.ref === ref
+            ? Effect.succeed("lin-secret")
+            : input.ref === clientRef
+              ? Effect.succeed("client-secret")
+              : Effect.die("unexpected secretRef"),
+      }),
     ),
   );
 });
@@ -255,18 +343,14 @@ it.effect(
       }
     }).pipe(
       Effect.provide(
-        McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
-          Layer.provideMerge(
-            layerEnvironment({
-              getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
-              updateSettings: (patch) =>
-                Effect.succeed({
-                  ...DEFAULT_SERVER_SETTINGS,
-                  mcpServers: { gmacko: patch.mcpServers!.gmacko! },
-                }),
+        layerEnvironment({
+          getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+          updateSettings: (patch) =>
+            Effect.succeed({
+              ...DEFAULT_SERVER_SETTINGS,
+              mcpServers: { gmacko: patch.mcpServers!.gmacko! },
             }),
-          ),
-        ),
+        }),
       ),
     ),
 );
@@ -366,31 +450,36 @@ it.effect("switches portal-only mode without rewriting saved servers or project 
     ]);
   }).pipe(
     Effect.provide(
-      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
-        Layer.provideMerge(
-          layerEnvironment({
-            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
-            settings,
-            updateSettings: (patch) =>
-              Effect.sync(() => {
-                writes.push(patch);
-                return {
-                  ...settings,
-                  gmackoPortalOnly: patch.gmackoPortalOnly ?? false,
-                  gmackoPortalMachineServers: patch.gmackoPortalMachineServers ?? [],
-                  gmackoPortalHostedServers: patch.gmackoPortalHostedServers ?? [],
-                };
-              }),
+      layerEnvironment({
+        getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+        settings,
+        updateSettings: (patch) =>
+          Effect.sync(() => {
+            writes.push(patch);
+            return {
+              ...settings,
+              gmackoPortalOnly: patch.gmackoPortalOnly ?? false,
+              gmackoPortalMachineServers: patch.gmackoPortalMachineServers ?? [],
+              gmackoPortalHostedServers: patch.gmackoPortalHostedServers ?? [],
+            };
           }),
-        ),
-      ),
+      }),
     ),
   );
 });
 
-it.effect("t3_mcp_server_update refuses to keep a secret across a change of transport", () =>
-  Effect.gen(function* () {
+it.effect("t3_mcp_server_update refuses to keep a secret across a change of transport", () => {
+  const existing = {
+    enabled: true,
+    transport: {
+      type: "http" as const,
+      url: "https://mcp.linear.app/mcp",
+      headers: [{ name: "Authorization", value: "Bearer lin-secret", sensitive: true }],
+    },
+  };
+  return Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
+    const settings = yield* Settings.ServerSettingsService;
     const result = yield* toolkit
       .handle("t3_mcp_server_update", {
         name: "linear",
@@ -398,34 +487,68 @@ it.effect("t3_mcp_server_update refuses to keep a secret across a change of tran
       })
       .pipe(Stream.unwrap, Stream.runCollect);
     expect(result.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+    expect((yield* settings.getSettings).mcpServers.linear).toEqual(existing);
   }).pipe(
     Effect.provide(
-      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
-        Layer.provideMerge(
-          layerEnvironment({
-            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
-            settings: {
-              ...DEFAULT_SERVER_SETTINGS,
-              mcpServers: {
-                linear: {
-                  enabled: true,
-                  transport: {
-                    type: "http",
-                    url: "https://mcp.linear.app/mcp",
-                    headers: [
-                      { name: "Authorization", value: "Bearer lin-secret", sensitive: true },
-                    ],
-                  },
-                },
-              },
-            },
-            updateSettings: () => Effect.die("must not save"),
-          }),
-        ),
-      ),
+      layerEnvironment({
+        settings: {
+          mcpServers: { linear: existing },
+        },
+      }),
     ),
-  ),
-);
+  );
+});
+
+it.effect("t3_mcp_server_update with projectId switches the environment's server there", () => {
+  const linear = {
+    enabled: true,
+    transport: {
+      type: "http" as const,
+      url: "https://mcp.linear.app/mcp",
+      headers: [{ name: "Authorization", value: "Bearer lin-secret", sensitive: true }],
+    },
+  };
+  return Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const settings = yield* Settings.ServerSettingsService;
+    const result = yield* toolkit
+      .handle("t3_mcp_server_update", { projectId, name: "docs", server: { enabled: false } })
+      .pipe(Stream.unwrap, Stream.runCollect);
+
+    const saved = yield* settings.getSettings;
+    expect(saved.projectSettingsOverrides[projectId]?.mcpServers).toEqual({
+      linear,
+      docs: { enabled: false },
+    });
+    expect(result.at(-1)?.result).toEqual({
+      portalOnly: false,
+      servers: {
+        linear: {
+          enabled: true,
+          url: "https://mcp.linear.app/mcp",
+          headers: { Authorization: { stored: true } },
+        },
+        docs: { enabled: false },
+      },
+    });
+  }).pipe(
+    Effect.provide(
+      layerEnvironment({
+        settings: {
+          mcpServers: {
+            docs: {
+              enabled: true,
+              transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
+            },
+          },
+          projectSettingsOverrides: {
+            [projectId]: { defaultAutoPull: false, mcpServers: { linear } },
+          },
+        },
+      }),
+    ),
+  );
+});
 
 it.effect(
   "t3_mcp_server_update switches a server without losing its credentials or project overrides",
@@ -482,44 +605,40 @@ it.effect(
       });
     }).pipe(
       Effect.provide(
-        McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
-          Layer.provideMerge(
-            layerEnvironment({
-              getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
-              settings: {
-                ...DEFAULT_SERVER_SETTINGS,
-                mcpServers: {
-                  linear,
-                  docs: {
-                    enabled: true,
-                    transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
-                  },
-                },
-                projectSettingsOverrides: {
-                  [projectId]: { defaultAutoPull: false, mcpServers: { linear } },
-                },
+        layerEnvironment({
+          getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            mcpServers: {
+              linear,
+              docs: {
+                enabled: true,
+                transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
               },
-              updateSettings: (patch) =>
-                Effect.sync(() => {
-                  saved = patch;
-                  return {
-                    ...DEFAULT_SERVER_SETTINGS,
-                    mcpServers: { linear: patch.mcpServers!.linear! },
-                  };
-                }),
-              updateProjectMcpServer: (id, name, server) =>
-                Effect.sync(() => {
-                  saved = [id, name, server];
-                  return {
-                    ...DEFAULT_SERVER_SETTINGS,
-                    projectSettingsOverrides: {
-                      [id]: { mcpServers: { linear, [name]: server! } },
-                    },
-                  };
-                }),
+            },
+            projectSettingsOverrides: {
+              [projectId]: { defaultAutoPull: false, mcpServers: { linear } },
+            },
+          },
+          updateSettings: (patch) =>
+            Effect.sync(() => {
+              saved = patch;
+              return {
+                ...DEFAULT_SERVER_SETTINGS,
+                mcpServers: { linear: patch.mcpServers!.linear! },
+              };
             }),
-          ),
-        ),
+          updateProjectMcpServer: (id, name, server) =>
+            Effect.sync(() => {
+              saved = [id, name, server];
+              return {
+                ...DEFAULT_SERVER_SETTINGS,
+                projectSettingsOverrides: {
+                  [id]: { mcpServers: { linear, [name]: server! } },
+                },
+              };
+            }),
+        }),
       ),
     );
   },
@@ -605,15 +724,10 @@ describe("portal tools", () => {
     });
   const provide = (tools: GmackoPortalAdmin.GmackoPortalAdmin["Service"]["tools"]) =>
     Effect.provide(
-      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
-        Layer.provideMerge(
-          layerEnvironment({
-            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
-            portal: tools,
-          }),
-        ),
-        Layer.provideMerge(McpProviderSessions.layer),
-      ),
+      layerEnvironment({
+        getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+        portal: tools,
+      }).pipe(Layer.provideMerge(McpProviderSessions.layer)),
     );
 
   it.effect("turns a tool off at once, but on only after the person approves it in the app", () => {
@@ -717,11 +831,6 @@ it("preferences cuts writing-style instructions at a whole grapheme", () => {
   });
 });
 
-const controls = (input: Parameters<typeof layerEnvironment>[0]) =>
-  McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
-    Layer.provideMerge(layerEnvironment(input)),
-  );
-
 it.effect(
   "instance maintenance denies outside clients and plan-mode calls before invoking a service",
   () =>
@@ -745,7 +854,7 @@ it.effect(
           expect(portal.at(-1)?.result).toMatchObject({ code: "capability_denied" });
         }).pipe(
           Effect.provide(
-            controls({
+            layerEnvironment({
               getThreadShell: () =>
                 Effect.succeed(
                   liveThreadShell(threadId, {
@@ -799,7 +908,7 @@ it.effect("stages and applies only the offered version, with fresh authority at 
     ]);
   }).pipe(
     Effect.provide(
-      controls({
+      layerEnvironment({
         getThreadShell: () =>
           Effect.sync(() =>
             live ? liveThreadShell(threadId) : liveThreadShell(threadId, { activeRunId: null }),
@@ -828,7 +937,7 @@ it.effect.each([
     expect(result.at(-1)?.result).toMatchObject({ code });
   }).pipe(
     Effect.provide(
-      controls({
+      layerEnvironment({
         getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
         runtime: { T3CODE_MCP_ALLOW_UPDATES: "1" },
         availableVersion,
@@ -847,7 +956,7 @@ it.effect("rechecks the grant after a service download before the launcher takes
     expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
   }).pipe(
     Effect.provide(
-      controls({
+      layerEnvironment({
         getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
         runtime: { T3CODE_MCP_ALLOW_UPDATES: "1" },
         credentialActive: Effect.sync(() => active),
@@ -878,7 +987,7 @@ it.effect.each([
       expect(JSON.stringify(result)).not.toContain("local-only-install");
     }).pipe(
       Effect.provide(
-        controls({
+        layerEnvironment({
           getThreadShell: () => Effect.die("linked clients have no local thread"),
           runtime: { T3CODE_MCP_ALLOW_UPDATES: "1" },
           desktop: true,
@@ -911,7 +1020,9 @@ it.effect("refuses update installation and Rex access without an explicit host g
       .pipe(Stream.unwrap, Stream.runCollect);
     expect(rex.at(-1)?.result).toMatchObject({ code: "capability_denied" });
   }).pipe(
-    Effect.provide(controls({ getThreadShell: () => Effect.succeed(liveThreadShell(threadId)) })),
+    Effect.provide(
+      layerEnvironment({ getThreadShell: () => Effect.succeed(liveThreadShell(threadId)) }),
+    ),
   ),
 );
 
@@ -924,7 +1035,7 @@ it.effect("refuses to dispatch Rex commands through an inherited remote server",
     expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
   }).pipe(
     Effect.provide(
-      controls({
+      layerEnvironment({
         getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
         runtime: { T3CODE_REX_SESSION: "session-1", REX_SERVER: "somewhere-else" },
       }),
@@ -979,7 +1090,7 @@ it.effect(
       }
     }).pipe(
       Effect.provide(
-        controls({
+        layerEnvironment({
           getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
           runtime: { T3CODE_REX_SESSION: "session-1" },
           run: (input) =>

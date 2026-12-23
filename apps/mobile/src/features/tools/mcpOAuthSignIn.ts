@@ -1,4 +1,4 @@
-import { m } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { msg, useMessages } from "gt-react-native";
 import type { EnvironmentId, McpOAuthSignInEvent, ProjectId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -30,7 +30,9 @@ export function signInToMcpServer(input: {
   readonly server: string;
   readonly projectId: ProjectId | null;
   readonly signal?: AbortSignal;
+  readonly messages: MessageResolver;
 }): Promise<McpOAuthSignInOutcome> {
+  const m = input.messages;
   const atom = serverEnvironment.mcpOAuthSignIn({
     environmentId: input.environmentId,
     input: {
@@ -157,6 +159,7 @@ export function useMcpOAuthSignIn(environmentId: EnvironmentId) {
         server,
         projectId,
         signal: controller.signal,
+        messages: m,
       });
     },
     [environmentId, httpBaseUrl, m],

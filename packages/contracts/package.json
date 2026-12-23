@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/contracts",
-  "version": "0.1.15",
+  "version": "0.1.17",
   "private": true,
   "files": [
     "dist"
@@ -8,18 +8,9 @@
   "type": "module",
   "exports": {
     "./bobCoordination": "./src/bobCoordination.ts",
-    ".": {
-      "types": "./src/index.ts",
-      "import": "./src/index.ts"
-    },
-    "./settings": {
-      "types": "./src/settings.ts",
-      "import": "./src/settings.ts"
-    },
-    "./relay": {
-      "types": "./src/relay.ts",
-      "import": "./src/relay.ts"
-    },
+    ".": "./src/index.ts",
+    "./settings": "./src/settings.ts",
+    "./relay": "./src/relay.ts",
     "./relayTransport": {
       "types": "./src/relayTransport.ts",
       "import": "./src/relayTransport.ts"
@@ -32,10 +23,10 @@
     "./engineRpc": {
       "types": "./src/engineRpc.ts",
       "import": "./src/engineRpc.ts"
-    }
-  },
-  "scripts": {
-    "test": "vp test run --config ../../vite.config.ts --dir ."
+    },
+    "./agentTools": "./src/agentTools.ts",
+    "./baseSchemas": "./src/baseSchemas.ts",
+    "./environmentConnectHttp": "./src/environmentConnectHttp.ts"
   },
   "dependencies": {
     "@t3tools/engine": "workspace:*",
