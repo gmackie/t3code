@@ -131,6 +131,22 @@ clearance for each operation, staging first. Verify the serving deployment and 1
 before and after fresh `GET /health` samples. Both the version UUID in `x-runway-version`
 and a successful DB result are necessary. A missing header leaves version identity unknown.
 
+### Request telemetry
+
+Off by default. The relay reports to Dataflare and KVWN only when these are bound to the Worker:
+
+| Binding                      | Value                                                       |
+| ---------------------------- | ----------------------------------------------------------- |
+| `RELAY_DATAFLARE_TRACES_URL` | `https://<dataflare>/otlp/v1/traces`                        |
+| `RELAY_DATAFLARE_KEY`        | Secret. Server key for the Dataflare `gmacko-relay` project |
+| `RELAY_KVWN_DSN`             | Secret. DSN of a KVWN service in the `gmacko-relay` app     |
+
+Dataflare gets one span per request with its method, declared route, status, duration and Worker
+version. KVWN gets an event for each 500, crash or relay deadline. Neither gets real paths, query
+strings, headers, bodies, error messages or user, device and environment IDs. Exports run after
+the response and stop after three seconds. Queue and cron failures are not reported.
+The Alchemy stack does not declare these bindings, so an Alchemy deploy removes the URL.
+
 ### Legacy admission and recovery
 
 The issuer and runner reject `deploy`. No command in this checkout creates a permit. The

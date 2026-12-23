@@ -115,6 +115,10 @@ it.live("the package lists every binding the relay Worker can have", () =>
       (name) => !name.startsWith("ALCHEMY_"),
     );
     expect(always.sort()).toEqual(required.sort());
-    expect([...sometimes].sort()).toEqual(Object.keys(configuration.optionalBindings).sort());
+    // Read straight from `env`, which planning can't see.
+    const byHand = ["RELAY_DATAFLARE_TRACES_URL", "RELAY_DATAFLARE_KEY", "RELAY_KVWN_DSN"];
+    expect([...sometimes, ...byHand].sort()).toEqual(
+      Object.keys(configuration.optionalBindings).sort(),
+    );
   }),
 );

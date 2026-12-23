@@ -31,6 +31,7 @@ import * as PortalGrant from "./portal/PortalGrant.ts";
 import { layerPortalApi } from "./http/portalApi.ts";
 import * as CloudMintSigner from "./auth/CloudMintSigner.ts";
 import * as RelayHttpApi from "./http/Api.ts";
+import { gmackoTelemetrySettings, withGmackoTelemetry } from "./gmackoTelemetry.ts";
 import { ManagedEndpointZone, RelayApiZone, RelayDeploymentConfig } from "./zone.ts";
 import { MANAGED_ENDPOINT_ZONE_OWNER_STAGE, RELAY_API_SETTINGS } from "./deploymentConfig.ts";
 import { RelayObservability } from "./observability.ts";
@@ -771,6 +772,7 @@ export const layer = Api.make(
         traceRelayHttpRequestWith(httpEffect, Layer.empty).pipe(
           Observability.withSchemaErrorSpanAttributes,
           Effect.provideService(RelayHttpApi.VersionMetadata, env.CF_VERSION_METADATA),
+          withGmackoTelemetry(gmackoTelemetrySettings(env)),
         ),
       ),
     );

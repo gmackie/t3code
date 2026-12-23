@@ -96,6 +96,10 @@ export const configuration = {
     AXIOM_API_KEY: "secret_text",
     PLANETSCALE_METRICS_TOKEN_ID: "secret_text",
     PLANETSCALE_METRICS_TOKEN: "secret_text",
+    // Provisioned by hand. The Alchemy stack doesn't declare these three.
+    RELAY_DATAFLARE_TRACES_URL: "plain_text",
+    RELAY_DATAFLARE_KEY: "secret_text",
+    RELAY_KVWN_DSN: "secret_text",
     ALCHEMY_OTEL_EXPORTERS: "secret_text",
     OTEL_SERVICE_NAME: "plain_text",
     MobileTelemetryAxiomIngestToken_token: "secret_text",
