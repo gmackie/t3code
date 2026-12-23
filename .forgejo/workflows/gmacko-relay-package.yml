@@ -1,0 +1,93 @@
+name: GMACKO relay package
+
+# Builds the relay Worker package from merged custom-local on a CI runner and
+# keeps the exact files (T3CODE-173). It never deploys and must not reference
+# secrets. Run it by hand for a merge that touched none of these paths, or for
+# the nightly upstream sync, whose push does not start workflows.
+on:
+  push:
+    branches: [custom-local]
+    paths:
+      - .forgejo/workflows/gmacko-relay-package.yml
+      - infra/relay/**
+      - packages/**
+      - patches/**
+      - scripts/gmacko-relay-package.ts
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+  # Only changes to the build itself. Other checks belong in PR lanes.
+  pull_request:
+    branches: [custom-local]
+    paths:
+      - .forgejo/workflows/gmacko-relay-package.yml
+      - infra/relay/scripts/bundle.ts
+      - scripts/gmacko-relay-package.ts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Every merge keeps its own package; only pull request runs are superseded.
+concurrency:
+  group: relay-package-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package:
+    if: github.repository == 'gmackie/t3code'
+    # The small runners can fill their Docker disk during the workspace install.
+    runs-on: [forgegraph-ci, heavy]
+    timeout-minutes: 45
+    env:
+      npm_config_registry: https://registry.npmjs.org/
+      npm_config_userconfig: /dev/null
+      PNPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+      PNPM_CONFIG_USERCONFIG: /dev/null
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+
+      # The package script compares the whole installed lockfile, so no --filter.
+      - name: Install pinned dependencies
+        run: |
+          npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+
+      - name: Build the package
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Anything other than merged custom-local gets the fixture schema, which Runway rejects.
+          kind=fixture
+          args=(--fixture)
+          if [[ "$GITHUB_EVENT_NAME" != pull_request && "$GITHUB_REF" == refs/heads/custom-local ]]; then
+            kind=package
+            args=()
+          fi
+          out="$RUNNER_TEMP/gmacko-relay-$kind"
+          node scripts/gmacko-relay-package.ts --output "$out" ${args[@]+"${args[@]}"}
+          cd "$out"
+          {
+            echo "Relay $kind for $(node -p 'require("./manifest.json").commit')"
+            echo '```'
+            wc -c -- *
+            sha256sum -- *
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "path=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the exact files
+        uses: https://code.forgejo.org/forgejo/upload-artifact@v5
+        with:
+          name: gmacko-relay-${{ steps.build.outputs.kind }}-${{ github.sha }}
+          path: ${{ steps.build.outputs.path }}/*
+          if-no-files-found: error
+          retention-days: 90

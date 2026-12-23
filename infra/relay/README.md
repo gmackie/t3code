@@ -100,6 +100,11 @@ branch, use `--fixture` on both commands. Its distinct manifest schema must neve
 for upload. Runway must validate the eligible merge independently. Local Git references
 alone cannot prove provenance.
 
+The [relay package workflow](../../.forgejo/workflows/gmacko-relay-package.yml) runs the same
+build on a CI runner when a merge touches the relay, and keeps the files for 90 days. Start it
+by hand on `custom-local` for any other merge. It is a build to compare against, not the
+protected source that Runway and Verify read from.
+
 The build fails if `worker.js` is over 3,500,000 bytes, because the Cloudflare MCP server
 rejects requests over 4,194,304 bytes. Find what grew before raising the limit.
 
