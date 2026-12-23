@@ -121,6 +121,7 @@ it.effect(
           ),
           Layer.provide(
             Layer.mock(Threads.ThreadManagementService)({
+              delegatedTaskResultPending: () => Effect.succeed(false),
               getThreadRecords: () =>
                 Effect.succeed({
                   runs: [
@@ -141,6 +142,8 @@ it.effect(
                     },
                   ],
                   checkpointScopes: [{ id: "scope", kind: "root_run", cwd }],
+                  subagents: [],
+                  providerThreads: [],
                   runtimeRequests: [],
                 } as unknown as OrchestrationV2ThreadProjection),
             }),
@@ -237,7 +240,7 @@ it.effect(
 );
 
 it.effect(
-  "keeps an execution open while its question can be answered, then settles on the follow-up run",
+  "keeps an execution open while its question or background wait can start another run, then settles on that run",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -293,18 +296,36 @@ it.effect(
           runs: [run("run-1", 1, "completed")],
           checkpoints: [checkpoint("run-1", "refs/t3code/checkpoints/asked")],
           checkpointScopes: [scope("run-1")],
+          subagents: [],
+          providerThreads: [],
           runtimeRequests: [question("pending", { type: "message" })],
         },
-        // The provider can no longer take an answer: the run's outcome is final.
+        // The provider can no longer take an answer, and a dev server left running wakes nobody:
+        // the run's outcome is final.
         lost: {
           runs: [run("run-lost", 1, "completed")],
           checkpoints: [checkpoint("run-lost", "refs/t3code/checkpoints/asked")],
           checkpointScopes: [scope("run-lost")],
+          subagents: [],
+          providerThreads: [{ pendingBackgroundTasks: [{ taskId: "dev", kind: "command" }] }],
           runtimeRequests: [
             question("pending", { type: "not_resumable", reason: "provider restarted" }),
           ],
         },
       };
+      // Claude ended its run after calling t3_background_wait.
+      projections.waiting = {
+        ...(projections.lost as object),
+        runs: [run("run-1", 1, "completed")],
+        checkpoints: [checkpoint("run-1", "refs/t3code/checkpoints/asked")],
+        checkpointScopes: [scope("run-1")],
+        runtimeRequests: [],
+        providerThreads: [
+          { pendingBackgroundTasks: [{ taskId: "checks", kind: "command", awaited: true }] },
+        ],
+      };
+      projections.dropped = projections.waiting;
+      const continuing = new Set<string>();
       const live = Layer.effect(Receipts.ExecutionReceipts, Receipts.make(false)).pipe(
         Layer.provide(
           Layer.succeed(
@@ -333,6 +354,7 @@ it.effect(
           Layer.mock(Threads.ThreadManagementService)({
             getThreadRecords: (threadId) =>
               Effect.sync(() => projections[threadId] as OrchestrationV2ThreadProjection),
+            delegatedTaskResultPending: (threadId) => Effect.sync(() => continuing.has(threadId)),
           }),
         ),
         Layer.provide(
@@ -376,7 +398,27 @@ it.effect(
           );
         yield* admit("question", "asked", "run-1");
         yield* admit("lost", "lost", "run-lost");
+        yield* admit("waiting", "waiting", "run-1");
+        yield* admit("dropped", "dropped", "run-1");
         yield* service.flush;
+        assert.isUndefined(yield* receipt("waiting"));
+        assert.isUndefined(yield* receipt("dropped"));
+        // T3 restarted: the wait is gone, and the run that continues it does not exist yet.
+        projections.dropped = {
+          ...(projections.dropped as object),
+          runs: [
+            {
+              ...run("run-1", 1, "completed"),
+              restartCancelledBackgroundWork: [{ kind: "shell", awaited: true }],
+            },
+          ],
+          providerThreads: [],
+        };
+        continuing.add("dropped");
+        yield* service.flush;
+        assert.isUndefined(yield* receipt("dropped"));
+        // The continuation was given up, so the awaited work never finished.
+        continuing.delete("dropped");
         assert.isUndefined(yield* receipt("question"));
         assert.equal((yield* receipt("lost"))?.outcome, "succeeded");
         assert.equal((yield* receipt("lost"))?.sourceSnapshot.commitSha, asked);
@@ -385,24 +427,32 @@ it.effect(
         projections.asked = {
           ...(projections.asked as object),
           runs: [run("run-1", 1, "completed"), run("run-2", 2, "running")],
+          subagents: [],
+          providerThreads: [],
           runtimeRequests: [question("resolved", { type: "message" })],
         };
         yield* service.flush;
         assert.isUndefined(yield* receipt("question"));
 
-        projections.asked = {
+        assert.equal((yield* receipt("dropped"))?.outcome, "failed");
+        assert.isUndefined(yield* receipt("waiting"));
+
+        projections.waiting = projections.asked = {
           runs: [run("run-1", 1, "completed"), run("run-2", 2, "completed")],
           checkpoints: [
             checkpoint("run-1", "refs/t3code/checkpoints/asked"),
             checkpoint("run-2", "refs/t3code/checkpoints/answered"),
           ],
           checkpointScopes: [scope("run-1"), scope("run-2")],
+          subagents: [],
+          providerThreads: [],
           runtimeRequests: [question("resolved", { type: "message" })],
         };
         yield* service.flush;
         const settled = yield* receipt("question");
         assert.equal(settled?.outcome, "succeeded");
         assert.equal(settled?.sourceSnapshot.commitSha, answered);
+        assert.equal((yield* receipt("waiting"))?.sourceSnapshot.commitSha, answered);
       }).pipe(Effect.provide(live), Effect.scoped);
     }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
 );
@@ -482,6 +532,7 @@ it.effect.each([
       ),
       Layer.provide(
         Layer.mock(Threads.ThreadManagementService)({
+          delegatedTaskResultPending: () => Effect.succeed(false),
           getThreadRecords: () =>
             Effect.succeed({
               // Workspace preparation failed: no worktree, no checkpoint.
@@ -490,6 +541,8 @@ it.effect.each([
               ],
               checkpoints: [],
               checkpointScopes: [],
+              subagents: [],
+              providerThreads: [],
               runtimeRequests: [],
             } as unknown as OrchestrationV2ThreadProjection),
         }),

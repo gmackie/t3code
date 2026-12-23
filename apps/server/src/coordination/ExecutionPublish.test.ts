@@ -93,6 +93,8 @@ describe("ExecutionPublish", () => {
       assert.include(yield* git(["status", "--porcelain"]), "?? .env.local");
       assert.equal(forge.created.length, 1);
       assert.equal(forge.created[0]!.baseBranch, "main");
+      // Unmarked, ForgeGraph would merge it as soon as its checks pass.
+      assert.equal(forge.created[0]!.title, "WIP: Publish the work");
       assert.include(forge.created[0]!.body, "- It is published");
       assert.include(forge.created[0]!.body, "Refs: BOB-82");
     }).pipe(Effect.scoped, Effect.provide(live)),

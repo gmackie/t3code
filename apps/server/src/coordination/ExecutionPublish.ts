@@ -99,6 +99,11 @@ const statusPaths = (output: string): ReadonlyArray<string> => {
 const issueIdentifier = (branch: string): string | null =>
   /(?:^|\/)([A-Z][A-Z0-9]*-\d+)(?=$|[-_/.])/.exec(branch)?.[1] ?? null;
 
+// Forgejo treats this title as a draft, and ForgeGraph merges any other green pull request
+// without review. A person removes it.
+const asWorkInProgress = (title: string): string =>
+  /^(?:wip:|\[wip\])/i.test(title) ? title : `WIP: ${title}`;
+
 const publishExecution = Effect.fn("ExecutionPublish.publish")(function* (input: PublishInput) {
   const port = yield* ExecutionPublishPort;
   const git = (args: ReadonlyArray<string>, reason: string) => port.git(input.cwd, args, reason);
@@ -203,7 +208,7 @@ const publishExecution = Effect.fn("ExecutionPublish.publish")(function* (input:
       cwd: input.cwd,
       branch: input.branch,
       baseBranch,
-      title: input.title,
+      title: asWorkInProgress(input.title),
       body,
     });
     pullRequest = yield* port.findOpenPullRequest(source);
@@ -334,6 +339,8 @@ const make = Effect.gen(function* () {
         headSelector: input.branch,
         title: input.title,
         bodyFile,
+        // For forges with real drafts, where the title alone marks nothing.
+        draft: true,
       });
     },
     Effect.scoped,
