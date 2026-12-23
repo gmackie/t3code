@@ -137,6 +137,75 @@ model.
   than an MCP tool. The same route mints a code that links another environment at a chosen access
   level, and the linking side's RPC requires the caller to hold that level's scopes.
 
+### Relay machine enrollment
+
+[RelayEnrollment](../../apps/server/src/relayEnrollment/RelayEnrollment.ts) is the machine's side of
+Gatekeeper's relay enrollment. The machine asks with its own key; a person approves in Gatekeeper.
+It is off unless `T3CODE_RELAY_ENROLLMENT` holds a reviewed profile, which names staging (the
+default) or production.
+
+- **Production can only be read.** Each installation is one row in
+  [relaySites](../../apps/server/src/relayEnrollment/relaySites.ts), with its addresses and the
+  calls T3 can build for it. Production's row has no write, so there is nothing to sign, whatever the
+  key, setting or approval. Don't replace this with a check that a better key could pass.
+- **The private key lives only in the operating system's credential store.** There is no file
+  fallback, because a file in the secrets folder is readable by every program running as the user
+  and copied by backups. Linux uses Secret Service through `secret-tool` and never
+  `@napi-rs/keyring`, which silently falls back to the kernel keyring. A reboot empties that, and a
+  machine without its key cannot revoke itself. A headless Linux host therefore cannot enroll. The
+  store does not protect the key from other code running as the same user on the same runtime: a
+  Full Access agent can read it.
+- **Only [MachineKeys](../../apps/server/src/relayEnrollment/MachineKeys.ts) touches a private key,
+  and it signs instead of returning one.** The contract also allows P-256 keys, which a Mac's Secure
+  Enclave can hold but never export. Code that asked for the key itself would rule that out.
+- **A key that can be copied gets no write tool, with one exception.** Until keys live in the Mac's
+  Secure Enclave, T3 enrolls with and signs only the two read tools, and Windows and Linux stay
+  read-only until they have an equivalent. On 2026-12-23 the owner let **one machine request staging
+  releases** with today's key. The reviewed setting must hold that machine's own ID
+  (`stagingWritesMachineId`), the approval lasts 7 days at most, and only `relay_release_request` and
+  `relay_release_reconcile` are covered. It is acceptable because a request only opens a review, which
+  a person decides in Gmacko. Don't widen it: a production write needs the Secure Enclave and its own
+  decision. Add a tool to the read list only when it changes nothing. Writes need no Touch ID or
+  passkey in T3.
+- **Failures carry a reason and no `cause`.** This departs from the
+  [error rules](./02_effect-services.md#errors) on purpose. The underlying failure may have handled
+  the key or a signed message, and causes reach logs and traces.
+- **Acting needs `access:write`, and agents get no tool.** Enrolling is a person's decision about
+  what the machine may do. Reading the state needs `access:read` and never signs or sends anything.
+- **Only a person says a key is lost.** T3 sends `lostKey` when someone chooses to replace a missing
+  key, never on its own. A stolen key looks the same to the machine, and then a person should revoke
+  it in Gatekeeper first.
+- **A late message is not a refusal.** Gatekeeper refuses both with a 403 and marks lateness with
+  `reason: "time"`. Treating it as final could delete a key that a person has just approved.
+- **T3 signs only what it built itself.** [RelayCalls](../../apps/server/src/relayEnrollment/RelayCalls.ts)
+  makes each request from T3's own pinned tools, the values saved at enrollment and the reviewed
+  policy revision. Nothing the Portal returns is signed. Gatekeeper rebuilds the same bytes, so
+  key order in [relayRequest](../../apps/server/src/relayEnrollment/relayRequest.ts) is part of the
+  contract.
+- **Signed calls never use the shared MCP pool.** The pool puts headers on a whole connection and
+  resends after a 401. [RelayPortal](../../apps/server/src/relayEnrollment/RelayPortal.ts) opens a
+  connection for one call and lets its two signatures leave once. They are redacted until then,
+  because spans keep what a function returns.
+- **A machine enrolls and signs only through its own Portal connection.** The shared one signs in
+  as a different client and has no field for a signature.
+- **A person confirms every write, and the server sends what they saw.** `prepare` holds the call
+  and `confirm` takes only its ID. An agent's write waits for the person's answer in the app. This
+  guards against a misled agent, not a hostile one: a Full Access agent can issue itself a session.
+- **A sent write is recorded before it leaves.** If its reply is lost it stays unknown and blocked.
+  T3 says "Runway reports that nothing was requested" only after a status read that Runway observed
+  later than the write's signature expired, with no decision and nothing started. Runway saves a
+  request only while its signature is valid by Runway's clock, so this machine's clock must never
+  decide it.
+- **Rollback and `relay_call_status` share one switch,** `RollbackEnabled`. It is code, not a
+  setting, and it is off. A lost rollback has no operation ID, so T3 can find it only by the ID of
+  its own signature. It saves that ID before sending any write.
+- **The version a rollback restores comes through the Portal,** which could show a false one. T3
+  shows a person both IDs and never calls them checked. The decision is made in Gmacko.
+- **A refusal reported by the Portal settles nothing for a write.** The Portal could still deliver a
+  copy until the signature expires. Only a read may report it as refused.
+- **Only `enroll` is ever resent.** Its exact message is saved before it is sent, since the
+  confirmation code is a digest of it. Every other retry signs a new message.
+
 ### Desktop frontend selection
 
 The [native picker](../../apps/desktop/src/window/DesktopFrontendPicker.ts) authorizes code and future edits to run with the desktop bridge and the existing app origin. Keep this decision outside renderer IPC, synced settings, deep links and agent tools. The desktop preference pins a canonical build folder or a development server origin and worktree public key. A URL alone cannot establish which checkout now owns a port.

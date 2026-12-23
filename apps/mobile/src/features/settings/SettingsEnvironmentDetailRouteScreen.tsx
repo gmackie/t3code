@@ -33,6 +33,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ConnectionEnvironmentRow } from "../connection/ConnectionEnvironmentRow";
 import { GmackoPortalSection } from "./GmackoPortalSection";
+import { RelayAccessSection } from "./RelayAccessSection";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
@@ -366,6 +367,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 {config && connected && canRead ? (
                   <GmackoPortalSection environmentId={environmentId} config={config} />
                 ) : null}
+                {connected ? <RelayAccessSection environmentId={environmentId} /> : null}
                 <SettingsSection title={gt`Providers`}>
                   <SettingsActionRow
                     icon="arrow.clockwise"

@@ -1,6 +1,20 @@
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
-import { gmackoPortalConfig, gmackoPortalConnection, gmackoPortalOrigin } from "./gmackoPortal.ts";
+import {
+  type GmackoReleaseCallInput,
+  type GmackoReleaseCallResult,
+  type GmackoReleaseView,
+  RelayEnrollmentError,
+} from "@t3tools/contracts";
+
+import {
+  createReleaseTracker,
+  gmackoPortalConfig,
+  gmackoPortalConnection,
+  gmackoPortalOrigin,
+  releasePresentation,
+} from "./gmackoPortal.ts";
 
 describe("Gmacko Portal MCP", () => {
   it("accepts the console origin or the canonical MCP endpoint and never stores URL credentials", () => {
@@ -97,5 +111,183 @@ describe("Gmacko Portal MCP", () => {
         transport: { type: "stdio", command: "gmacko", args: [], env: [] },
       }),
     ).toBeNull();
+  });
+});
+
+describe("Relay release tracker", () => {
+  const release = (digit: string): GmackoReleaseView => ({
+    operationId: `operation:relay-${digit.repeat(64)}:upload:1`,
+    planDigest: `sha256:${digit.repeat(64)}`,
+    mergeSha: digit.repeat(40),
+    stage: "staging",
+    leg: "upload",
+    revision: 2,
+    observedAt: 1,
+    decision: "none",
+    execution: "planned",
+    delivery: "pending",
+  });
+  const tracked = (reply: (input: GmackoReleaseCallInput) => GmackoReleaseCallResult | Error) => {
+    const sent: string[] = [];
+    const tracker = createReleaseTracker(async (input) => {
+      sent.push(input.action);
+      const value = reply(input);
+      return value instanceof Error ? { error: value } : { value };
+    });
+    return { sent, tracker };
+  };
+  const found = (view: GmackoReleaseView, canRequest = false, unanswered = false) =>
+    ({ kind: "release", release: view, canRequest, unanswered, nothingRequested: false }) as const;
+
+  it("sends a request only after a person confirms what the machine will sign", async () => {
+    const view = release("1");
+    let answer: GmackoReleaseCallResult | Error = new Error("socket closed");
+    const { sent, tracker } = tracked((input) =>
+      input.action === "lookup"
+        ? found(view, true)
+        : input.action === "confirm"
+          ? answer
+          : {
+              kind: "confirm",
+              confirmation: {
+                id: "one",
+                tool: "relay_release_request",
+                effect: "write",
+                values: [
+                  { name: "planDigest", value: view.planDigest },
+                  { name: "leg", value: "upload" },
+                ],
+                operationId: view.operationId,
+                mergeSha: view.mergeSha,
+                machineId: "machine-1",
+                target: "gmacko-relay · staging",
+                revision: "f".repeat(64),
+                expiresAt: 1,
+              },
+            },
+    );
+    await tracker.confirm();
+    await tracker.lookup(view.mergeSha);
+    await tracker.request();
+    expect(sent).toEqual(["lookup", "prepare"]);
+    const shown = releasePresentation(tracker.snapshot(), mSource).confirm!.rows.flat();
+    for (const value of ["relay_release_request", view.planDigest, "upload", "machine-1"]) {
+      expect(shown).toContain(value);
+    }
+
+    tracker.cancel();
+    expect(tracker.snapshot()).toMatchObject({ phase: "ready", view });
+    await tracker.request();
+    expect(sent.splice(2)).toEqual(["prepare"]);
+
+    // The client can lose the machine's answer too. Then nobody knows whether it was sent.
+    await Promise.all([tracker.confirm(), tracker.confirm()]);
+    expect(tracker.snapshot().phase).toBe("unknown");
+    await tracker.confirm();
+    expect(sent).toEqual(["lookup", "prepare", "confirm"]);
+
+    // The machine's own explanation means it sent nothing.
+    answer = new RelayEnrollmentError({ reason: "confirmAgain" });
+    await tracker.lookup(view.mergeSha);
+    await tracker.request();
+    await tracker.confirm();
+    expect(tracker.snapshot().phase).toBe("failed");
+  });
+
+  it("shows unknown while the machine has an unanswered write, with no way to resend", async () => {
+    const view = release("4");
+    const { tracker } = tracked(() => found(view, false, true));
+    await tracker.lookup(view.mergeSha);
+    expect(tracker.snapshot()).toMatchObject({ phase: "unknown", view });
+    expect(releasePresentation(tracker.snapshot(), mSource).canRequest).toBe(false);
+  });
+
+  it("credits Runway when it reports that nothing was requested", async () => {
+    const view = release("5");
+    const { tracker } = tracked(() => ({ ...found(view), nothingRequested: true }));
+    await tracker.lookup(view.operationId);
+    expect(releasePresentation(tracker.snapshot(), mSource).notice).toContain(
+      "Runway reports that nothing was requested",
+    );
+  });
+
+  it("shows a rollback as being checked until Verify confirms it, then what it restored", async () => {
+    const rollback: GmackoReleaseView = {
+      ...release("6"),
+      operationId: `operation:relay-${"6".repeat(64)}:rollback:1`,
+      leg: "rollback",
+      decision: "pending",
+    };
+    let current = rollback;
+    const { tracker } = tracked(() => found(current));
+    const shown = () => {
+      const ui = releasePresentation(tracker.snapshot(), mSource);
+      return [ui.notice, ...ui.rows.flat()].join("\n");
+    };
+    await tracker.lookup(rollback.operationId);
+    expect(shown()).toContain("Verify is still checking");
+    expect(shown()).toContain("Still being checked");
+    // A later read at the same revision has a new time and may add a field. Neither is a conflict.
+    current = { ...rollback, observedAt: 2, compatible: true };
+    await tracker.refresh();
+    expect(tracker.snapshot().phase).toBe("ready");
+    expect(shown()).toContain("The older version can be restored");
+    expect(shown()).not.toContain("still checking");
+    const ids = { deploymentId: "deployment-1", versionId: "version-1" };
+    current = { ...current, ...ids, revision: 3, decision: "approved", execution: "healthy" };
+    await tracker.refresh();
+    expect(shown()).toContain("Version ID, as the Portal reported it\nversion-1");
+    current = { ...current, versionId: "version-2" };
+    await tracker.refresh();
+    expect(tracker.snapshot().phase).toBe("stale");
+  });
+
+  it("warns that T3 can't check a rollback's IDs before a person confirms them", () => {
+    const { confirm } = releasePresentation(
+      {
+        phase: "confirm",
+        confirmation: {
+          id: "one",
+          tool: "relay_rollback_request",
+          effect: "destructive",
+          values: [
+            { name: "deploymentId", value: "deployment-1" },
+            { name: "versionId", value: "version-1" },
+          ],
+          operationId: null,
+          mergeSha: null,
+          machineId: "machine-1",
+          target: "gmacko-relay · staging",
+          revision: "f".repeat(64),
+          expiresAt: 1,
+        },
+      },
+      mSource,
+    );
+    expect(confirm!.rows.flat()).toEqual(expect.arrayContaining(["deployment-1", "version-1"]));
+    expect(confirm!.note).toContain("can't check which version these IDs name");
+  });
+
+  it("drops an older revision and copies a review ID only while a fresh read still returns it", async () => {
+    const view = release("2");
+    const reviewRequestId = `rwc_${"3".repeat(64)}`;
+    const pending = { ...view, decision: "pending", reviewRequestId } as const;
+    let current: GmackoReleaseView = pending;
+    const { tracker } = tracked(() => found(current));
+    const copied: string[] = [];
+    tracker.subscribe(() => {});
+    await tracker.lookup(view.operationId);
+    expect(releasePresentation(tracker.snapshot(), mSource).review).toMatchObject({
+      id: reviewRequestId,
+      help: expect.stringContaining("Gmacko Staging"),
+    });
+    await tracker.copyReviewId((id) => copied.push(id));
+    expect(copied).toEqual([reviewRequestId]);
+    current = { ...view, revision: 3, decision: "denied" };
+    await tracker.copyReviewId((id) => copied.push(id));
+    expect(copied).toEqual([reviewRequestId]);
+    current = pending;
+    await tracker.refresh();
+    expect(tracker.snapshot()).toEqual({ phase: "stale", operationId: view.operationId });
   });
 });

@@ -142,6 +142,10 @@
       "types": "./src/gmackoPortal.ts",
       "default": "./src/gmackoPortal.ts"
     },
+    "./relay-enrollment": {
+      "types": "./src/relayEnrollment.ts",
+      "default": "./src/relayEnrollment.ts"
+    },
     "./state/server": "./src/state/server.ts",
     "./state/outdatedServerUpdate": "./src/state/outdatedServerUpdate.ts",
     "./state/session": "./src/state/session.ts",

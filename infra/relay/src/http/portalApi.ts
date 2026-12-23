@@ -22,12 +22,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApiError from "effect/http-api/HttpApiError";
 
 import { EnvironmentLinks } from "../environments/EnvironmentLinks.ts";
-import {
-  PortalGrant,
-  PortalGrantError,
-  resource as endpoint,
-  scopes,
-} from "../portal/PortalGrant.ts";
+import { PortalGrant, PortalGrantError, scopes } from "../portal/PortalGrant.ts";
 
 const unavailable = () => new PortalGrantError({ reason: "unavailable" });
 const denied = () => new PortalGrantError({ reason: "denied" });
@@ -106,7 +101,8 @@ const managePortal = Effect.fn("relay.portal.manage")(function* (
   version: string,
   input: GmackoPortalInput,
 ) {
-  if (input.endpoint !== endpoint) return yield* denied();
+  const { endpoint } = grant;
+  if (!endpoint || input.endpoint !== endpoint) return yield* denied();
   const portal = portalClient(grant, userId, version);
   // Nathan filters tools/list by the current grant, including any reduced consent.
   const { tools, grantId } = yield* portal.list;
@@ -127,6 +123,7 @@ const managePortal = Effect.fn("relay.portal.manage")(function* (
 });
 
 function machineChange(
+  endpoint: string,
   request: Exclude<RelayPortalMachineRequest, { action: "list" | "call" }>,
 ): GmackoPortalInput {
   switch (request.action) {
@@ -174,11 +171,12 @@ export const machinePortal = Effect.fn("relay.portal.machine")(function* (
   if (request.action !== "call") {
     const version = request.action === "status" ? yield* grant.status(userId) : request.version;
     if (!version) return { version: null };
+    if (!grant.endpoint) return yield* denied();
     const { connections, canManageTools, gatekeeper } = yield* managePortal(
       grant,
       userId,
       version,
-      machineChange(request),
+      machineChange(grant.endpoint, request),
     );
     return {
       version,

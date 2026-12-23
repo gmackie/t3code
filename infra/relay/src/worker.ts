@@ -15,6 +15,7 @@ import { RelayManagedEndpointProvider } from "@t3tools/contracts/relay";
 
 import * as AccountEmails from "./accounts/AccountEmails.ts";
 import { gmackoTelemetrySettings, withGmackoTelemetry } from "./gmackoTelemetry.ts";
+import * as RelayHttpApi from "./http/Api.ts";
 import * as AgentActivityPublisher from "./agentActivity/AgentActivityPublisher.ts";
 import * as ApnsDeliveries from "./agentActivity/ApnsDeliveries.ts";
 import * as ApnsDeliveryQueue from "./agentActivity/ApnsDeliveryQueue.ts";
@@ -645,6 +646,7 @@ export const layer = Api.make(
               "cloudflare.script_version.id": id,
               "cloudflare.script_version.tag": tag,
             }),
+            Effect.provideService(RelayHttpApi.VersionMetadata, env.CF_VERSION_METADATA),
             withGmackoTelemetry(gmackoTelemetrySettings(env)),
           ),
         ),

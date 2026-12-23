@@ -55,6 +55,7 @@ import { Switch } from "../ui/switch";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { GmackoPortalSettings } from "./GmackoPortalSettings";
+import { RelayAccessSettings } from "./RelayAccessSettings";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -277,6 +278,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           isManagedSettingPath(policy, "gmackoPortalOnly") ? managed : undefined
         }
       />
+      <RelayAccessSettings environmentId={environmentId} />
       {(portalOnly ? [] : projects).map((project) => {
         const own = projectMcpServerConfigs(settings, project.id);
         if (settings === null || Object.keys(own).length === 0) return null;

@@ -1026,6 +1026,10 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly omitRefreshedProviders?: boolean;
   },
 ) {
+  const relayEnrollment = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:relay-enrollment:get",
+    tag: WS_METHODS.relayEnrollmentGet,
+  });
   const configScheduler = createAtomCommandScheduler();
   const updateScheduler = createAtomCommandScheduler();
   // A manual Refresh holds its own query's reads until new rates land, then forces them past the
@@ -1607,6 +1611,18 @@ export function createServerEnvironmentAtoms<R, E>(
       subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.chatGptHandoffSubscribe>) =>
         runStream(WS_METHODS.chatGptHandoffSubscribe, input),
       idleTtlMs: 0,
+    }),
+    relayEnrollment,
+    relayEnrollmentAct: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:relay-enrollment:act",
+      tag: WS_METHODS.relayEnrollmentAct,
+      // A failed action can still have changed what the machine knows, so both ends reread it.
+      onSettled: ({ environmentId }, registry) =>
+        Effect.sync(() => registry.refresh(relayEnrollment({ environmentId, input: {} }))),
+    }),
+    gmackoRelease: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-tools:gmacko-release",
+      tag: WS_METHODS.agentToolsGmackoRelease,
     }),
     gmackoPortal: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:agent-tools:gmacko-portal",

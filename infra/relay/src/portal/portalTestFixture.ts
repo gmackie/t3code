@@ -12,20 +12,34 @@ import * as RelayConfiguration from "../Config.ts";
 import { makePgliteRelayDb } from "../../testkit/PGliteRelayDb.ts";
 import * as PortalGrant from "./PortalGrant.ts";
 
-export const issuer = "https://id.gmac.io/mcp-oauth";
-const endpoint = "https://mcp.gmac.io/mcp";
+export const production = {
+  signIn: "https://id.gmac.io/api/auth",
+  issuer: "https://id.gmac.io/mcp-oauth",
+  endpoint: "https://mcp.gmac.io/mcp",
+};
+export const staging = {
+  signIn: "https://nathan-stg.gmac.io/api/auth",
+  issuer: "https://nathan-stg.gmac.io/mcp-oauth",
+  endpoint: "https://relay-portal-stg.gmac.io/mcp",
+};
+export const { issuer } = production;
 const redirect = "https://relay.test/v1/portal/callback";
 const cli = "registered-public-client";
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 export const message = { jsonrpc: "2.0", id: 1, method: "tools/list" };
 export const config = {
   relayIssuer: "https://relay.test",
-  oidcIssuer: "https://id.gmac.io/api/auth",
+  oidcIssuer: production.signIn,
   oidcAudience: "t3code-gmacko",
   portalGrantKey: Redacted.make("a1".repeat(32)),
 } as RelayConfiguration.RelayConfiguration["Service"];
 
-export const portalFixture = Effect.gen(function* () {
+/** The fake upstream answers only the given stage. Any other address fails the test. */
+export const portalFixtureFor = Effect.fnUntraced(function* ({
+  signIn: oidcIssuer,
+  issuer,
+  endpoint,
+}: typeof production) {
   const { db, layer } = yield* makePgliteRelayDb;
   const requests: string[] = [];
   const calls: unknown[] = [];
@@ -121,7 +135,7 @@ export const portalFixture = Effect.gen(function* () {
         ),
       ),
     );
-  const portal = yield* service(config);
+  const portal = yield* service({ ...config, oidcIssuer });
   const start = Effect.gen(function* () {
     const url = new URL((yield* portal.begin("alice", "t3code-gmacko")).authorizationUrl);
     expect(url.origin + url.pathname).toBe(issuer + "/authorize");
@@ -151,3 +165,5 @@ export const portalFixture = Effect.gen(function* () {
     signIn,
   };
 });
+
+export const portalFixture = portalFixtureFor(production);

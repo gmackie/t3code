@@ -8,6 +8,12 @@ import {
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import { BobOperationInput, BobConnectionState, BobCoordinationError } from "./bobCoordination.ts";
 import { AgentMcpServers } from "./agentTools.ts";
+import { GmackoReleaseCallInput, GmackoReleaseCallResult } from "./gmackoRelease.ts";
+import {
+  RelayEnrollmentAction,
+  RelayEnrollmentError,
+  RelayEnrollmentState,
+} from "./relayEnrollment.ts";
 import {
   McpAppCallToolInput,
   McpAppCallToolResult,
@@ -877,7 +883,10 @@ export const WS_METHODS = {
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
+  agentToolsGmackoRelease: "agentTools.gmackoRelease",
   agentToolsGmackoPortal: "agentTools.gmackoPortal",
+  relayEnrollmentGet: "relayEnrollment.get",
+  relayEnrollmentAct: "relayEnrollment.act",
   agentToolsOAuthStatus: "agentTools.oauth.status",
   agentToolsOAuthSignIn: "agentTools.oauth.signIn",
   agentToolsOAuthSignOut: "agentTools.oauth.signOut",
@@ -1452,6 +1461,24 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
   }),
   success: ServerSettingsUpdateResult,
   error: Schema.Union([ServerSettingsError, McpPluginError, EnvironmentAuthorizationError]),
+});
+
+const WsRelayEnrollmentGetRpc = Rpc.make(WS_METHODS.relayEnrollmentGet, {
+  payload: Schema.Struct({}),
+  success: RelayEnrollmentState,
+  error: Schema.Union([RelayEnrollmentError, EnvironmentAuthorizationError]),
+});
+
+const WsRelayEnrollmentActRpc = Rpc.make(WS_METHODS.relayEnrollmentAct, {
+  payload: RelayEnrollmentAction,
+  success: RelayEnrollmentState,
+  error: Schema.Union([RelayEnrollmentError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentToolsGmackoReleaseRpc = Rpc.make(WS_METHODS.agentToolsGmackoRelease, {
+  payload: GmackoReleaseCallInput,
+  success: GmackoReleaseCallResult,
+  error: Schema.Union([RelayEnrollmentError, EnvironmentAuthorizationError]),
 });
 
 const WsAgentToolsGmackoPortalRpc = Rpc.make(WS_METHODS.agentToolsGmackoPortal, {
@@ -3529,7 +3556,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
+  WsAgentToolsGmackoReleaseRpc,
   WsAgentToolsGmackoPortalRpc,
+  WsRelayEnrollmentGetRpc,
+  WsRelayEnrollmentActRpc,
   WsAgentToolsOAuthStatusRpc,
   WsAgentToolsOAuthSignInRpc,
   WsAgentToolsOAuthSignOutRpc,

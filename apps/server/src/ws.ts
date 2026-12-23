@@ -253,6 +253,8 @@ import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/s
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as GmackoPortalAdmin from "./mcp/GmackoPortalAdmin.ts";
+import * as RelayCalls from "./relayEnrollment/RelayCalls.ts";
+import * as RelayEnrollment from "./relayEnrollment/RelayEnrollment.ts";
 import * as McpRemoteAuth from "./mcp/McpRemoteAuth.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
@@ -1384,6 +1386,9 @@ const GMACKO_WS_RPC_TAGS = [
   WS_METHODS.mcpPluginsUninstall,
   WS_METHODS.mcpPluginsSetEnabled,
   WS_METHODS.agentToolsGmackoPortal,
+  WS_METHODS.relayEnrollmentGet,
+  WS_METHODS.relayEnrollmentAct,
+  WS_METHODS.agentToolsGmackoRelease,
   WS_METHODS.agentToolsOAuthStatus,
   WS_METHODS.agentToolsOAuthSignIn,
   WS_METHODS.agentToolsOAuthSignOut,
@@ -3559,6 +3564,8 @@ const layerGmackoWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) 
       const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
       const mcpPlugins = yield* McpPlugins.McpPlugins;
       const gmackoPortalAdmin = yield* GmackoPortalAdmin.GmackoPortalAdmin;
+      const relayEnrollment = yield* RelayEnrollment.RelayEnrollment;
+      const relayCalls = yield* RelayCalls.RelayCalls;
       const mcpRemoteAuth = yield* McpRemoteAuth.McpRemoteAuth;
       const peerLinks = yield* PeerLinks.PeerLinks;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -3658,6 +3665,9 @@ const layerGmackoWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) 
         [WS_METHODS.mcpPluginsSetEnabled]: (input) =>
           mcpPlugins.setEnabled(input.pluginId, input.enabled, Effect.void),
         [WS_METHODS.agentToolsGmackoPortal]: (input) => gmackoPortalAdmin.manage(input),
+        [WS_METHODS.relayEnrollmentGet]: () => relayEnrollment.get,
+        [WS_METHODS.relayEnrollmentAct]: (input) => relayEnrollment.act(input),
+        [WS_METHODS.agentToolsGmackoRelease]: (input) => relayCalls.run(input),
         [WS_METHODS.agentToolsOAuthStatus]: (input) => mcpRemoteAuth.status(input),
         [WS_METHODS.agentToolsOAuthSignIn]: (input) => mcpRemoteAuth.signIn(input),
         [WS_METHODS.agentToolsOAuthSignOut]: (input) => mcpRemoteAuth.signOut(input),
