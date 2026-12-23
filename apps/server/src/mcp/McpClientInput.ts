@@ -24,6 +24,27 @@ export class McpClientInput extends Context.Service<
 >()("t3/mcp/McpClientInput") {}
 
 /**
+ * A sessionless `tool_call` stands in a client for the call it makes, and that call's request
+ * context has none of the client's answers. Here `tool_call` passes its own request context and
+ * collects what the inner tool asks, which then becomes `tool_call`'s answer.
+ */
+export const ForwardedRequest = Context.Reference<
+  | {
+      readonly context: McpSchema.McpRequestContext["Service"];
+      readonly request: Ref.Ref<McpSchema.InputRequired | undefined>;
+    }
+  | undefined
+>("t3/mcp/McpClientInput/ForwardedRequest", { defaultValue: () => undefined });
+
+const requestContext = Effect.gen(function* () {
+  const forwarded = yield* ForwardedRequest;
+  return (
+    forwarded?.context ??
+    Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext))
+  );
+});
+
+/**
  * "asked": the request went out with this call's answer, so the handler ends now and runs again
  * when the client calls back. "unavailable": this client cannot ask a person anything.
  * "unconfirmed": the client replied that the person accepted, and T3 Code, which showed the
@@ -79,7 +100,7 @@ const accepted = Effect.fnUntraced(function* (id: string | undefined, state?: st
  * thread's session forgets it.
  */
 export const answered = Effect.fn("McpClientInput.answered")(function* (key: string) {
-  const context = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
+  const context = yield* requestContext;
   const answer = context?.inputResponses?.[key];
   if (answer === undefined || context?.requestState === undefined) return undefined;
   const { state, id } = sentState(context.requestState);
@@ -94,15 +115,27 @@ export const answered = Effect.fn("McpClientInput.answered")(function* (key: str
 /**
  * Asks the person behind the calling MCP client to approve `message`, by MCP elicitation.
  * `state` names what is being approved: an answer counts only for the state it was given for,
- * so asking again with another state asks the person again.
+ * so asking again with another state asks the person again. With `personOnly`, only a thread
+ * whose adapter shows T3 Code's requests in the app can ask; any other client is "unavailable".
  */
 export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (input: {
   readonly key: string;
   readonly state: string;
   readonly message: string;
   readonly pushHooks?: ProviderApprovalPushHooks;
+  readonly personOnly?: boolean;
 }): Effect.fn.Return<Approval> {
-  const context = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
+  if (input.personOnly) {
+    const requests = yield* threadRequests;
+    if (
+      requests === undefined ||
+      !(yield* requests.sessions.areApprovalRequestsShown(requests.thread.providerInstanceId))
+    ) {
+      return "unavailable";
+    }
+  }
+  const forwarded = yield* ForwardedRequest;
+  const context = yield* requestContext;
   const elicitation = context?.clientCapabilities.elicitation;
   // The request is a form. A client that names no mode takes forms; one naming only URLs does not.
   if (
@@ -113,7 +146,7 @@ export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (in
     return "unavailable";
   }
   const params = { mode: "form", message: input.message, requestedSchema: consentForm } as const;
-  const pending = Option.getOrUndefined(yield* Effect.serviceOption(McpClientInput));
+  const pending = forwarded ?? Option.getOrUndefined(yield* Effect.serviceOption(McpClientInput));
   const requests = yield* threadRequests;
   // A thread's client hands its adapter the message and a server name to show. The request is
   // left with the thread's MCP session too, so the adapter knows T3 Code asked it and what it
@@ -128,7 +161,9 @@ export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (in
         });
 
   // A session: the server asks over it and waits here for the answer.
-  const session = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpServerClient));
+  const session = forwarded
+    ? undefined
+    : Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpServerClient));
   if (session !== undefined) {
     const request = yield* decodeElicitRequest(params).pipe(Effect.orDie);
     const recorded = yield* record;

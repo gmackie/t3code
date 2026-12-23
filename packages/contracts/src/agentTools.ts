@@ -288,42 +288,66 @@ const portalTools = Schema.Array(portalTool).check(Schema.isMaxLength(200));
 const portalField = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 const portalEntry = { id: portalId, label: portalField, enabled: Schema.Boolean };
 
+/** One tool on one portal connection, turned on or off. */
+export const GmackoPortalToolChange = Schema.Struct({
+  id: portalId,
+  tool: portalTool,
+  enabled: Schema.Boolean,
+});
+export type GmackoPortalToolChange = typeof GmackoPortalToolChange.Type;
+
+/** One portal connection turned on or off. */
+export const GmackoPortalConnectionChange = Schema.Struct({
+  id: portalId,
+  enabled: Schema.Boolean,
+});
+export type GmackoPortalConnectionChange = typeof GmackoPortalConnectionChange.Type;
+
 export const GmackoPortalInput = Schema.Union([
   Schema.Struct({ endpoint: portalField, action: Schema.Literal("status") }),
   Schema.Struct({
     endpoint: portalField,
-    action: Schema.Literals(["connection", "environment"]),
+    action: Schema.Literal("connection"),
+    ...GmackoPortalConnectionChange.fields,
+    /** Turn on every reviewed tool the person has not paused, instead of starting with reads. */
+    allTools: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  Schema.Struct({
+    endpoint: portalField,
+    action: Schema.Literal("environment"),
     id: portalId,
     enabled: Schema.Boolean,
   }),
   Schema.Struct({
     endpoint: portalField,
     action: Schema.Literal("tool"),
-    id: portalId,
-    tool: portalTool,
-    enabled: Schema.Boolean,
+    ...GmackoPortalToolChange.fields,
   }),
   Schema.Struct({ endpoint: portalField, action: Schema.Literal("revoke"), id: portalGrantId }),
 ]);
 export type GmackoPortalInput = typeof GmackoPortalInput.Type;
 
+export const GmackoPortalConnection = Schema.Struct({
+  ...portalEntry,
+  tools: portalTools,
+  /** Managers see all reviewed tools, including paused ones. Others see only eligible tools. */
+  pausedTools: Schema.optionalKey(portalTools),
+  /** Gatekeeper policy can limit availability even for tools the user has enabled. */
+  eligibleTools: Schema.optionalKey(portalTools),
+  effects: Schema.optionalKey(
+    Schema.Record(portalTool, Schema.Literals(["read", "write", "destructive"])).check(
+      Schema.isMaxProperties(200),
+    ),
+  ),
+});
+export type GmackoPortalConnection = typeof GmackoPortalConnection.Type;
+export const GmackoPortalConnections = Schema.Array(GmackoPortalConnection).check(
+  Schema.isMaxLength(128),
+);
+
 export const GmackoPortalStatus = Schema.Struct({
   endpoint: portalField,
-  connections: Schema.Array(
-    Schema.Struct({
-      ...portalEntry,
-      tools: portalTools,
-      /** Managers see all reviewed tools, including paused ones. Others see only eligible tools. */
-      pausedTools: Schema.optionalKey(portalTools),
-      /** Gatekeeper policy can limit availability even for tools the user has enabled. */
-      eligibleTools: Schema.optionalKey(portalTools),
-      effects: Schema.optionalKey(
-        Schema.Record(portalTool, Schema.Literals(["read", "write", "destructive"])).check(
-          Schema.isMaxProperties(200),
-        ),
-      ),
-    }),
-  ).check(Schema.isMaxLength(128)),
+  connections: GmackoPortalConnections,
   environments: Schema.Array(Schema.Struct(portalEntry)).check(Schema.isMaxLength(128)),
   grants: Schema.Array(
     Schema.Struct({

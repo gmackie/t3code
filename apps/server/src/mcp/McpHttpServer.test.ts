@@ -652,7 +652,7 @@ it.effect("keeps the snapshot text under the agent's output ceiling", () =>
 );
 
 it.effect(
-  "a tool asks a sessionless client for approval and reads the answer on the next call",
+  "a tool asks a sessionless client for approval, directly or through tool_call, and reads the answer on the next call",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -677,22 +677,25 @@ it.effect(
         );
         let runs = 0;
         const layerServer = McpHttpServer.layerMcpTransport(
-          McpHttpServer.toolkitRegistration(
-            AskToolkit,
-            McpToolAccess.toLayer(AskToolkit, {
-              ask: McpToolAccess.reads(() =>
-                Effect.sync(() => runs++).pipe(
-                  Effect.andThen(
-                    McpClientInput.askApproval({
-                      key: "go",
-                      state: "state-1",
-                      message: "Run it?",
-                    }),
+          Layer.mergeAll(
+            McpHttpServer.layerToolSearch,
+            McpHttpServer.toolkitRegistration(
+              AskToolkit,
+              McpToolAccess.toLayer(AskToolkit, {
+                ask: McpToolAccess.reads(() =>
+                  Effect.sync(() => runs++).pipe(
+                    Effect.andThen(
+                      McpClientInput.askApproval({
+                        key: "go",
+                        state: "state-1",
+                        message: "Run it?",
+                      }),
+                    ),
+                    Effect.map((answer) => ({ answer })),
                   ),
-                  Effect.map((answer) => ({ answer })),
                 ),
-              ),
-            }),
+              }),
+            ),
           ),
         ).pipe(
           Layer.provide(ServerSettings.layerTest()),
@@ -714,71 +717,79 @@ it.effect(
         const httpClient = (yield* HttpClient.HttpClient).pipe(
           HttpClient.mapRequest(HttpClientRequest.bearerToken(token)),
         );
-        const call = (clientCapabilities: object, continuation: object = {}) =>
-          httpClient
-            .post("/mcp", {
-              headers: {
-                accept: "application/json, text/event-stream",
-                "mcp-method": "tools/call",
-                "mcp-name": "ask",
-                "mcp-protocol-version": "2026-07-28",
-              },
-              body: HttpBody.text(
-                JSON.stringify({
-                  jsonrpc: "2.0",
-                  id: 1,
-                  method: "tools/call",
-                  params: {
-                    name: "ask",
-                    arguments: {},
-                    ...continuation,
-                    _meta: {
-                      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-                      "io.modelcontextprotocol/clientCapabilities": clientCapabilities,
-                      "io.modelcontextprotocol/clientInfo": { name: "mcp-test", version: "1.0.0" },
+        // tool_call stands in a client for the inner call; the request must still reach this one.
+        for (const via of ["ask", "tool_call"] as const) {
+          const call = (clientCapabilities: object, continuation: object = {}) =>
+            httpClient
+              .post("/mcp", {
+                headers: {
+                  accept: "application/json, text/event-stream",
+                  "mcp-method": "tools/call",
+                  "mcp-name": via,
+                  "mcp-protocol-version": "2026-07-28",
+                },
+                body: HttpBody.text(
+                  JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/call",
+                    params: {
+                      name: via,
+                      arguments: via === "ask" ? {} : { name: "ask", arguments: {} },
+                      ...continuation,
+                      _meta: {
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": clientCapabilities,
+                        "io.modelcontextprotocol/clientInfo": {
+                          name: "mcp-test",
+                          version: "1.0.0",
+                        },
+                      },
                     },
-                  },
-                }),
-                "application/json",
-              ),
-            })
-            .pipe(
-              Effect.flatMap((response) => response.json),
-              Effect.map((body) => (body as { readonly result: Record<string, unknown> }).result),
-            );
-        const canAsk = { elicitation: { form: {} } };
+                  }),
+                  "application/json",
+                ),
+              })
+              .pipe(
+                Effect.flatMap((response) => response.json),
+                Effect.map((body) => (body as { readonly result: Record<string, unknown> }).result),
+              );
+          const canAsk = { elicitation: { form: {} } };
 
-        const asked = yield* call(canAsk);
-        expect(asked).toMatchObject({
-          resultType: "input_required",
-          requestState: "state-1",
-          inputRequests: {
-            go: {
-              method: "elicitation/create",
-              params: {
-                mode: "form",
-                message: "Run it?",
-                requestedSchema: { type: "object", properties: {} },
+          const asked = yield* call(canAsk);
+          expect(asked).toMatchObject({
+            resultType: "input_required",
+            requestState: "state-1",
+            inputRequests: {
+              go: {
+                method: "elicitation/create",
+                params: {
+                  mode: "form",
+                  message: "Run it?",
+                  requestedSchema: { type: "object", properties: {} },
+                },
               },
             },
-          },
-        });
-        const answer = (action: string, requestState: string) =>
-          call(canAsk, { inputResponses: { go: { action } }, requestState });
-        expect(yield* answer("accept", "state-1")).toMatchObject({
-          structuredContent: { answer: "accepted" },
-        });
-        expect(yield* answer("decline", "state-1")).toMatchObject({
-          structuredContent: { answer: "declined" },
-        });
-        // An answer given for another state is not an answer to this question.
-        expect(yield* answer("accept", "state-0")).toMatchObject({ resultType: "input_required" });
-        expect(yield* call({})).toMatchObject({ structuredContent: { answer: "unavailable" } });
-        // A client that takes only URL requests cannot show this one.
-        expect(yield* call({ elicitation: { url: {} } })).toMatchObject({
-          structuredContent: { answer: "unavailable" },
-        });
-        expect(runs).toBe(6);
+          });
+          const answer = (action: string, requestState: string) =>
+            call(canAsk, { inputResponses: { go: { action } }, requestState });
+          expect(yield* answer("accept", "state-1")).toMatchObject({
+            structuredContent: { answer: "accepted" },
+          });
+          expect(yield* answer("decline", "state-1")).toMatchObject({
+            structuredContent: { answer: "declined" },
+          });
+          // An answer given for another state is not an answer to this question.
+          expect(yield* answer("accept", "state-0")).toMatchObject({
+            resultType: "input_required",
+          });
+          expect(yield* call({})).toMatchObject({ structuredContent: { answer: "unavailable" } });
+          // A client that takes only URL requests cannot show this one.
+          expect(yield* call({ elicitation: { url: {} } })).toMatchObject({
+            structuredContent: { answer: "unavailable" },
+          });
+        }
+        expect(runs).toBe(12);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -1,3 +1,4 @@
+import type { GmackoPortalInput } from "@t3tools/contracts";
 import {
   RelayApi,
   RelayPortalTool,
@@ -91,33 +92,64 @@ export const accountPortal = Effect.fn("relay.portal.account")(function* (
       );
       return { version: access === "active" ? version : yield* grant.status(userId), access };
     }
-    case "manage": {
-      const { version, input } = request;
-      if (input.endpoint !== endpoint) return yield* denied();
-      const portal = portalClient(grant, userId, version);
-      // Nathan filters tools/list by the current grant, including any reduced consent.
-      const { tools, grantId } = yield* portal.list;
-      const allowed = portalCapabilities(scopes, tools);
-      // Revoking this grant inside MCP would strand the refresh token and prevent readback.
-      // It has its own version-checked disconnect action that revokes it at Nathan as well.
-      if (input.action === "revoke" && input.id === grantId) return yield* denied();
-      if (!allowed) return yield* denied();
-      if (input.action !== "status") {
-        const update = portalUpdate(input, allowed);
-        if (!update) return yield* denied();
-        if ((yield* portal.call(update)).isError) return yield* unavailable();
-      }
-      const result = yield* portal.call({ name: "portal_status", arguments: {} });
-      const status =
-        !result.isError && decodePortalStatus(endpoint, result.structuredContent, allowed);
-      if (!status) return yield* unavailable();
+    case "manage":
       return {
-        version,
-        portal: { ...status, grants: status.grants.filter(({ id }) => id !== grantId) },
+        version: request.version,
+        portal: yield* managePortal(grant, userId, request.version, request.input),
       };
-    }
   }
 });
+
+const managePortal = Effect.fn("relay.portal.manage")(function* (
+  grant: PortalGrant["Service"],
+  userId: string,
+  version: string,
+  input: GmackoPortalInput,
+) {
+  if (input.endpoint !== endpoint) return yield* denied();
+  const portal = portalClient(grant, userId, version);
+  // Nathan filters tools/list by the current grant, including any reduced consent.
+  const { tools, grantId } = yield* portal.list;
+  const allowed = portalCapabilities(scopes, tools);
+  // Revoking this grant inside MCP would strand the refresh token and prevent readback.
+  // It has its own version-checked disconnect action that revokes it at Nathan as well.
+  if (input.action === "revoke" && input.id === grantId) return yield* denied();
+  if (!allowed) return yield* denied();
+  if (input.action !== "status") {
+    const update = portalUpdate(input, allowed);
+    if (!update) return yield* denied();
+    if ((yield* portal.call(update)).isError) return yield* unavailable();
+  }
+  const result = yield* portal.call({ name: "portal_status", arguments: {} });
+  const status = !result.isError && decodePortalStatus(endpoint, result.structuredContent, allowed);
+  if (!status) return yield* unavailable();
+  return { ...status, grants: status.grants.filter(({ id }) => id !== grantId) };
+});
+
+function machineChange(
+  request: Exclude<RelayPortalMachineRequest, { action: "list" | "call" }>,
+): GmackoPortalInput {
+  switch (request.action) {
+    case "status":
+      return { endpoint, action: "status" };
+    case "tool":
+      return {
+        endpoint,
+        action: "tool",
+        id: request.id,
+        tool: request.tool,
+        enabled: request.enabled,
+      };
+    case "connection":
+      return {
+        endpoint,
+        action: "connection",
+        id: request.id,
+        enabled: request.enabled,
+        allTools: true,
+      };
+  }
+}
 
 export const machinePortal = Effect.fn("relay.portal.machine")(function* (
   grant: PortalGrant["Service"],
@@ -136,6 +168,24 @@ export const machinePortal = Effect.fn("relay.portal.machine")(function* (
     if (!version) return { version: null };
     const { tools } = yield* portalClient(grant, userId, version).list;
     return { version, tools: tools.filter((tool) => portalMachineTools.has(tool.name)) };
+  }
+  // The machine's T3 server asks its person before turning a tool or connection on. See
+  // 06_t3-connect.md.
+  if (request.action !== "call") {
+    const version = request.action === "status" ? yield* grant.status(userId) : request.version;
+    if (!version) return { version: null };
+    const { connections, canManageTools, gatekeeper } = yield* managePortal(
+      grant,
+      userId,
+      version,
+      machineChange(request),
+    );
+    return {
+      version,
+      connections,
+      canManageTools: canManageTools ?? false,
+      ...(gatekeeper ? { gatekeeper } : {}),
+    };
   }
   if (!portalMachineTools.has(request.name)) return yield* denied();
   const result = yield* portalClient(grant, userId, request.version).call({

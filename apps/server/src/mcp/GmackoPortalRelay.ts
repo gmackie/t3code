@@ -1,3 +1,10 @@
+import type {
+  GmackoPortalConnection,
+  GmackoPortalConnectionChange,
+  GmackoPortalStatus,
+  GmackoPortalToolChange,
+} from "@t3tools/contracts";
+import type { RelayPortalMachineRequest } from "@t3tools/contracts/relay";
 import { portalMachineTools } from "@t3tools/shared/gmackoPortalAdmin";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import * as Context from "effect/Context";
@@ -22,9 +29,32 @@ interface RelayCatalog {
   ) => Effect.Effect<McpPoolCallToolResult | undefined>;
 }
 
+export interface PortalToolState {
+  readonly connections: ReadonlyArray<GmackoPortalConnection>;
+  readonly canManageTools: boolean;
+  readonly gatekeeper?: NonNullable<GmackoPortalStatus["gatekeeper"]>;
+}
+
+export interface RelayPortalTools extends PortalToolState {
+  /** Bound to the grant these connections came from. Undefined when T3 could not confirm it. */
+  readonly setTool: (change: GmackoPortalToolChange) => Effect.Effect<PortalToolState | undefined>;
+  readonly setConnection: (
+    change: GmackoPortalConnectionChange,
+  ) => Effect.Effect<PortalToolState | undefined>;
+}
+
+const toolState = ({ connections, canManageTools, gatekeeper }: PortalToolState) => ({
+  connections,
+  canManageTools,
+  ...(gatekeeper ? { gatekeeper } : {}),
+});
+
 export class GmackoPortalRelay extends Context.Service<
   GmackoPortalRelay,
-  { readonly list: Effect.Effect<RelayCatalog | undefined> }
+  {
+    readonly list: Effect.Effect<RelayCatalog | undefined>;
+    readonly tools: Effect.Effect<RelayPortalTools | undefined>;
+  }
 >()("t3/mcp/GmackoPortalRelay") {}
 
 const make = Effect.gen(function* () {
@@ -49,24 +79,23 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const list = Effect.gen(function* () {
+  const session = Effect.gen(function* () {
     const link = yield* readLink;
     if (!link) return;
     const { cloudUserId } = link;
     const client = yield* makeRelayEnvironmentClient(link).pipe(
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
-    const params = { environmentId };
-    const catalog = yield* client.server
-      .gmackoPortal({
-        params,
-        payload: { cloudUserId, action: "list" },
-      })
-      .pipe(
-        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-        Effect.timeout("5 seconds"),
-      );
-    if (!("tools" in catalog)) return;
+    const send = (
+      payload: RelayPortalMachineRequest,
+      timeout: "5 seconds" | "15 seconds" | "40 seconds",
+    ) =>
+      client.server
+        .gmackoPortal({ params: { environmentId }, payload })
+        .pipe(
+          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+          Effect.timeout(timeout),
+        );
     const stillLinked = readLink.pipe(
       Effect.map(
         (current) =>
@@ -75,33 +104,72 @@ const make = Effect.gen(function* () {
           current.environmentCredential === link.environmentCredential,
       ),
     );
-    if (!(yield* stillLinked)) return;
+    return { cloudUserId, send, stillLinked };
+  });
+
+  const list = Effect.gen(function* () {
+    const relay = yield* session;
+    if (!relay) return;
+    const catalog = yield* relay.send(
+      { cloudUserId: relay.cloudUserId, action: "list" },
+      "5 seconds",
+    );
+    if (!("tools" in catalog) || !(yield* relay.stillLinked)) return;
     const tools = catalog.tools.filter(({ name }) => portalMachineTools.has(name));
     const call = Effect.fn("GmackoPortalRelay.call")(
       function* (name: string, args: Record<string, unknown>) {
-        if (!tools.some((tool) => tool.name === name) || !(yield* stillLinked)) return;
-        const response = yield* client.server
-          .gmackoPortal({
-            params,
-            payload: {
-              cloudUserId,
-              action: "call",
-              version: catalog.version,
-              name,
-              arguments: args,
-            },
-          })
-          .pipe(
-            Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-            Effect.timeout("40 seconds"),
-          );
+        if (!tools.some((tool) => tool.name === name) || !(yield* relay.stillLinked)) return;
+        const response = yield* relay.send(
+          {
+            cloudUserId: relay.cloudUserId,
+            action: "call",
+            version: catalog.version,
+            name,
+            arguments: args,
+          },
+          "40 seconds",
+        );
         if ("result" in response && response.version === catalog.version) return response.result;
       },
       Effect.orElseSucceed(() => undefined),
     );
     return { tools, call };
   }).pipe(Effect.orElseSucceed(() => undefined));
-  return GmackoPortalRelay.of({ list });
+
+  const tools = Effect.gen(function* () {
+    const relay = yield* session;
+    if (!relay) return;
+    const status = yield* relay.send(
+      { cloudUserId: relay.cloudUserId, action: "status" },
+      "15 seconds",
+    );
+    if (!("connections" in status) || !(yield* relay.stillLinked)) return;
+    const change = Effect.fn("GmackoPortalRelay.change")(
+      function* (
+        request:
+          | ({ readonly action: "tool" } & GmackoPortalToolChange)
+          | ({ readonly action: "connection" } & GmackoPortalConnectionChange),
+      ) {
+        if (!(yield* relay.stillLinked)) return;
+        const response = yield* relay.send(
+          { ...request, cloudUserId: relay.cloudUserId, version: status.version },
+          "40 seconds",
+        );
+        if ("connections" in response && response.version === status.version) {
+          return toolState(response);
+        }
+      },
+      Effect.orElseSucceed(() => undefined),
+    );
+    return {
+      ...toolState(status),
+      setTool: (tool: GmackoPortalToolChange) => change({ action: "tool", ...tool }),
+      setConnection: (connection: GmackoPortalConnectionChange) =>
+        change({ action: "connection", ...connection }),
+    };
+  }).pipe(Effect.orElseSucceed(() => undefined));
+
+  return GmackoPortalRelay.of({ list, tools });
 });
 
 export const layer = Layer.effect(GmackoPortalRelay, make);

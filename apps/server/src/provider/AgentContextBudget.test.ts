@@ -31,6 +31,7 @@ import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { McpSignIn } from "../mcpApps/McpSignIn.ts";
 import { TaskFolders } from "../workspace/TaskFolders.ts";
 import { WorkspaceFolders } from "../workspace/WorkspaceFolders.ts";
+import * as GmackoPortalAdmin from "../mcp/GmackoPortalAdmin.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
 import {
@@ -79,6 +80,7 @@ import budget from "./agentContextBudget.json" with { type: "json" };
 
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
+  Layer.mock(GmackoPortalAdmin.GmackoPortalAdmin)({}),
   Layer.mock(ProjectKnowledge)({}),
   Layer.mock(AnalyticsService)({}),
   Layer.mock(AssetSigner)({}),

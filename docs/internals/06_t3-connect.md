@@ -21,9 +21,14 @@ Deployment and Clerk configuration live in the [Connect setup runbook](../operat
   machine would make them invalidate each other's sign-in. The relay holds the encrypted grant,
   serializes refreshes per account, and sees the arguments and results of shared cloud calls.
   Each discovery and call requires an active link for the host key and user. Calls bind to
-  the grant version returned by discovery. Account management requires the user's own bearer
-  credential. No machine receives the shared tokens or can use its host credential to administer
-  the account or route work to peers.
+  the grant version returned by discovery. No machine receives the shared tokens. A linked
+  machine can read its connections' tools, turn one tool on or off, and turn a connection off
+  or on with every reviewed tool the person has not paused. Changes to machines and grants, and
+  routing work to peers, require the user's own bearer credential. The relay cannot tell
+  whether the person approved a change. T3 Code on the machine asks them in the thread's app
+  before turning a tool or connection on. This is a deliberate trade-off: whoever holds the host
+  credential, including a Full Access agent that reads it from disk, can turn on a connection
+  or reviewed tool without that prompt. Gatekeeper and Nathan still authorize every call.
 - **DPoP-bound bootstrap minting.** For a linked user, the relay asks the environment to mint a
   one-time bootstrap credential bound to the client's DPoP key. The client redeems it directly with
   the environment for an [environment session](./04_environment-auth.md). The relay never sees session

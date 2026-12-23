@@ -73,9 +73,74 @@ vp run check
 Backend changes should include tests. Prefer testing the real business logic with external
 dependencies represented at their boundary rather than mocking internal behavior.
 
+## GMACKO relay API
+
+Keep the legacy release host disabled. Leave `/etc/t3-relay/ready` absent. Do not install a
+Forge login, a state-store bearer, production settings or a Cloudflare profile on the runner.
+The stack still refuses direct writes to the production API. An older checkout with independent
+write permission can bypass that guard. Keep the current accounts and administrator recovery
+intact until a separately approved handover proves one writer.
+
+### Build and compare without credentials
+
+Use a clean, protected Forgejo checkout of `gmackie/t3code` at the fetched `origin/custom-local`
+merge with the Node and pnpm versions pinned in the root package. Install the frozen lockfile
+in a disposable builder. Run these commands from the root with an output path outside the checkout.
+The builder needs no Cloudflare, Alchemy, Git or Forge credentials.
+
+```sh
+node scripts/gmacko-relay-package.ts --output "$out"
+node scripts/gmacko-relay-package.ts --output "$out" --verify \
+  --baseline "$reviewed" --observed "$readback"
+```
+
+The build runs twice with isolated child environments. The last output line is the SHA-256
+of the exact manifest bytes. Verification rebuilds and compares every file. For work on a
+branch, use `--fixture` on both commands. Its distinct manifest schema must never qualify
+for upload. Runway must validate the eligible merge independently. Local Git references
+alone cannot prove provenance.
+
+Only `worker.js` is an upload part. Compare its name, type, byte length and digest with
+independent provider readback. Reject extra or missing parts. `configuration.json` records the
+portable minimum. Each environment also needs a protected, complete installation baseline
+including the physical target, Alchemy stage and stack, optional configuration, secret
+version references and generated bindings. Compare two independently obtained, redacted
+[Snapshot](../../scripts/gmacko-relay-package.ts) documents. For every binding record its
+name as the key, its type and the digest of its approved non-secret configuration. Use
+`sha256:<lowercase hex>` throughout. Never supply secret values. An offline match proves
+equality of those inputs only.
+
+Infrastructure owners retain bindings, routes, schedules, queues, DNS, Durable Objects and
+database migrations. Provision the native `CF_VERSION_METADATA` binding separately before
+qualification. Do not create or change bindings during a release. After an approved ownership
+transfer only Runway through Llavero may upload versions and change traffic. Require separate
+clearance for each operation, staging first. Verify the serving deployment and 100% traffic
+before and after fresh `GET /health` samples. Both the version UUID in `x-runway-version`
+and a successful DB result are necessary. A missing header leaves version identity unknown.
+
+### Legacy admission and recovery
+
+The issuer and runner reject `deploy`. No command in this checkout creates a permit. The
+existing stack guard also requires a single-use permit containing the full
+[release intent](./src/legacyRelayIntent.ts). Before allowing a mutation it persists that
+intent and the predecessor outside the transient lock. Empty permits, existing receipts and
+unresolved intents block admission. Never clear a lock or journal to retry an uncertain send.
+
+On an independently commissioned observer, `preflight` and `retry` accept only a short-lived
+Workers Metadata Read grant through the protected issuer. They cannot upload, sign or reissue
+receipts. The observer checks the pinned account, Worker tag, domain, deployment and version
+health. For receipt recovery, an independent operator must reconcile provider history and
+obtain the original changeset lookup, scoped preview and queued receipt reports from the
+authorized receipt service. Preserve the originals. Compare the operation and deployment IDs,
+release and reports in [ReceiptEvidence](../../scripts/gmacko-relay-release.ts) at
+`~/.local/state/t3code/gmackonnect-relay.json` with the sibling `.intent` file using `retry`.
+A match is observational only. The observer retains both files and never marks delivery.
+Missing or conflicting evidence, legacy records without intent and a surviving lock need
+independent reconciliation. Confirm signed delivery separately in Kanbanger.
+
 ## Deployment
 
-The relay deploys with the Alchemy CLI (`vp run --filter t3code-relay deploy` is `alchemy deploy`
+For other deployments, use the Alchemy CLI (`vp run --filter t3code-relay deploy` is `alchemy deploy`
 in this directory):
 
 ```sh

@@ -1,0 +1,24 @@
+{
+  "imports": [],
+  "mcpServers": {
+    "cloudflare-api": {
+      "command": "/usr/local/lib/t3-relay/bin/node",
+      "args": [
+        "/usr/local/lib/t3-relay/node_modules/mcp-remote/dist/proxy.js",
+        "https://mcp.cloudflare.com/mcp",
+        "49171",
+        "--transport",
+        "http-only",
+        "--host",
+        "127.0.0.1",
+        "--bind-host",
+        "127.0.0.1",
+        "--auth-timeout",
+        "600",
+        "--static-oauth-client-metadata",
+        "@/etc/t3-relay/oauth.json"
+      ],
+      "env": { "PATH": "/usr/local/lib/t3-relay/bin" }
+    }
+  }
+}

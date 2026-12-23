@@ -1843,6 +1843,7 @@ it.live(
         Layer.provide(McpClientPool.layer.pipe(Layer.provide(serverSettingsLayer))),
         Layer.provide(
           Layer.succeed(GmackoPortalRelay.GmackoPortalRelay, {
+            tools: Effect.undefined,
             list: Effect.sync(() =>
               linked
                 ? {

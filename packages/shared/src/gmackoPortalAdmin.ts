@@ -1,4 +1,8 @@
-import { type GmackoPortalInput, GmackoPortalStatus } from "@t3tools/contracts";
+import {
+  type GmackoPortalConnection,
+  type GmackoPortalInput,
+  GmackoPortalStatus,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -31,6 +35,9 @@ const actions = {
   revoke: "portal_grant_revoke",
 } as const;
 
+/** Agents change a portal only through T3's own tools, which ask before turning a tool on. */
+export const portalAdminTools: ReadonlySet<string> = new Set(Object.values(actions));
+
 /** Use both the requested scopes and the live portal catalog, never flags supplied by portal_status. */
 export function portalCapabilities(
   scopes: readonly string[],
@@ -56,8 +63,11 @@ export function portalUpdate(
   allowed: Capabilities,
 ) {
   if (!allowed[input.action]) return null;
-  const startWithReads = input.action === "connection" && input.enabled;
+  const allTools = input.action === "connection" && input.enabled && input.allTools === true;
+  const startWithReads = input.action === "connection" && input.enabled && !allTools;
   if (startWithReads && !allowed.startWithReads) return null;
+  // Only a portal that keeps per-tool pauses leaves the person's paused tools paused.
+  if (allTools && !allowed.tool) return null;
   return {
     name: actions[input.action],
     arguments: {
@@ -85,4 +95,39 @@ export function decodePortalStatus(endpoint: string, value: unknown, allowed: Ca
       canRevoke: allowed.revoke,
     }),
   );
+}
+
+/** A policy restriction can hide a tool even though the account owner has not paused it. */
+export function portalTools(
+  { canManageTools, gatekeeper }: Pick<GmackoPortalStatus, "canManageTools" | "gatekeeper">,
+  connection: GmackoPortalConnection,
+) {
+  const paused = new Set(connection.pausedTools);
+  const eligible = connection.eligibleTools && new Set(connection.eligibleTools);
+  const canChange =
+    canManageTools === true && connection.enabled && connection.pausedTools !== undefined;
+  return connection.tools.map((name) => {
+    const isPaused = paused.has(name);
+    const availability = !connection.enabled
+      ? "disabled"
+      : isPaused
+        ? "paused"
+        : gatekeeper?.reviewRequired ||
+            gatekeeper?.connected === false ||
+            (eligible && !eligible.has(name))
+          ? "restricted"
+          : !eligible && gatekeeper
+            ? "unknown"
+            : "available";
+    return {
+      name,
+      availability,
+      effect:
+        connection.effects && Object.hasOwn(connection.effects, name)
+          ? connection.effects[name]
+          : undefined,
+      // Only the explicit pause list authorizes a pause/resume control, even on older servers.
+      enabled: canChange ? !isPaused : null,
+    } as const;
+  });
 }
