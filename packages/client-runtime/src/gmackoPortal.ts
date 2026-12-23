@@ -32,3 +32,5 @@ export function gmackoPortalConfig(
     },
   } satisfies McpServerConfig;
 }
+
+export { createReleaseTracker, releasePresentation } from "./gmackoRelease.ts";

@@ -1,0 +1,95 @@
+{
+  "note": "Test values only, from dummy IDs. Never an installed or approved revision.",
+  "stage": "production",
+  "gatewayRevision": "61df63ae79fc81ee5e7e00ab7de7a829475c694afec28708a57e3ab5bf80d077",
+  "audience": "https://gatekeeper-relay.gmac.io/mcp",
+  "gatewayResource": "https://relay-gateway.gmac.io/mcp",
+  "issuer": "https://id.gmac.io/api/auth",
+  "person": "principal:https%3A%2F%2Fid.gmac.io%2Fapi%2Fauth:sub:maintainer",
+  "keys": [
+    {
+      "algorithm": "EdDSA",
+      "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+      "kid": "30890b2c4261ece4afe6513613a36359213da99eed9229646f781cd8073993a4"
+    },
+    {
+      "algorithm": "ES256",
+      "publicKey": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEXx_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5oA",
+      "kid": "75cd4a418fd3495d1c2519741b143ceea118876176389ca0d4f43642ebe699ae"
+    }
+  ],
+  "list": {
+    "path": "/relay/v1/tools/list",
+    "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fid.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:production\"},\"context\":{\"gatewayRevision\":\"61df63ae79fc81ee5e7e00ab7de7a829475c694afec28708a57e3ab5bf80d077\"}}",
+    "requestDigest": "214a3fac8ae83261f4ff33e95959336ea349b07114dc3d80a39eb263b38a4acb"
+  },
+  "calls": [
+    {
+      "tool": "relay_release_plan",
+      "effect": "read",
+      "arguments": {
+        "mergeSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "stage": "production"
+      },
+      "portal": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fid.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.plan\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:production\"},\"context\":{\"gatewayRevision\":\"61df63ae79fc81ee5e7e00ab7de7a829475c694afec28708a57e3ab5bf80d077\",\"tool\":\"runway__relay_release_plan\",\"effect\":\"read\",\"arguments\":{\"mergeSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"stage\":\"production\"}}}",
+        "requestDigest": "0694914d36a744a4e256f2c26716515dd9237604d3f24532cf379e96a640db4b"
+      },
+      "runway": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fid.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.plan\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:production\"},\"context\":{\"gatewayRevision\":\"61df63ae79fc81ee5e7e00ab7de7a829475c694afec28708a57e3ab5bf80d077\",\"tool\":\"relay_release_plan\",\"effect\":\"read\",\"arguments\":{\"mergeSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"stage\":\"production\"}}}",
+        "requestDigest": "468ae04e2d4b0d0405cdd6f238b2b0c550a86f99eda335dd1ded57b81d2dddf5"
+      }
+    },
+    {
+      "tool": "relay_release_status",
+      "effect": "read",
+      "arguments": {
+        "operationId": "operation:relay-1111111111111111111111111111111111111111111111111111111111111111:upload:1"
+      },
+      "portal": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fid.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.status\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:production\"},\"context\":{\"gatewayRevision\":\"61df63ae79fc81ee5e7e00ab7de7a829475c694afec28708a57e3ab5bf80d077\",\"tool\":\"runway__relay_release_status\",\"effect\":\"read\",\"arguments\":{\"operationId\":\"operation:relay-1111111111111111111111111111111111111111111111111111111111111111:upload:1\"}}}",
+        "requestDigest": "509db4d78fdc79ad4b6659c16515d1cc2db022aff9077876bb7698b6009805a9"
+      },
+      "runway": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fid.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.status\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:production\"},\"context\":{\"gatewayRevision\":\"61df63ae79fc81ee5e7e00ab7de7a829475c694afec28708a57e3ab5bf80d077\",\"tool\":\"relay_release_status\",\"effect\":\"read\",\"arguments\":{\"operationId\":\"operation:relay-1111111111111111111111111111111111111111111111111111111111111111:upload:1\"}}}",
+        "requestDigest": "c44fb01ac334cbd48c99ca21eb725da0dc3f8d0f42b9a1ddfcfc9c757a8bca2b"
+      }
+    }
+  ],
+  "refusals": [
+    {
+      "reason": "the staging target",
+      "path": "/access/v1/evaluation",
+      "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fid.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.plan\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"61df63ae79fc81ee5e7e00ab7de7a829475c694afec28708a57e3ab5bf80d077\",\"tool\":\"runway__relay_release_plan\",\"effect\":\"read\",\"arguments\":{\"mergeSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"stage\":\"production\"}}}",
+      "requestDigest": "836f8e9b67ec004d66771faefa2ae5773eb1e9ea38558344287cd97f00bd7a29"
+    },
+    {
+      "reason": "a staging plan",
+      "path": "/access/v1/evaluation",
+      "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fid.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.plan\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:production\"},\"context\":{\"gatewayRevision\":\"61df63ae79fc81ee5e7e00ab7de7a829475c694afec28708a57e3ab5bf80d077\",\"tool\":\"runway__relay_release_plan\",\"effect\":\"read\",\"arguments\":{\"mergeSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"stage\":\"staging\"}}}",
+      "requestDigest": "c576d65eeae1ae0128c8687414f2d9dada034e299624ea49d793260e28240556"
+    },
+    {
+      "reason": "the staging policy revision",
+      "path": "/access/v1/evaluation",
+      "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fid.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.plan\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:production\"},\"context\":{\"gatewayRevision\":\"51c7e666c0f56f9a1536b25bf4b512e352d8b05728dbbce9c09b611d68b66cee\",\"tool\":\"runway__relay_release_plan\",\"effect\":\"read\",\"arguments\":{\"mergeSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"stage\":\"production\"}}}",
+      "requestDigest": "19ab82feadb59d1ae363d3ae289c1bc34ceeff590f48f2b0c315fe1459059f31"
+    },
+    {
+      "reason": "the same person in staging",
+      "path": "/access/v1/evaluation",
+      "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.plan\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:production\"},\"context\":{\"gatewayRevision\":\"61df63ae79fc81ee5e7e00ab7de7a829475c694afec28708a57e3ab5bf80d077\",\"tool\":\"runway__relay_release_plan\",\"effect\":\"read\",\"arguments\":{\"mergeSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"stage\":\"production\"}}}",
+      "requestDigest": "c33e339f5b1c6a354a9914f1a964e00233a0f1d86f7b787c4ff529ae0f6ddd76"
+    },
+    {
+      "reason": "a write tool",
+      "path": "/access/v1/evaluation",
+      "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fid.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.plan\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:production\"},\"context\":{\"gatewayRevision\":\"61df63ae79fc81ee5e7e00ab7de7a829475c694afec28708a57e3ab5bf80d077\",\"tool\":\"runway__relay_release_request\",\"effect\":\"read\",\"arguments\":{\"mergeSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"stage\":\"production\"}}}",
+      "requestDigest": "bc899c2d600cc3320f49e28949983d1f40dc013c09999cadf341bbab3c4fab43"
+    }
+  ]
+}

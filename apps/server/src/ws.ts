@@ -241,6 +241,8 @@ import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/s
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as GmackoPortalAdmin from "./mcp/GmackoPortalAdmin.ts";
+import * as RelayCalls from "./relayEnrollment/RelayCalls.ts";
+import * as RelayEnrollment from "./relayEnrollment/RelayEnrollment.ts";
 import * as McpRemoteAuth from "./mcp/McpRemoteAuth.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
@@ -2180,6 +2182,8 @@ export const layerWsRpc = (
       const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
       const providerAuth = yield* ProviderAuthService.ProviderAuthService;
       const gmackoPortalAdmin = yield* GmackoPortalAdmin.GmackoPortalAdmin;
+      const relayEnrollment = yield* RelayEnrollment.RelayEnrollment;
+      const relayCalls = yield* RelayCalls.RelayCalls;
       const mcpRemoteAuth = yield* McpRemoteAuth.McpRemoteAuth;
       const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
       const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
@@ -3702,6 +3706,9 @@ export const layerWsRpc = (
           }),
         [WS_METHODS.providerAuthStart]: (input) => providerAuth.start(input, currentSessionId),
         [WS_METHODS.agentToolsGmackoPortal]: (input) => gmackoPortalAdmin.manage(input),
+        [WS_METHODS.relayEnrollmentGet]: () => relayEnrollment.get,
+        [WS_METHODS.relayEnrollmentAct]: (input) => relayEnrollment.act(input),
+        [WS_METHODS.agentToolsGmackoRelease]: (input) => relayCalls.run(input),
         [WS_METHODS.agentToolsOAuthStatus]: (input) => mcpRemoteAuth.status(input),
         [WS_METHODS.agentToolsOAuthSignIn]: (input) => mcpRemoteAuth.signIn(input),
         [WS_METHODS.agentToolsOAuthSignOut]: (input) => mcpRemoteAuth.signOut(input),

@@ -22,6 +22,7 @@ import { makeRelayEnvironmentClient } from "../relay/relayEnvironmentClient.ts";
 import type { McpPoolCallToolResult, McpPoolTool } from "./McpClientPool.ts";
 
 interface RelayCatalog {
+  readonly grantVersion: string;
   readonly tools: ReadonlyArray<McpPoolTool>;
   readonly call: (
     name: string,
@@ -129,11 +130,16 @@ const make = Effect.gen(function* () {
           },
           "40 seconds",
         );
-        if ("result" in response && response.version === catalog.version) return response.result;
+        if (
+          "result" in response &&
+          response.version === catalog.version &&
+          (yield* relay.stillLinked)
+        )
+          return response.result;
       },
       Effect.orElseSucceed(() => undefined),
     );
-    return { tools, call };
+    return { tools, call, grantVersion: catalog.version };
   }).pipe(Effect.orElseSucceed(() => undefined));
 
   const tools = Effect.gen(function* () {

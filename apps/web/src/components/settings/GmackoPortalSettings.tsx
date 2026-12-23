@@ -30,6 +30,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
+import { GmackoRelease } from "./GmackoRelease";
 import { GmackoPortalManager } from "./GmackoPortalManager";
 import { McpOAuthSignIn } from "./McpOAuthSignIn";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -183,6 +184,12 @@ export function GmackoPortalSettings({
           ) : null
         }
       />
+      {canManage && (!config || (portal?.enabled && grant?.status === "connected")) ? (
+        <GmackoRelease
+          key={JSON.stringify([environmentId, portal])}
+          environmentId={environmentId}
+        />
+      ) : null}
       {portal || portalOnly ? (
         <SettingsRow
           title={portalOnlyLabel}

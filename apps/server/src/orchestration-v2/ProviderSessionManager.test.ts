@@ -1847,6 +1847,7 @@ it.live(
             list: Effect.sync(() =>
               linked
                 ? {
+                    grantVersion: "grant",
                     tools: [{ name: "portal_search_tools", inputSchema: {} }],
                     call: () => Effect.succeed({ content: [] }),
                   }

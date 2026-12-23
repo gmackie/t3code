@@ -8,13 +8,17 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  type GmackoReleaseCallInput,
   type ResolvedMcpServer,
 } from "@t3tools/contracts";
 import { RelayPortalMachineRequest } from "@t3tools/contracts/relay";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { McpSchema } from "effect/ai";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -27,9 +31,12 @@ import {
 import * as ManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import * as RelayCalls from "../relayEnrollment/RelayCalls.ts";
 import * as GmackoPortalRelay from "./GmackoPortalRelay.ts";
 import * as McpClientPool from "./McpClientPool.ts";
 import { expandEnvironmentReferences } from "./mcpEnvironmentReferences.ts";
+import * as McpClientInput from "./McpClientInput.ts";
+import * as McpInvocationContext from "./McpInvocationContext.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import * as McpPortal from "./McpPortal.ts";
 
@@ -200,6 +207,10 @@ it.effect(
       expect(yield* Effect.isFailure(portal.call(scope, "gmacko.portal_call", args, true))).toBe(
         true,
       );
+      const runway = { connection: "runway", tool: "relay_release_status", arguments: {} };
+      expect(
+        (yield* Effect.flip(portal.call(scope, "gmacko.portal_call", runway, false))).message,
+      ).toContain("own connection to the relay's Portal");
       duringList = () => {
         allowRelay = false;
       };
@@ -231,7 +242,15 @@ it.effect(
       expect(calls).toHaveLength(2);
     }).pipe(
       Effect.provide(
-        McpPortal.layer.pipe(Layer.provide([McpClientPool.layer, makeRelayLayer(secrets)])),
+        McpPortal.layer.pipe(
+          Layer.provide([
+            McpClientPool.layer,
+            makeRelayLayer(secrets),
+            Layer.succeed(RelayCalls.RelayCalls, {
+              run: () => Effect.die("unexpected relay call"),
+            }),
+          ]),
+        ),
       ),
       Effect.provideService(FetchHttpClient.Fetch, fetch),
     );
@@ -409,6 +428,9 @@ it.effect("uses only the live project's hosted credentials and drops them on rev
     expect(requests).toHaveLength(0);
     active = projectId;
     expect((yield* call).content).toMatchObject([{ text: "ok" }]);
+    // Another server may have its own connection called runway.
+    const runway = portal.call(scope, "reports.summary", { connection: "runway" }, false);
+    expect((yield* runway).content).toMatchObject([{ text: "ok" }]);
     expect(requests.length).toBeGreaterThan(0);
     for (const request of requests) {
       expect(request.url).toBe(url);
@@ -498,3 +520,142 @@ it.effect("checks current T3 mode and OAuth permissions before authorizing a fle
     ),
   ),
 );
+
+it.effect("sends an agent's relay write only after the person approves it in the app", () => {
+  const ran: string[] = [];
+  const operationId = `operation:relay-${"1".repeat(64)}:upload:1` as const;
+  const release = {
+    operationId,
+    planDigest: `sha256:${"c".repeat(64)}`,
+    mergeSha: "a".repeat(40),
+    stage: "staging",
+    leg: "upload",
+    revision: 1,
+    observedAt: 1,
+    decision: "none",
+    execution: "planned",
+    delivery: "pending",
+  } as const;
+  const run = (input: GmackoReleaseCallInput) =>
+    Effect.sync(() => {
+      ran.push(input.action);
+      return input.action === "prepare"
+        ? ({
+            kind: "confirm",
+            confirmation: {
+              id: "one",
+              tool: "relay_release_reconcile",
+              effect: "write",
+              values: [{ name: "operationId", value: operationId }],
+              operationId,
+              mergeSha: null,
+              machineId: "machine",
+              target: "gmacko-relay · staging",
+              revision: "f".repeat(64),
+              expiresAt: 1,
+            },
+          } as const)
+        : ({
+            kind: "release",
+            release,
+            canRequest: false,
+            unanswered: false,
+            nothingRequested: false,
+          } as const);
+    });
+  const own: ResolvedMcpServer = {
+    name: "gmacko",
+    transport: { type: "http", url: "https://relay-portal-stg.gmac.io/mcp", headers: [] },
+  };
+  const pool = Layer.succeed(McpClientPool.McpClientPool, {
+    toolsRevision: () => 0,
+    listTools: () =>
+      Effect.succeed(["portal_call", "portal_describe"].map((name) => ({ name, inputSchema: {} }))),
+    callTool: () => Effect.die("an unsigned call reached the Portal"),
+    readResource: () => Effect.die("unexpected resource"),
+    closeServer: () => Effect.void,
+    closeSession: () => Effect.void,
+  });
+  return Effect.gen(function* () {
+    const portal = yield* McpPortal.McpPortal;
+    const sessions = yield* McpProviderSessions.McpProviderSessions;
+    yield* sessions.showsApprovalRequests(scope.thread.providerInstanceId);
+    let readOnly = false;
+    yield* portal.bind(
+      scope.thread,
+      Effect.sync(() => ({
+        cwd: import.meta.dirname,
+        servers: [own],
+        allowRelay: true,
+        readOnly,
+        allowBatch: true,
+      })),
+    );
+    const call = (
+      tool: string,
+      options: { state?: string; batch?: boolean; name?: string } = {},
+    ) => {
+      const request = Ref.makeUnsafe<McpSchema.InputRequired | undefined>(undefined);
+      return portal
+        .call(
+          scope,
+          `gmacko.${options.name ?? "portal_call"}`,
+          { connection: "runway", tool, arguments: { operationId } },
+          options.batch ?? false,
+        )
+        .pipe(
+          Effect.provideService(McpClientInput.McpClientInput, { request, sessions }),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(
+            McpSchema.McpRequestContext,
+            McpSchema.McpRequestContext.of({
+              clientId: 1,
+              protocolVersion: "2026-07-28",
+              clientCapabilities: new McpSchema.ClientCapabilities({ elicitation: {} }),
+              ...(options.state === undefined
+                ? {}
+                : {
+                    inputResponses: { "relay-write": { action: "accept" } },
+                    requestState: options.state,
+                  }),
+            }),
+          ),
+          Effect.exit,
+          Effect.map((exit) => ({ ok: exit._tag === "Success", asked: Ref.getUnsafe(request) })),
+        );
+    };
+    expect((yield* call("relay_release_status")).ok).toBe(true);
+    expect(ran.splice(0)).toEqual(["read"]);
+    const refused = [
+      yield* call("relay_release_status", { batch: true }),
+      yield* call("relay_release_status", { name: "portal_describe" }),
+      yield* call("relay_release_delete"),
+    ];
+    readOnly = true;
+    refused.push(yield* call("relay_release_status"));
+    readOnly = false;
+    expect(refused.map(({ ok }) => ok)).toEqual([false, false, false, false]);
+    expect(ran).toEqual([]);
+
+    // The client says the person accepted, but nobody answered in the app.
+    const first = yield* call("relay_release_reconcile");
+    const state = first.asked!.requestState!;
+    expect(JSON.stringify(first.asked)).toContain(operationId);
+    expect((yield* call("relay_release_reconcile", { state })).ok).toBe(false);
+    expect(ran.splice(0)).toEqual(["prepare", "prepare"]);
+
+    const second = yield* call("relay_release_reconcile");
+    const message = String(second.asked?.inputRequests?.["relay-write"]?.params?.message);
+    yield* sessions.answerApprovalRequests(scope.thread.threadId, message, true);
+    const approved = yield* call("relay_release_reconcile", { state: second.asked!.requestState! });
+    expect(approved.ok).toBe(true);
+    expect(ran).toEqual(["prepare", "prepare", "confirm"]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        McpPortal.layer.pipe(Layer.provide([pool, Layer.succeed(RelayCalls.RelayCalls, { run })])),
+        McpProviderSessions.layer,
+      ),
+    ),
+  );
+});
