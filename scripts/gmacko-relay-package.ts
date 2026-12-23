@@ -20,13 +20,14 @@ class PackageError extends Schema.TaggedError<PackageError>()("RelayPackageError
 }) {}
 const refuse = (message: string) => new PackageError({ message });
 
-// The Cloudflare MCP server rejects requests over 4,194,304 bytes. The rest is
-// headroom for JSON escaping and the request envelope around the module.
-const MAX_WORKER_BYTES = 3_500_000;
+// The Cloudflare MCP server rejects requests over 4,194,304 bytes, and Llavero sends the
+// module as base64, which is a third larger. The rest is headroom for the request around it.
+const MAX_WORKER_BYTES = 3_100_000;
 
 export const configuration = {
   schema: "gmacko-relay.configuration.v1",
   ...RELAY_API_SETTINGS,
+  // On every relay. A setting the Worker reads through Alchemy is a secret, even APNS_ENABLED.
   requiredBindings: {
     CF_VERSION_METADATA: "version_metadata",
     ALCHEMY_PHASE: "plain_text",
@@ -46,6 +47,73 @@ export const configuration = {
     MOBILE_TELEMETRY_RATE_LIMIT: "ratelimit",
     HOST_REQUEST_CREATE_RATE_LIMIT: "ratelimit",
     AGENT_ACTIVITY_PUBLISH_RATE_LIMIT: "ratelimit",
+    RELAY_API_ZONE_NAME: "secret_text",
+    RELAY_TUNNEL_ZONE_NAME: "secret_text",
+    PortalGrantKey_text: "secret_text",
+    ApnsDeliveryJobSigningSecret_text: "secret_text",
+    CloudMintKeyPair_privateKey: "secret_text",
+    CloudMintKeyPair_publicKey: "plain_text",
+    ApiToken_value: "secret_text",
+    ApiToken_accountId: "plain_text",
+    RelayApnsDeliveryQueue_queueName: "plain_text",
+    RelayFcmDeliveryQueue_queueName: "plain_text",
+  },
+  // Depends on the relay's stage and settings. Its installation says which of these it has.
+  // The `prod` stage owns the DNS zones, so every other stage binds them by reference.
+  optionalBindings: {
+    ManagedEndpointZone_zoneId: "plain_text",
+    ManagedEndpointZone_name: "plain_text",
+    RelayApiZone_zoneId: "plain_text",
+    ref_ManagedEndpointZone____stack__undefined__stage__prod____zoneId: "plain_text",
+    ref_ManagedEndpointZone____stack__undefined__stage__prod____name: "plain_text",
+    ref_RelayApiZone____stack__undefined__stage__prod____zoneId: "plain_text",
+    RELAY_DOMAIN: "secret_text",
+    OIDC_ISSUER: "secret_text",
+    OIDC_AUDIENCE: "secret_text",
+    OIDC_ALLOWED_SUBJECT: "secret_text",
+    CLERK_SECRET_KEY: "secret_text",
+    CLERK_PUBLISHABLE_KEY: "secret_text",
+    CLERK_JWT_AUDIENCE: "secret_text",
+    CLERK_WEBHOOK_SIGNING_SECRET: "secret_text",
+    APNS_ENABLED: "secret_text",
+    APNS_ENVIRONMENT: "secret_text",
+    APNS_TEAM_ID: "secret_text",
+    APNS_KEY_ID: "secret_text",
+    APNS_BUNDLE_ID: "secret_text",
+    APNS_PRIVATE_KEY: "secret_text",
+    FCM_SERVICE_ACCOUNT: "secret_text",
+    T3CHAT_LINK_SECRET: "secret_text",
+    T3CHAT_URL: "secret_text",
+    RELAY_MANAGED_ENDPOINT_PROVIDER: "secret_text",
+    RELAY_TUNNEL_CLEANUP_MODE: "secret_text",
+    RELAY_LEGACY_TUNNEL_CLEANUP_MODE: "secret_text",
+    RELAY_LEGACY_TUNNEL_GRACE_MINUTES: "secret_text",
+    RELAY_DATABASE_URL: "secret_text",
+    RELAY_DATABASE_ACCESS_CLIENT_ID: "secret_text",
+    RELAY_DATABASE_ACCESS_CLIENT_SECRET: "secret_text",
+    RELAY_DATABASE_ACCESS_HOST: "secret_text",
+    AXIOM_TOKEN: "secret_text",
+    AXIOM_API_KEY: "secret_text",
+    PLANETSCALE_METRICS_TOKEN_ID: "secret_text",
+    PLANETSCALE_METRICS_TOKEN: "secret_text",
+    ALCHEMY_OTEL_EXPORTERS: "secret_text",
+    OTEL_SERVICE_NAME: "plain_text",
+    MobileTelemetryAxiomIngestToken_token: "secret_text",
+    RelayAnalyticsToken_value: "secret_text",
+    RelayAnalyticsToken_accountId: "plain_text",
+    RelayHyperdrive_hyperdriveId: "plain_text",
+    RelayTracesDataset_name: "plain_text",
+    RelayTracesDataset_otelTracesEndpoint: "plain_text",
+    MobileLogsDataset_name: "plain_text",
+    MobileLogsDataset_otelLogsEndpoint: "plain_text",
+    MobileMetricsDataset_name: "plain_text",
+    MobileMetricsDataset_otelMetricsEndpoint: "plain_text",
+    RelayPostgresDatabase_organization: "plain_text",
+    RelayPostgresDatabase_name: "plain_text",
+    RelayPostgresDatabase_defaultBranch: "plain_text",
+    RelayPostgresBranch_name: "plain_text",
+    ref_RelayPostgresDatabase____stack__undefined__stage__prod____organization: "plain_text",
+    ref_RelayPostgresDatabase____stack__undefined__stage__prod____name: "plain_text",
   },
   durableObjectClasses: ["HookInboxObject"],
   schedules: ["*/5 * * * *"],
@@ -92,8 +160,13 @@ export const compareInfrastructure = Effect.fn("relay.compareInfrastructure")(fu
 ) {
   const expected = yield* snapshot(baseline);
   const actual = yield* snapshot(observed);
+  const allowed: Record<string, string> = {
+    ...configuration.optionalBindings,
+    ...configuration.requiredBindings,
+  };
   if (
     expected.configurationDigest !== configurationDigest ||
+    Object.entries(expected.bindings).some(([name, { type }]) => allowed[name] !== type) ||
     Object.entries(configuration.requiredBindings).some(
       ([name, type]) => expected.bindings[name]?.type !== type,
     ) ||

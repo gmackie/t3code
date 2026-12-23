@@ -621,7 +621,6 @@ export const layer = Api.make(
       layerRelayApi.pipe(
         Layer.provide(layerHostRequestRateLimiter),
         Layer.provide(layerAgentActivityPublishRateLimiter),
-        Layer.provide(Layer.succeed(RelayHttpApi.VersionMetadata, env.CF_VERSION_METADATA)),
       ),
       HookForwarder.layerApi.pipe(
         Layer.provide(HookForwarder.layer),
@@ -769,6 +768,7 @@ export const layer = Api.make(
       Effect.map((httpEffect) =>
         traceRelayHttpRequestWith(httpEffect, Layer.empty).pipe(
           Observability.withSchemaErrorSpanAttributes,
+          Effect.provideService(RelayHttpApi.VersionMetadata, env.CF_VERSION_METADATA),
         ),
       ),
     );

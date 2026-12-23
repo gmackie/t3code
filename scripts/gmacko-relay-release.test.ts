@@ -278,5 +278,14 @@ it.effect("requires an unchanged target, complete binding inventory and migratio
       );
     const incomplete = JSON.stringify({ ...baseline, bindings: {} });
     yield* Effect.flip(compareInfrastructure(incomplete, incomplete, digest));
+    const withBinding = (name: string, type: string) =>
+      JSON.stringify({ ...baseline, bindings: { ...bindings, [name]: { type, digest } } });
+    const optional = withBinding("RELAY_DOMAIN", "secret_text");
+    yield* compareInfrastructure(optional, optional, digest);
+    for (const unlisted of [
+      withBinding("RELAY_DOMAIN", "plain_text"),
+      withBinding("UNLISTED", "secret_text"),
+    ])
+      yield* Effect.flip(compareInfrastructure(unlisted, unlisted, digest));
   }),
 );

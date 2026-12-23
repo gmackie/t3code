@@ -303,6 +303,9 @@ const traceRelayHttpRequest = Effect.fnUntraced(function* <E, R>(
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const isHook = isRelayHookPath(request.url);
+  const isPortal = /^\/v1\/(?:client|environments\/[^/]+)\/gmacko-portal(?:\?|$)/u.test(
+    request.url,
+  );
   // The span sees a copy of the request without the caller's address or user agent: the edge
   // location above is enough to tell where users are. Hook URLs carry a secret token, so their
   // copy is redacted too, and a webhook sender's trace context is dropped so it cannot pick the
@@ -327,12 +330,16 @@ const traceRelayHttpRequest = Effect.fnUntraced(function* <E, R>(
   return yield* HttpMiddleware.tracer(
     annotateRelayEdgeLocation.pipe(
       Effect.andThen(appendRelayTraceContextResponseHeader),
+      // Here rather than in the route, so refused credentials and timeouts carry it too.
+      Effect.andThen(
+        isPortal ? Effect.flatMap(VersionMetadata, appendVersionResponseHeader) : Effect.void,
+      ),
       Effect.andThen(
         relayRequestDeadline(
           httpEffect.pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request)),
           isHook
             ? RELAY_HOOK_REQUEST_DEADLINE_MS
-            : /^\/v1\/(?:client|environments\/[^/]+)\/gmacko-portal(?:\?|$)/u.test(request.url)
+            : isPortal
               ? RELAY_PORTAL_DEADLINE_MS
               : RELAY_REQUEST_DEADLINE_MS,
         ),
@@ -1748,14 +1755,12 @@ export const layerServerApi = HttpApiBuilder.group(
 
     const portal = yield* PortalGrant;
     const links = yield* EnvironmentLinks.EnvironmentLinks;
-    const version = yield* VersionMetadata;
     return activityHandlers
       .handle(
         "gmackoPortal",
         Effect.fn("relay.api.server.gmackoPortal")(
           function* ({ params, payload }) {
             yield* appendRelayCredentialResponseHeaders;
-            yield* appendVersionResponseHeader(version);
             const principal = yield* RelayEnvironmentPrincipal;
             return yield* machinePortal(portal, links, principal, params.environmentId, payload);
           },
