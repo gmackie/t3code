@@ -615,7 +615,9 @@ export const layer = Api.make(
       ),
     );
 
-    // Observe an existing native binding without asking Alchemy to change the installation.
+    // Declares CF_VERSION_METADATA, so an Alchemy deploy keeps it. Read from `env`, which tolerates
+    // a Worker that doesn't have it yet.
+    void (yield* Cloudflare.Workers.VersionMetadata());
     const env = yield* Cloudflare.Workers.WorkerEnvironment;
     const layerApp = Layer.mergeAll(
       RelayHttpApi.layerHealthApi(env.CF_VERSION_METADATA),
@@ -769,6 +771,7 @@ export const layer = Api.make(
       Effect.map((httpEffect) =>
         traceRelayHttpRequestWith(httpEffect, Layer.empty).pipe(
           Observability.withSchemaErrorSpanAttributes,
+          Effect.provideService(RelayHttpApi.VersionMetadata, env.CF_VERSION_METADATA),
           withGmackoTelemetry(gmackoTelemetrySettings(env)),
         ),
       ),
@@ -785,6 +788,7 @@ export const layer = Api.make(
         Layer.provideMerge(ManagedTunnelBinding.ManagedTunnelBinding),
         Layer.provideMerge(Cloudflare.DNS.ReadWriteDnsHttp),
         Layer.provideMerge(Cloudflare.Workers.RateLimitBinding),
+        Layer.provideMerge(Cloudflare.Workers.VersionMetadataBinding),
         Layer.provideMerge(Cloudflare.R2.ReadBucketBinding),
         Layer.provideMerge(Cloudflare.Email.SendBinding),
         Layer.provideMerge(HookInboxObject.layer),

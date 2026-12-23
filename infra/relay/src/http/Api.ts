@@ -116,6 +116,22 @@ const appendRelayCredentialResponseHeaders = HttpEffect.appendPreResponseHandler
     ),
 );
 
+/** The Worker's native version metadata, as Cloudflare binds it. */
+export const VersionMetadata = Context.Reference<unknown>("t3code-relay/http/VersionMetadata", {
+  defaultValue: () => undefined,
+});
+const isVersionMetadata = Schema.is(Schema.Struct({ id: Schema.String.check(Schema.isUUID()) }));
+
+/** Says which Worker version answered. A release check compares it between routes. */
+const appendVersionResponseHeader = (metadata: unknown) =>
+  HttpEffect.appendPreResponseHandler((_request, response) =>
+    Effect.succeed(
+      isVersionMetadata(metadata)
+        ? HttpServerResponse.setHeader(response, "x-runway-version", metadata.id)
+        : response,
+    ),
+  );
+
 // T3 Code hosts never retry sooner than Retry-After, so during a Cloudflare
 // rate limit they wait out the pause instead of retrying into it.
 const appendCloudflareRetryAfter = (error: unknown) => {
@@ -287,6 +303,9 @@ const traceRelayHttpRequest = Effect.fnUntraced(function* <E, R>(
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const isHook = isRelayHookPath(request.url);
+  const isPortal = /^\/v1\/(?:client|environments\/[^/]+)\/gmacko-portal(?:\?|$)/u.test(
+    request.url,
+  );
   // The span sees a copy of the request without the caller's address or user agent: the edge
   // location above is enough to tell where users are. Hook URLs carry a secret token, so their
   // copy is redacted too, and a webhook sender's trace context is dropped so it cannot pick the
@@ -311,12 +330,16 @@ const traceRelayHttpRequest = Effect.fnUntraced(function* <E, R>(
   return yield* HttpMiddleware.tracer(
     annotateRelayEdgeLocation.pipe(
       Effect.andThen(appendRelayTraceContextResponseHeader),
+      // Here rather than in the route, so refused credentials and timeouts carry it too.
+      Effect.andThen(
+        isPortal ? Effect.flatMap(VersionMetadata, appendVersionResponseHeader) : Effect.void,
+      ),
       Effect.andThen(
         relayRequestDeadline(
           httpEffect.pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request)),
           isHook
             ? RELAY_HOOK_REQUEST_DEADLINE_MS
-            : /^\/v1\/(?:client|environments\/[^/]+)\/gmacko-portal(?:\?|$)/u.test(request.url)
+            : isPortal
               ? RELAY_PORTAL_DEADLINE_MS
               : RELAY_REQUEST_DEADLINE_MS,
         ),
@@ -519,8 +542,6 @@ export const layerMetadataApi = HttpApiBuilder.group(
   }),
 );
 
-const isVersionMetadata = Schema.is(Schema.Struct({ id: Schema.String.check(Schema.isUUID()) }));
-
 export const layerHealthApi = (metadata: unknown) =>
   HttpApiBuilder.group(
     RelayApi,
@@ -532,13 +553,9 @@ export const layerHealthApi = (metadata: unknown) =>
         Effect.fn("relay.api.health")(
           function* () {
             yield* HttpEffect.appendPreResponseHandler((_request, response) =>
-              Effect.succeed(
-                HttpServerResponse.setHeaders(response, {
-                  "cache-control": "no-store",
-                  ...(isVersionMetadata(metadata) ? { "x-runway-version": metadata.id } : {}),
-                }),
-              ),
+              Effect.succeed(HttpServerResponse.setHeader(response, "cache-control", "no-store")),
             );
+            yield* appendVersionResponseHeader(metadata);
             yield* db.execute(drizzleSql`SELECT 1`);
             return { ok: true, service: "relay" as const };
           },

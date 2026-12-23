@@ -20,8 +20,21 @@ import {
   relayPortalSignIns as attempts,
 } from "../persistence/schema.ts";
 
-export const resource = "https://mcp.gmac.io/mcp";
-const issuer = "https://id.gmac.io/mcp-oauth";
+// Keyed by the relay's own sign-in issuer, so a relay can't mix stages or be
+// pointed at any other address. Credentials go only to these.
+const stages = new Map([
+  [
+    "https://id.gmac.io/api/auth",
+    { issuer: "https://id.gmac.io/mcp-oauth", resource: "https://mcp.gmac.io/mcp" },
+  ],
+  [
+    "https://nathan-stg.gmac.io/api/auth",
+    {
+      issuer: "https://nathan-stg.gmac.io/mcp-oauth",
+      resource: "https://relay-portal-stg.gmac.io/mcp",
+    },
+  ],
+]);
 export const scopes = ["portal:read", "portal:call", "portal:manage"];
 const Attempt = Schema.Struct({
   clientId: Schema.NonEmptyString,
@@ -48,6 +61,8 @@ type Operation<A> = Effect.Effect<A, PortalGrantError>;
 export class PortalGrant extends Context.Service<
   PortalGrant,
   {
+    /** The portal this relay may use, or null when the shared sign-in is off. */
+    readonly endpoint: string | null;
     readonly begin: (
       userId: string,
       scheme: typeof Scheme.Type,
@@ -87,7 +102,7 @@ const Tokens = Schema.Struct({
 const isActive = Schema.is(
   Schema.Struct({
     active: Schema.Literal(true),
-    resource: Schema.Literal(resource),
+    resource: Schema.String,
     principalKind: Schema.Literal("agent"),
     sub: Schema.NonEmptyString,
     clientId: Schema.NonEmptyString,
@@ -106,6 +121,11 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const make = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
+  const config = yield* RelayConfiguration.RelayConfiguration;
+  const stage = stages.get(config.oidcIssuer?.replace(/\/+$/u, "") ?? "");
+  const supported = !!stage && !!config.oidcAudience && !!config.portalGrantKey;
+  // Every request below is refused first when unsupported. Empty addresses keep it that way.
+  const { issuer, resource } = stage ?? { issuer: "", resource: "" };
   // Only the pinned endpoints receive credentials. Upstream error bodies can
   // include submitted values, so never include them in relay errors or traces.
   const post = Effect.fnUntraced(function* (
@@ -183,6 +203,7 @@ const make = Effect.gen(function* () {
     );
     if (
       !isActive(checked) ||
+      checked.resource !== resource ||
       checked.clientId !== clientId ||
       checked.sub !== subject ||
       (grantId !== undefined && checked.grantId !== grantId) ||
@@ -204,11 +225,6 @@ const make = Effect.gen(function* () {
 
   const db = yield* RelayDb.RelayDb;
   const transactions = yield* RelayDb.RelayTransactions;
-  const config = yield* RelayConfiguration.RelayConfiguration;
-  const supported =
-    config.oidcIssuer?.replace(/\/+$/u, "") === "https://id.gmac.io/api/auth" &&
-    !!config.oidcAudience &&
-    !!config.portalGrantKey;
   const redirect = config.relayIssuer + "/v1/portal/callback";
   const key = yield* Effect.cached(
     Effect.tryPromise({
@@ -498,6 +514,7 @@ const make = Effect.gen(function* () {
   }, mapFailure);
 
   return PortalGrant.of({
+    endpoint: supported ? resource : null,
     begin,
     callback,
     finish,

@@ -106,12 +106,16 @@ days. Start it by hand on `custom-local` after the nightly upstream sync. Its `s
 stays off until the owner sets the `RELAY_SOURCE_URL` repository variable. It is a build to compare against, not the
 protected source that Runway and Verify read from.
 
-The build fails if `worker.js` is over 3,500,000 bytes, because the Cloudflare MCP server
-rejects requests over 4,194,304 bytes. Find what grew before raising the limit.
+The build fails if `worker.js` is over 3,100,000 bytes. Llavero sends it as base64, and the
+Cloudflare MCP server rejects requests over 4,194,304 bytes. Find what grew before raising the limit.
 
 Only `worker.js` is an upload part. Compare its name, type, byte length and digest with
-independent provider readback. Reject extra or missing parts. `configuration.json` records the
-portable minimum. Each environment also needs a protected, complete installation baseline
+independent provider readback. Reject extra or missing parts. `configuration.json` lists
+the bindings every relay has (`requiredBindings`) and those that depend on its stage and settings
+(`optionalBindings`), by name and type. An installation has all of the first, some of the second
+and nothing else. It needs the DNS zone's `zoneId` and `name` bindings under one of their two
+spellings: `ManagedEndpointZone_*` on the `prod` stage, `ref_ManagedEndpointZone…` on any other.
+Each environment also needs a protected, complete installation baseline
 including the physical target, Alchemy stage and stack, optional configuration, secret
 version references and generated bindings. Compare two independently obtained, redacted
 [Snapshot](../../scripts/gmacko-relay-package.ts) documents. For every binding record its
@@ -121,7 +125,8 @@ equality of those inputs only.
 
 Infrastructure owners retain bindings, routes, schedules, queues, DNS, Durable Objects and
 database migrations. Provision the native `CF_VERSION_METADATA` binding separately before
-qualification. Do not create or change bindings during a release. After an approved ownership
+qualification. The Alchemy stack declares it too, so that a later Alchemy deploy keeps it.
+Do not create or change bindings during a release. After an approved ownership
 transfer only Runway through Llavero may upload versions and change traffic. Require separate
 clearance for each operation, staging first. Verify the serving deployment and 100% traffic
 before and after fresh `GET /health` samples. Both the version UUID in `x-runway-version`
@@ -141,6 +146,7 @@ Dataflare gets one span per request with its method, declared route, status, dur
 version. KVWN gets an event for each 500, crash or relay deadline. Neither gets real paths, query
 strings, headers, bodies, error messages or user, device and environment IDs. Exports run after
 the response and stop after three seconds. Queue and cron failures are not reported.
+The Alchemy stack does not declare these bindings, so an Alchemy deploy removes the URL.
 
 ### Legacy admission and recovery
 
@@ -205,8 +211,19 @@ one of those outputs changed, and `T3CODE_RELAY_CLIENT_CONFIG_ENV` redirects it 
 
 ### Shared Gmacko Portal rollout
 
-The shared sign-in requires `OIDC_ISSUER=https://id.gmac.io/api/auth` and a matching
-`OIDC_AUDIENCE`. Deploy the relay before updating hosts and mobile. With an external
+The shared sign-in requires a matching `OIDC_AUDIENCE` and one of these `OIDC_ISSUER` values. It
+alone decides which Portal and token server the relay uses, so stages can't be mixed. Any other
+issuer turns the shared sign-in off.
+
+| `OIDC_ISSUER`                         | Portal                                 |
+| ------------------------------------- | -------------------------------------- |
+| `https://id.gmac.io/api/auth`         | `https://mcp.gmac.io/mcp`              |
+| `https://nathan-stg.gmac.io/api/auth` | `https://relay-portal-stg.gmac.io/mcp` |
+
+Every reply on the Portal routes carries `x-runway-version`, as `/health` does, including refused
+credentials and timeouts. A release check uses it to tell which Worker version answered.
+
+Deploy the relay before updating hosts and mobile. With an external
 `RELAY_DATABASE_URL`, apply the [portal migration](./migrations/postgres/20261219144244_portal_grants/migration.sql)
 to that database before deploying the Worker. Alchemy handles the managed PlanetScale migrations.
 
