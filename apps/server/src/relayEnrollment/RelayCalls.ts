@@ -2,7 +2,7 @@ import {
   type GmackoRelayConfirmation,
   type GmackoReleaseCallInput,
   type GmackoReleaseCallResult,
-  type GmackoReleaseInput,
+  GmackoReleaseInput,
   GmackoReleaseView,
   gmackoReleaseTools,
   RelayEnrollmentError,
@@ -46,6 +46,8 @@ const decodeSent = Schema.decodeEffect(SentWrites);
 const encodeSent = Schema.encodeEffect(SentWrites);
 // Runway's contract is closed: a field it does not define fails the call instead of being dropped.
 const decodeView = Schema.decodeUnknownOption(GmackoReleaseView, { onExcessProperty: "error" });
+
+const decodeCall = Schema.decodeUnknownEffect(GmackoReleaseInput, { onExcessProperty: "error" });
 
 const fail = (reason: RelayEnrollmentError["reason"]) => new RelayEnrollmentError({ reason });
 
@@ -293,14 +295,10 @@ const make = Effect.gen(function* () {
 
   return RelayCalls.of({
     run: Effect.fn("RelayCalls.run")(function* (input) {
-      switch (input.action) {
-        case "read":
-          return yield* read(input.call);
-        case "prepare":
-          return yield* prepare(input.call);
-        case "confirm":
-          return yield* confirm(input.id);
-      }
+      if (input.action === "confirm") return yield* confirm(input.id);
+      // Checked here for every route, so a missing, extra or malformed value is never signed.
+      const call = yield* decodeCall(input.call).pipe(Effect.mapError(() => fail("notAllowed")));
+      return yield* input.action === "read" ? read(call) : prepare(call);
     }),
   });
 });

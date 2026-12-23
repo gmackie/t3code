@@ -23,7 +23,7 @@ import { decodeProtectedHeader, importJWK, jwtVerify } from "jose";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-// Gatekeeper's published values, mono 89affc95cc7358baf4bd92443d9df72cf5a590f4.
+// Gatekeeper's published values, mono 4c9fa8fb93fb7911006275fc8a4b40e0575c01ad.
 import vectors from "./fixtures/relay-signing-vectors.json" with { type: "json" };
 import * as MachineKeys from "./MachineKeys.ts";
 import * as MachineKeyStore from "./MachineKeyStore.ts";
@@ -283,6 +283,34 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
       expect(yield* t3.reason({ action: "prepare", call: callOf("relay_rollback_request") })).toBe(
         "rollbackOff",
       );
+    }),
+  );
+
+  it.effect("never signs a body Gatekeeper lists as refused", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup();
+      yield* t3.run({ action: "read", call: plan });
+      expect(vectors.refusals).toHaveLength(12);
+      const turnedAway: string[] = [];
+      for (const { reason, body } of vectors.refusals) {
+        // Ask for the same tool and values. T3 supplies everything else itself.
+        const { tool, arguments: args } = JSON.parse(body).context;
+        const call = { connection: "runway", tool: tool.replace("runway__", ""), arguments: args };
+        const asked = yield* Effect.exit(
+          t3.run({ action: "prepare", call: call as GmackoReleaseInput }),
+        );
+        if (asked._tag === "Failure") turnedAway.push(reason);
+        else if (asked.value.kind === "confirm") {
+          // This test's Portal accepts only the digests of the allowed vectors.
+          yield* t3.run({ action: "confirm", id: asked.value.confirmation.id });
+        }
+      }
+      expect(turnedAway).toEqual([
+        "an extra argument",
+        "a missing argument",
+        "a plan digest without its prefix",
+      ]);
+      expect(t3.sent).toHaveLength(1 + 9);
     }),
   );
 
