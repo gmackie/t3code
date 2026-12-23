@@ -131,6 +131,7 @@ import * as McpPortal from "./mcp/McpPortal.ts";
 import * as McpClientPool from "./mcp/McpClientPool.ts";
 import * as GmackoPortalAdmin from "./mcp/GmackoPortalAdmin.ts";
 import * as GmackoPortalRelay from "./mcp/GmackoPortalRelay.ts";
+import * as MachineKeys from "./relayEnrollment/MachineKeys.ts";
 import * as MachineKeyStore from "./relayEnrollment/MachineKeyStore.ts";
 import * as RelayEnrollment from "./relayEnrollment/RelayEnrollment.ts";
 import * as McpRemoteAuth from "./mcp/McpRemoteAuth.ts";
@@ -1536,7 +1537,11 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(layerRuntimeServices),
       Layer.provideMerge(
         RelayEnrollment.layer.pipe(
-          Layer.provide(MachineKeyStore.layer.pipe(Layer.provide(ProcessRunner.layer))),
+          Layer.provide(
+            MachineKeys.layer.pipe(
+              Layer.provide(MachineKeyStore.layer.pipe(Layer.provide(ProcessRunner.layer))),
+            ),
+          ),
           Layer.provide([layerServerEnvironment, ServerSecretStore.layer]),
         ),
       ),

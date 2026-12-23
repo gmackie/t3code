@@ -4,28 +4,23 @@ import {
   type RelayEnrollmentFailure,
   type RelayEnrollmentState,
 } from "@t3tools/contracts";
-import { importRelayPrivateKey } from "@t3tools/shared/relayJwt";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as Jwk from "effect/jose/Jwk";
-import * as Jws from "effect/jose/Jws";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as MachineKeyStore from "./MachineKeyStore.ts";
+import * as MachineKeys from "./MachineKeys.ts";
 
 const STAGE = "staging";
 const TYP = "relay-machine+jwt";
@@ -50,13 +45,19 @@ const Profile = Schema.Struct({
   directGrantId: Schema.optionalKey(Identifier),
   portalGrantId: Schema.optionalKey(Identifier),
   gatewayGrantId: Schema.optionalKey(Identifier),
+  signInClientId: Schema.optionalKey(Identifier),
+  signInGrantId: Schema.optionalKey(Identifier),
   tools: Schema.Array(Identifier).check(Schema.isMinLength(1)),
   days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })),
 }).check(
   Schema.makeFilter(
-    ({ directGrantId, portalGrantId, gatewayGrantId }) =>
-      (portalGrantId === undefined) === (gatewayGrantId === undefined) &&
-      (directGrantId !== undefined || portalGrantId !== undefined),
+    ({ directGrantId, portalGrantId, gatewayGrantId, signInClientId, signInGrantId }) => {
+      // The Portal needs all four: its own two grants, and the person's sign-in to it.
+      const portal = [portalGrantId, gatewayGrantId, signInClientId, signInGrantId];
+      return portal.every((id) => id !== undefined)
+        ? new Set([portalGrantId, gatewayGrantId, signInGrantId]).size === 3
+        : portal.every((id) => id === undefined) && directGrantId !== undefined;
+    },
   ),
 );
 const decodeProfile = Schema.decodeEffect(Schema.fromJsonString(Profile));
@@ -169,12 +170,11 @@ const make = Effect.gen(function* () {
     });
   }
 
-  const keys = yield* MachineKeyStore.MachineKeyStore;
+  const keys = yield* MachineKeys.MachineKeys;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const http = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
-  const signature = yield* Signature.Signature;
   const machineId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity).getEnvironmentId;
   const oneAtATime = yield* Semaphore.make(1);
   const audience = `${profile.origin}/machine/v1`;
@@ -211,7 +211,6 @@ const make = Effect.gen(function* () {
       .pipe(Effect.catch(() => Effect.logWarning("Could not delete an ended relay machine key.")));
 
   const sign = Effect.fn("RelayEnrollment.sign")(function* (
-    key: Redacted.Redacted<string>,
     kid: string,
     op: string,
     claims: Readonly<Record<string, unknown>>,
@@ -219,24 +218,18 @@ const make = Effect.gen(function* () {
   ) {
     const issuedAt = Math.floor((yield* Clock.currentTimeMillis) / 1000) - BACKDATE_SECONDS;
     const jti = yield* random.uuidV4().pipe(Effect.mapError(() => fail("unavailable")));
-    const payload = {
+    const expiresAt = issuedAt + seconds;
+    const message = yield* keys.sign(kid, TYP, {
       iss: machineId,
       aud: audience,
       iat: issuedAt,
-      exp: issuedAt + seconds,
+      exp: expiresAt,
       jti,
       stage: STAGE,
       op,
       ...claims,
-    };
-    const message = yield* importRelayPrivateKey(Redacted.value(key)).pipe(
-      Effect.flatMap((privateKey) =>
-        Jws.sign(new TextEncoder().encode(JSON.stringify(payload)), privateKey, { typ: TYP, kid }),
-      ),
-      Effect.provideService(Signature.Signature, signature),
-      Effect.mapError(() => fail("storage")),
-    );
-    return { message: Redacted.value(message), expiresAt: payload.exp * 1000 };
+    });
+    return { message, expiresAt: expiresAt * 1000 };
   });
 
   const post = Effect.fn("RelayEnrollment.post")(function* <A>(
@@ -285,9 +278,7 @@ const make = Effect.gen(function* () {
     claims: Readonly<Record<string, unknown>>,
     reply: Schema.ConstraintDecoder<A>,
   ) {
-    const key = yield* keys.get(kid);
-    if (Option.isNone(key)) return yield* fail("keyMissing");
-    const { message } = yield* sign(key.value, kid, op, claims, CALL_SECONDS);
+    const { message } = yield* sign(kid, op, claims, CALL_SECONDS);
     return yield* post(message, reply);
   });
 
@@ -405,48 +396,35 @@ const make = Effect.gen(function* () {
     const replaces = access?.status === "active" && !access.keyMissing ? access : null;
     if (replaces !== null && now < replaces.renewFrom) return yield* fail("tooEarly");
 
-    const pair = yield* Jwk.generateKeyPair({ algorithm: "EdDSA" }).pipe(
-      Effect.flatMap((generated) =>
-        Jwk.importPrivate(generated.privateKey, "EdDSA").pipe(
-          Effect.flatMap((key) => Jwk.exportPkcs8(key, { format: "pem" })),
-          Effect.map((privateKey) => ({ privateKey, jwk: generated.publicKey })),
-        ),
-      ),
-      Effect.provideService(Signature.Signature, signature),
-      Effect.mapError(() => fail("unavailable")),
-    );
-    if (pair.jwk.kty !== "OKP") return yield* fail("unavailable");
-    const publicKey = pair.jwk.x;
-    const kid = yield* sha256(`relay-machine/v1\n${STAGE}\n${publicKey}`);
     const { origin: _origin, subjectId, ...claims } = profile;
-    const { message, expiresAt } = yield* sign(
-      pair.privateKey,
-      kid,
-      "enroll",
-      {
-        ...claims,
-        sub: subjectId,
-        publicKey,
-        ...(replaces === null ? {} : { replaces: replaces.kid }),
-        ...(lostKey ? { lostKey: true } : {}),
-      },
-      REQUEST_SECONDS,
-    );
-    const code = confirmationCode(yield* sha256(message));
     // The key and the message are both stored before anything is sent, so a crash can lose neither.
-    yield* keys.set(kid, pair.privateKey);
-    const saved = yield* save({
-      ...state,
-      request: {
+    const { kid, publicKey } = yield* keys.create;
+    const saved = yield* Effect.gen(function* () {
+      const { message, expiresAt } = yield* sign(
         kid,
-        status: "pending",
-        message,
-        code,
-        codeMatches: true,
-        delivered: false,
-        expiresAt,
-        kind: lostKey ? "lostKey" : replaces === null ? "new" : "renewal",
-      },
+        "enroll",
+        {
+          ...claims,
+          sub: subjectId,
+          publicKey,
+          ...(replaces === null ? {} : { replaces: replaces.kid }),
+          ...(lostKey ? { lostKey: true } : {}),
+        },
+        REQUEST_SECONDS,
+      );
+      return yield* save({
+        ...state,
+        request: {
+          kid,
+          status: "pending",
+          message,
+          code: confirmationCode(yield* sha256(message)),
+          codeMatches: true,
+          delivered: false,
+          expiresAt,
+          kind: lostKey ? "lostKey" : replaces === null ? "new" : "renewal",
+        },
+      });
     }).pipe(Effect.tapError(() => discardKey(kid)));
     return yield* settleRequest(saved);
   });

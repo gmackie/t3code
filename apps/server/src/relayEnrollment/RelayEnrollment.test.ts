@@ -32,6 +32,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as MachineKeys from "./MachineKeys.ts";
 import * as MachineKeyStore from "./MachineKeyStore.ts";
 import * as RelayEnrollment from "./RelayEnrollment.ts";
 
@@ -45,6 +46,10 @@ const profile = {
   projectId: "project",
   accountId: "account",
   directGrantId: "grant",
+  portalGrantId: "portal-grant",
+  gatewayGrantId: "gateway-grant",
+  signInClientId: "sign-in-client",
+  signInGrantId: "sign-in-grant",
   tools: ["relay_release_plan"],
   days: 30,
 };
@@ -69,7 +74,7 @@ const codeOf = (message: string) => {
   return `${text.slice(0, 4)}-${text.slice(4)}`;
 };
 
-/** Gatekeeper's machine endpoint, from its contract at mono 6709d3799e55050e55efcabb856f60050da5c674. */
+/** Gatekeeper's machine endpoint, from its contract at mono 89affc95cc7358baf4bd92443d9df72cf5a590f4. */
 function gatekeeper(now: () => number) {
   const rows = new Map<string, Row>();
   const used = new Set<unknown>();
@@ -115,7 +120,7 @@ function gatekeeper(now: () => number) {
       expect(rest).toEqual({ ...claims, sub: subjectId, publicKey });
       expect(kid).toBe(
         NodeCrypto.createHash("sha256")
-          .update(`relay-machine/v1\nstaging\n${publicKey}`)
+          .update(`relay-machine/v2\nstaging\nEdDSA\n${publicKey}`)
           .digest("hex"),
       );
       if (row && (row.status !== "pending" || row.message !== message)) return refused(409);
@@ -193,15 +198,19 @@ const setup = Effect.fnUntraced(function* (config = JSON.stringify(profile)) {
   const context = yield* Layer.build(
     RelayEnrollment.layer.pipe(
       Layer.provide([
-        Layer.succeed(MachineKeyStore.MachineKeyStore, {
-          get: (kid) => storage(() => Option.fromUndefinedOr(keys.get(kid))),
-          set: (kid, key) =>
-            storage(() => {
-              keys.set(kid, key);
-              made.push(Redacted.value(key));
+        MachineKeys.layer.pipe(
+          Layer.provide(
+            Layer.succeed(MachineKeyStore.MachineKeyStore, {
+              get: (kid) => storage(() => Option.fromUndefinedOr(keys.get(kid))),
+              set: (kid, key) =>
+                storage(() => {
+                  keys.set(kid, key);
+                  made.push(Redacted.value(key));
+                }),
+              remove: (kid) => storage(() => void keys.delete(kid)),
             }),
-          remove: (kid) => storage(() => void keys.delete(kid)),
-        }),
+          ),
+        ),
         Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
           getEnvironmentId: Effect.succeed(EnvironmentId.make("machine")),
         }),
@@ -234,7 +243,11 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
     ["unset", ""],
     ["a production address", JSON.stringify({ ...profile, origin: "https://relay-dummy.gmac.io" })],
     ["another domain", JSON.stringify({ ...profile, origin: "https://relay-stg.example.com" })],
-    ["no grant", JSON.stringify({ ...profile, directGrantId: undefined })],
+    ["part of the Portal's IDs", JSON.stringify({ ...profile, signInGrantId: undefined })],
+    [
+      "the Portal's grant given as the sign-in",
+      JSON.stringify({ ...profile, signInGrantId: profile.portalGrantId }),
+    ],
   ])("makes and sends nothing with %s", ([, config]) =>
     Effect.gen(function* () {
       const t3 = yield* setup(config);
@@ -518,3 +531,24 @@ it.effect(
       expect(failures.map((error) => error.reason)).toEqual(["storage", "storage"]);
     }),
 );
+
+it("names a key by its algorithm, as Gatekeeper's test vectors do", () => {
+  for (const [algorithm, publicKey, kid] of [
+    [
+      "EdDSA",
+      "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+      "e13998f89b0225b6ed6ee750e4a2356d2216d14733de3f93a3ac5d6ed302166b",
+    ],
+    [
+      "ES256",
+      "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEXx_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5oA",
+      "113516565d84d3241a3f36aedb7b647e43551748878b4c238553ba9aa04c9735",
+    ],
+  ] as const) {
+    expect(
+      NodeCrypto.createHash("sha256")
+        .update(MachineKeys.machineKeyIdInput(algorithm, publicKey))
+        .digest("hex"),
+    ).toBe(kid);
+  }
+});

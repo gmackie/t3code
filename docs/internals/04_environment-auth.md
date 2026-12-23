@@ -148,6 +148,9 @@ addresses.
   machine without its key cannot revoke itself. A headless Linux host therefore cannot enroll. The
   store does not protect the key from other code running as the same user on the same runtime: a
   Full Access agent can read it.
+- **Only [MachineKeys](../../apps/server/src/relayEnrollment/MachineKeys.ts) touches a private key,
+  and it signs instead of returning one.** The contract also allows P-256 keys, which a Mac's Secure
+  Enclave can hold but never export. Code that asked for the key itself would rule that out.
 - **Failures carry a reason and no `cause`.** This departs from the
   [error rules](./02_effect-services.md#errors) on purpose. The underlying failure may have handled
   the key or a signed message, and causes reach logs and traces.
