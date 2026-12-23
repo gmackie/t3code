@@ -111,11 +111,30 @@ jobs:
           npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
           pnpm install --frozen-lockfile
 
-      # A fixed list. Never select tests from the changed files here.
+      # The list lives here because this file is in the recipe digest that the
+      # owner approves. The root vite.config.ts isn't, and could hide tests.
+      # Never select tests from the changed files.
       - name: Run the relay release tests
-        run: >-
-          pnpm exec vp test run infra/relay packages/contracts/src/relay
-          packages/shared/src/relay scripts/gmacko-relay-release.test.ts
+        run: |
+          cat > relay-release.vitest.config.mjs <<'CONFIG'
+          export default {
+            test: {
+              environment: "node",
+              include: [
+                "infra/relay/**/*.test.ts",
+                "packages/contracts/src/relay*.test.ts",
+                "packages/shared/src/relay*.test.ts",
+                "scripts/gmacko-relay-release.test.ts",
+              ],
+              exclude: ["**/node_modules/**"],
+              allowOnly: false,
+              passWithNoTests: false,
+              testTimeout: 60000,
+              hookTimeout: 60000,
+            },
+          };
+          CONFIG
+          pnpm exec vp test run --config relay-release.vitest.config.mjs
 
   # Switched off (T3CODE-179). Requesting a Forgejo identity token needs the
   # owner's approval, so this job does not set enable-openid-connect, and
