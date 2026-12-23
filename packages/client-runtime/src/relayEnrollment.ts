@@ -31,6 +31,9 @@ const keyMissing = msg(
 );
 const writesOff = {
   production: msg("Off. T3 Code can only read production releases."),
+  stagingRequests: msg(
+    "Staging release requests only. Another program could copy this machine's key, so approve it for a few days at most.",
+  ),
   secureEnclave: msg(
     "Off. This machine's key isn't in the Secure Enclave, so another program could copy it. T3 Code allows read tools only.",
   ),

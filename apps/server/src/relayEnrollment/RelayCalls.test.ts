@@ -285,6 +285,7 @@ const setup = Effect.fnUntraced(function* (
     readonly signInClientId?: string;
     readonly copyableKey?: boolean;
     readonly rollback?: boolean;
+    readonly named?: boolean;
     readonly site?: RelaySite;
   } = {},
 ) {
@@ -340,6 +341,7 @@ const setup = Effect.fnUntraced(function* (
             })),
           grant: Effect.succeed({
             site,
+            copyableKeyWrites: options.named ? site.copyableKeyWrites : [],
             kid: key.kid,
             machineId: "machine",
             sessionId: "session",
@@ -579,6 +581,26 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
         "relay_release_plan",
         "relay_release_status",
       ]);
+    }),
+  );
+
+  it.effect("lets the one named machine request staging releases with a copyable key", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup({ copyableKey: true, named: true, rollback: true });
+      expect(yield* t3.run({ action: "read", call: plan })).toMatchObject({ canRequest: true });
+      t3.state.decision = "pending";
+      for (const tool of ["relay_release_request", "relay_release_reconcile"]) {
+        expect(yield* t3.run(yield* t3.confirm(callOf(tool)))).toMatchObject({ kind: "release" });
+      }
+      const sent = t3.sent.length;
+      expect(yield* t3.reason({ action: "prepare", call: callOf("relay_rollback_request") })).toBe(
+        "writesOff",
+      );
+      const live = yield* setup({ copyableKey: true, named: true, site: production });
+      for (const tool of ["relay_release_request", "relay_release_reconcile"]) {
+        expect(yield* live.reason({ action: "prepare", call: callOf(tool) })).toBe("notAllowed");
+      }
+      expect([t3.sent.length, live.sent.length]).toEqual([sent, 0]);
     }),
   );
 

@@ -5232,6 +5232,7 @@
   "1417853374ea34ee": "Revoked",
   "a49551ac89af80c3": "This machine's key is missing from secure storage. If it was only lost, replace it here. The old key works until someone approves the new one. If it may have been stolen, ask an administrator to revoke it on Gatekeeper's approval page first, then ask for access.",
   "8746c5f6b11cfc33": "Off. T3 Code can only read production releases.",
+  "10177a1c85dbfd73": "Staging release requests only. Another program could copy this machine's key, so approve it for a few days at most.",
   "fd5fbcfc9181025f": "Off. This machine's key isn't in the Secure Enclave, so another program could copy it. T3 Code allows read tools only.",
   "56d7a98e8d987640": "Off. T3 Code can't yet keep this system's key where other programs can't copy it, so it allows read tools only.",
   "74f32d46aa074ce0": "Relay access isn't set up on this machine.",

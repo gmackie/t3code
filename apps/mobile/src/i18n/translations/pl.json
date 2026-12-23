@@ -5507,6 +5507,7 @@
   "1417853374ea34ee": "Cofnięty",
   "a49551ac89af80c3": "W bezpiecznym magazynie brakuje klucza tego komputera. Jeśli tylko się zgubił, wymień go tutaj. Stary klucz działa, dopóki ktoś nie zatwierdzi nowego. Jeśli mógł zostać skradziony, najpierw poproś administratora o cofnięcie go na stronie zatwierdzania Gatekeeper, a potem poproś o dostęp.",
   "8746c5f6b11cfc33": "Wyłączone. T3 Code może tylko odczytywać wydania produkcyjne.",
+  "10177a1c85dbfd73": "Tylko żądania wydań stagingowych. Inny program mógłby skopiować klucz tego komputera, więc zatwierdź go najwyżej na kilka dni.",
   "fd5fbcfc9181025f": "Wyłączone. Klucz tego komputera nie znajduje się w Secure Enclave, więc inny program mógłby go skopiować. T3 Code zezwala tylko na narzędzia do odczytu.",
   "56d7a98e8d987640": "Wyłączone. T3 Code nie potrafi jeszcze przechowywać klucza w tym systemie tak, aby inne programy nie mogły go skopiować, więc zezwala tylko na narzędzia do odczytu.",
   "74f32d46aa074ce0": "Dostęp do przekaźnika nie jest skonfigurowany na tym komputerze.",

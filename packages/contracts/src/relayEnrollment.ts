@@ -37,10 +37,13 @@ export const RelayEnrollmentState = Schema.NullOr(
     /** Runway's grant for this person, as they copied it from Runway's page. Not a secret. */
     runwayGrantId: Schema.NullOr(Schema.String),
     /**
-     * Why this machine gets read tools only: it is enrolled for production, its key isn't in the Mac's Secure Enclave, or its
+     * What limits this machine's writes. `stagingRequests` is the owner's exception for one machine.
+     * The others mean read tools only: it is enrolled for production, its key isn't in the Mac's Secure Enclave, or its
      * system has no equivalent that T3 supports. `null` once the key can't be copied.
      */
-    writesOff: Schema.NullOr(Schema.Literals(["production", "secureEnclave", "platform"])),
+    writesOff: Schema.NullOr(
+      Schema.Literals(["production", "stagingRequests", "secureEnclave", "platform"]),
+    ),
     checkedAt: Schema.NullOr(NonNegativeInt),
   }),
 );

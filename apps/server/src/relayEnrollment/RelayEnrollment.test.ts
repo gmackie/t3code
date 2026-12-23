@@ -113,7 +113,16 @@ function gatekeeper(
     portalOrigin = "https://relay-portal-stg.gmac.io",
     stage: enrolledStage = "staging",
     subjectId: person = profile.subjectId,
-  }: { origin?: string; portalOrigin?: string; stage?: string; subjectId?: string },
+    tools: askedTools = profile.tools,
+    days = profile.days,
+  }: {
+    origin?: string;
+    portalOrigin?: string;
+    stage?: string;
+    subjectId?: string;
+    tools?: string[];
+    days?: number;
+  },
 ) {
   const rows = new Map<string, Row>();
   const used = new Set<unknown>();
@@ -165,7 +174,7 @@ function gatekeeper(
         revision: _revision,
         ...reviewed
       } = profile;
-      const claims = { ...reviewed, directGrantId: "grant" };
+      const claims = { ...reviewed, tools: askedTools, days, directGrantId: "grant" };
       const { replaces, lostKey, ...rest } = extra;
       expect([undefined, true]).toContain(lostKey);
       expect(lostKey && replaces).toBeUndefined();
@@ -245,8 +254,14 @@ const setup = Effect.fnUntraced(function* (
 ) {
   const clock = yield* Clock.Clock;
   yield* TestClock.setTime(1_800_000_000_000);
-  const names: { origin?: string; portalOrigin?: string; stage?: string; subjectId?: string } =
-    config === "" ? {} : JSON.parse(config);
+  const names: {
+    origin?: string;
+    portalOrigin?: string;
+    stage?: string;
+    subjectId?: string;
+    tools?: string[];
+    days?: number;
+  } = config === "" ? {} : JSON.parse(config);
   const server = gatekeeper(() => clock.currentTimeMillisUnsafe(), names);
   const keys = new Map<string, Redacted.Redacted<string>>();
   // Every private key ever made, including ones the service has since deleted.
@@ -557,6 +572,34 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
         expect([t3.made.length, t3.messages.length]).toEqual([0, 0]);
         expect((yield* t3.get)?.writesOff).not.toBeNull();
       }
+    }),
+  );
+
+  it.effect("asks for staging writes with a copyable key only on the one named machine", () =>
+    Effect.gen(function* () {
+      const tools = ["relay_release_plan", "relay_release_request", "relay_release_reconcile"];
+      const named = { ...profile, tools, days: 7, stagingWritesMachineId: "machine" };
+      for (const other of [
+        { ...named, stagingWritesMachineId: "another-machine" },
+        { ...named, stagingWritesMachineId: undefined },
+        { ...named, days: 8 },
+        { ...named, tools: [...tools, "relay_rollback_request", "relay_call_status"] },
+      ]) {
+        const t3 = yield* setup(JSON.stringify(other));
+        expect(yield* t3.reason("request")).toBe("writesOff");
+        expect([t3.made.length, t3.messages.length]).toEqual([0, 0]);
+      }
+      const live = { ...production, stagingWritesMachineId: "machine", days: 7 };
+      expect((yield* (yield* setup(JSON.stringify(live))).get)?.writesOff).toBe("production");
+      expect(yield* (yield* setup(JSON.stringify({ ...live, tools }))).reason("request")).toBe(
+        "off",
+      );
+
+      const t3 = yield* setup(JSON.stringify(named));
+      expect(yield* t3.act("request")).toMatchObject({
+        request: { status: "pending" },
+        writesOff: "stagingRequests",
+      });
     }),
   );
 

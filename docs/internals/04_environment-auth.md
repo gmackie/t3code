@@ -155,10 +155,15 @@ default) or production.
 - **Only [MachineKeys](../../apps/server/src/relayEnrollment/MachineKeys.ts) touches a private key,
   and it signs instead of returning one.** The contract also allows P-256 keys, which a Mac's Secure
   Enclave can hold but never export. Code that asked for the key itself would rule that out.
-- **A key that can be copied never gets a write tool.** Until keys live in the Mac's Secure Enclave,
-  T3 refuses to enroll with or sign anything but the two read tools, and Windows and Linux stay
-  read-only until they have an equivalent. Add a tool to the read list only when it changes nothing.
-  Writes need no Touch ID or passkey in T3, because a person decides each release in Gmacko.
+- **A key that can be copied gets no write tool, with one exception.** Until keys live in the Mac's
+  Secure Enclave, T3 enrolls with and signs only the two read tools, and Windows and Linux stay
+  read-only until they have an equivalent. On 2026-12-23 the owner let **one machine request staging
+  releases** with today's key. The reviewed setting must hold that machine's own ID
+  (`stagingWritesMachineId`), the approval lasts 7 days at most, and only `relay_release_request` and
+  `relay_release_reconcile` are covered. It is acceptable because a request only opens a review, which
+  a person decides in Gmacko. Don't widen it: a production write needs the Secure Enclave and its own
+  decision. Add a tool to the read list only when it changes nothing. Writes need no Touch ID or
+  passkey in T3.
 - **Failures carry a reason and no `cause`.** This departs from the
   [error rules](./02_effect-services.md#errors) on purpose. The underlying failure may have handled
   the key or a signed message, and causes reach logs and traces.

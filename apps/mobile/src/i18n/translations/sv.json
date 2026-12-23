@@ -5264,6 +5264,7 @@
   "1417853374ea34ee": "Återkallad",
   "a49551ac89af80c3": "Den här datorns nyckel saknas i den säkra lagringen. Om den bara har försvunnit kan du ersätta den här. Den gamla nyckeln fungerar tills någon godkänner den nya. Om den kan ha blivit stulen, be först en administratör återkalla den på Gatekeepers godkännandesida och begär sedan åtkomst.",
   "8746c5f6b11cfc33": "Av. T3 Code kan bara läsa produktionsreleaser.",
+  "10177a1c85dbfd73": "Endast begäranden om staging-releaser. Ett annat program kan kopiera den här datorns nyckel, så godkänn den i högst några dagar.",
   "fd5fbcfc9181025f": "Av. Den här datorns nyckel finns inte i Secure Enclave, så ett annat program skulle kunna kopiera den. T3 Code tillåter bara läsverktyg.",
   "56d7a98e8d987640": "Av. T3 Code kan ännu inte förvara nyckeln på det här systemet så att andra program inte kan kopiera den, och tillåter därför bara läsverktyg.",
   "74f32d46aa074ce0": "Reläåtkomst är inte konfigurerad på den här datorn.",

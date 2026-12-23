@@ -516,6 +516,7 @@
   "1417853374ea34ee": "Revogado",
   "a49551ac89af80c3": "A chave desta máquina não está no armazenamento seguro. Se ela só foi perdida, substitua-a aqui. A chave antiga funciona até alguém aprovar a nova. Se ela pode ter sido roubada, peça primeiro a um administrador para revogá-la na página de aprovação do Gatekeeper e depois solicite acesso.",
   "8746c5f6b11cfc33": "Desativado. O T3 Code só pode ler lançamentos de produção.",
+  "10177a1c85dbfd73": "Somente solicitações de lançamento em staging. Outro programa poderia copiar a chave desta máquina, então aprove-a por poucos dias no máximo.",
   "fd5fbcfc9181025f": "Desativadas. A chave desta máquina não está no Secure Enclave, então outro programa poderia copiá-la. O T3 Code permite apenas ferramentas de leitura.",
   "56d7a98e8d987640": "Desativadas. O T3 Code ainda não consegue guardar a chave deste sistema onde outros programas não possam copiá-la, então permite apenas ferramentas de leitura.",
   "74f32d46aa074ce0": "O acesso ao relay não está configurado nesta máquina.",

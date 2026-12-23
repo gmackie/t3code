@@ -12,6 +12,8 @@ export interface RelaySite {
   readonly target: string;
   /** Every call T3 can build for it. A tool that isn't here has no bytes to sign. */
   readonly tools: Partial<Record<Tool, (typeof gmackoReleaseTools)[Tool]>>;
+  /** Writes one named machine may sign with a key that another program could copy. */
+  readonly copyableKeyWrites: ReadonlyArray<Tool>;
 }
 
 const { relay_release_plan, relay_release_status } = gmackoReleaseTools;
@@ -25,6 +27,8 @@ const RELAY_SITES = {
     audience: "https://gatekeeper-relay-stg.gmac.io/mcp",
     target: "worker:gmacko-relay:staging",
     tools: gmackoReleaseTools,
+    // The owner's one exception, 2026-12-23. A request only opens a review that a person decides.
+    copyableKeyWrites: ["relay_release_request", "relay_release_reconcile"],
   },
   // Reading only, by the owner's decision. No setting, key or approval adds a tool here.
   production: {
@@ -36,6 +40,7 @@ const RELAY_SITES = {
     audience: "https://gatekeeper-relay.gmac.io/mcp",
     target: "worker:gmacko-relay:production",
     tools: { relay_release_plan, relay_release_status },
+    copyableKeyWrites: [],
   },
 } as const;
 

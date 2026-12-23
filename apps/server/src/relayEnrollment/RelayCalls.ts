@@ -140,13 +140,16 @@ const make = Effect.gen(function* () {
   const forget = (callId: string) =>
     changeSent((sent) => sent.filter((write) => write.callId !== callId));
 
-  // The owner's rule: a key that another program could copy signs reads only.
+  // The owner's rule: a key that another program could copy signs reads only, except the writes
+  // allowed for the one machine named for staging.
+  const canWrite = (grant: RelayEnrollment.RelayGrant, tool: Tool) =>
+    grant.copyableKeyWrites.includes(tool) ? Effect.succeed(true) : keys.isHardwareBound(grant.kid);
   const requireWriteKey = Effect.fn("RelayCalls.requireWriteKey")(function* (
-    kid: string,
+    grant: RelayEnrollment.RelayGrant,
     tool: Tool,
   ) {
     if (gmackoReleaseTools[tool].effect === "read") return;
-    if (!(yield* keys.isHardwareBound(kid))) return yield* fail("writesOff");
+    if (!(yield* canWrite(grant, tool))) return yield* fail("writesOff");
   });
 
   const allowed = Effect.fn("RelayCalls.allowed")(function* (tool: Tool) {
@@ -155,7 +158,7 @@ const make = Effect.gen(function* () {
     }
     const grant = yield* enrollment.grant;
     if (grant.site.tools[tool] === undefined) return yield* fail("notAllowed");
-    yield* requireWriteKey(grant.kid, tool);
+    yield* requireWriteKey(grant, tool);
     if (!grant.tools.includes(tool)) return yield* fail("notAllowed");
     // A new sign-in to the Portal is another grant, and Gatekeeper would refuse the call.
     if ((yield* portal.clientId(grant.site.portalOrigin)) !== grant.signInClientId)
@@ -168,7 +171,7 @@ const make = Effect.gen(function* () {
     input: GmackoReleaseInput,
   ) {
     // Checked again here because no signature is made anywhere else.
-    yield* requireWriteKey(grant.kid, input.tool);
+    yield* requireWriteKey(grant, input.tool);
     const issuedAt = Math.floor((yield* Clock.currentTimeMillis) / 1000) - BACKDATE_SECONDS;
     const expiresAt = issuedAt + LIFETIME_SECONDS;
     const sha256 = (text: string) =>
@@ -334,7 +337,7 @@ const make = Effect.gen(function* () {
         release.delivery === "pending" &&
         grant.tools.includes("relay_release_request") &&
         grant.site.tools.relay_release_request !== undefined &&
-        (yield* keys.isHardwareBound(grant.kid)),
+        (yield* canWrite(grant, "relay_release_request")),
     } satisfies GmackoReleaseCallResult;
   });
 

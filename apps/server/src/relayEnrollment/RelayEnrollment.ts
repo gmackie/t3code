@@ -41,6 +41,8 @@ const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export const RollbackEnabled = Context.Reference<boolean>("t3/relayEnrollment/RollbackEnabled", {
   defaultValue: () => false,
 });
+/** The longest approval with a write tool for a key that another program could copy. */
+const COPYABLE_KEY_WRITE_DAYS = 7;
 const ROLLBACK_TOOLS = ["relay_rollback_request", "relay_call_status"];
 
 // An allowlist, so a tool this version doesn't know counts as a write.
@@ -65,6 +67,11 @@ const Profile = Schema.Struct({
   revision: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
   tools: Schema.Array(Identifier).check(Schema.isMinLength(1)),
   days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })),
+  /**
+   * The one machine that may request staging releases with a copyable key. It holds that machine's
+   * own ID, so the same setting on another machine allows nothing.
+   */
+  stagingWritesMachineId: Schema.optionalKey(Schema.String),
 }).check(
   Schema.makeFilter(
     (profile) =>
@@ -161,6 +168,8 @@ function confirmationCode(digestHex: string): string {
 /** Everything needed to sign a relay call, except the key. For the server only. */
 export interface RelayGrant {
   readonly site: RelaySite;
+  /** Writes this machine may sign although another program could copy its key. */
+  readonly copyableKeyWrites: RelaySite["copyableKeyWrites"];
   readonly kid: string;
   readonly machineId: string;
   readonly sessionId: string;
@@ -229,6 +238,10 @@ const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const machineId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity).getEnvironmentId;
   const rollbackEnabled = yield* RollbackEnabled;
+  const copyableKeyWrites =
+    profile.stagingWritesMachineId === machineId && profile.days <= COPYABLE_KEY_WRITE_DAYS
+      ? site.copyableKeyWrites
+      : [];
   const oneAtATime = yield* Semaphore.make(1);
   const audience = `${profile.origin}/machine/v1`;
   // One record per address, so changing it never overwrites keys another one still knows.
@@ -452,8 +465,11 @@ const make = Effect.gen(function* () {
     const replaces = access?.status === "active" && !access.keyMissing ? access : null;
     if (replaces !== null && now < replaces.renewFrom) return yield* fail("tooEarly");
 
-    // The owner's rule: a key that another program could copy never gets a write tool.
-    if (!keys.createsHardwareBound && !profile.tools.every((tool) => READ_TOOLS.has(tool))) {
+    // The owner's rule: a key that another program could copy gets no write tool, except on the one
+    // machine named for staging requests.
+    const allowed = (tool: string) =>
+      READ_TOOLS.has(tool) || copyableKeyWrites.some((write) => write === tool);
+    if (!keys.createsHardwareBound && !profile.tools.every(allowed)) {
       return yield* fail("writesOff");
     }
     const { subjectId, agentId, workspaceId, projectId, accountId, tools, days } = profile;
@@ -653,9 +669,11 @@ const make = Effect.gen(function* () {
           ? "production"
           : keys.createsHardwareBound
             ? null
-            : platform === "darwin"
-              ? "secureEnclave"
-              : "platform",
+            : copyableKeyWrites.length > 0
+              ? "stagingRequests"
+              : platform === "darwin"
+                ? "secureEnclave"
+                : "platform",
       checkedAt,
     } satisfies RelayEnrollmentState;
   });
@@ -670,6 +688,7 @@ const make = Effect.gen(function* () {
     return {
       ...access.identity,
       site,
+      copyableKeyWrites,
       kid: access.kid,
       machineId,
       sessionId: session.id,

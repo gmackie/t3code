@@ -5305,6 +5305,7 @@
   "1417853374ea34ee": "Widerrufen",
   "a49551ac89af80c3": "Der Schlüssel dieses Rechners fehlt im sicheren Speicher. Wenn er nur verloren ging, ersetze ihn hier. Der alte Schlüssel funktioniert, bis jemand den neuen genehmigt. Wurde er möglicherweise gestohlen, bitte zuerst einen Administrator, ihn auf der Genehmigungsseite von Gatekeeper zu widerrufen, und fordere danach Zugriff an.",
   "8746c5f6b11cfc33": "Aus. T3 Code kann Produktions-Releases nur lesen.",
+  "10177a1c85dbfd73": "Nur Anfragen für Staging-Releases. Ein anderes Programm könnte den Schlüssel dieses Rechners kopieren, genehmige ihn daher höchstens für ein paar Tage.",
   "fd5fbcfc9181025f": "Aus. Der Schlüssel dieses Rechners liegt nicht in der Secure Enclave, daher könnte ein anderes Programm ihn kopieren. T3 Code erlaubt nur lesende Werkzeuge.",
   "56d7a98e8d987640": "Aus. T3 Code kann den Schlüssel auf diesem System noch nicht so aufbewahren, dass andere Programme ihn nicht kopieren können. Deshalb sind nur lesende Werkzeuge erlaubt.",
   "74f32d46aa074ce0": "Der Relay-Zugriff ist auf diesem Rechner nicht eingerichtet.",

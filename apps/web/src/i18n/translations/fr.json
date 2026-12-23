@@ -521,6 +521,7 @@
   "1417853374ea34ee": "Révoqué",
   "a49551ac89af80c3": "La clé de cette machine est absente du stockage sécurisé. Si elle est simplement perdue, remplacez-la ici. L’ancienne clé fonctionne jusqu’à ce que quelqu’un approuve la nouvelle. Si elle a pu être volée, demandez d’abord à un administrateur de la révoquer sur la page d’approbation de Gatekeeper, puis demandez l’accès.",
   "8746c5f6b11cfc33": "Désactivé. T3 Code peut seulement lire les publications de production.",
+  "10177a1c85dbfd73": "Demandes de publication en staging uniquement. Un autre programme pourrait copier la clé de cette machine, approuvez-la donc pour quelques jours au plus.",
   "fd5fbcfc9181025f": "Désactivées. La clé de cette machine n’est pas dans la Secure Enclave, un autre programme pourrait donc la copier. T3 Code n’autorise que les outils de lecture.",
   "56d7a98e8d987640": "Désactivées. T3 Code ne peut pas encore conserver la clé de ce système à l’abri de la copie par d’autres programmes. Il n’autorise donc que les outils de lecture.",
   "74f32d46aa074ce0": "L’accès au relais n’est pas configuré sur cette machine.",
