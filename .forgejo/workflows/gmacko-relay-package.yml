@@ -136,15 +136,24 @@ jobs:
           CONFIG
           pnpm exec vp test run --config relay-release.vitest.config.mjs
 
-  # Switched off (T3CODE-179). Requesting a Forgejo identity token needs the
-  # owner's approval, so this job does not set enable-openid-connect, and
-  # RELAY_SOURCE_URL is unset. It runs no repository code: a dependency's install
-  # script must never be able to sign its own test result.
-  submit:
+  # The owner turns submitting on by setting the RELAY_SOURCE_URL variable.
+  switched-on:
     if: >-
       github.repository == 'gmackie/t3code' && github.ref == 'refs/heads/custom-local' &&
       github.event_name != 'pull_request' && vars.RELAY_SOURCE_URL != ''
-    needs: [package, relay-release-tests]
+    runs-on: light
+    timeout-minutes: 5
+    steps:
+      - run: echo "Packages are submitted to the relay package service."
+
+  # The only job that may request identity tokens (T3CODE-179). It runs no
+  # repository code: a dependency's install script must never be able to sign its
+  # own test result. Never give it an `if`. A runner evaluates that, after it has
+  # the job's credentials. Without one, Forgejo itself skips the job when
+  # switched-on was skipped, and no runner receives it.
+  submit:
+    needs: [package, relay-release-tests, switched-on]
+    enable-openid-connect: true
     runs-on: forgegraph-ci
     timeout-minutes: 10
     steps:

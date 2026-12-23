@@ -102,8 +102,8 @@ alone cannot prove provenance.
 
 The [relay package workflow](../../.forgejo/workflows/gmacko-relay-package.yml) runs the same
 build and the relay release tests on CI runners after every merge, and keeps the files for 90
-days. Start it by hand on `custom-local` after the nightly upstream sync. Its `submit` job is
-switched off. It is a build to compare against, not the
+days. Start it by hand on `custom-local` after the nightly upstream sync. Its `submit` job
+stays off until the owner sets the `RELAY_SOURCE_URL` repository variable. It is a build to compare against, not the
 protected source that Runway and Verify read from.
 
 The build fails if `worker.js` is over 3,500,000 bytes, because the Cloudflare MCP server
