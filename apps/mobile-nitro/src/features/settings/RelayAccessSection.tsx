@@ -19,6 +19,7 @@ import { ActionRow, ConfirmRow, TextBlock } from "./controls.tsx";
 const icons = {
   refresh: "arrow.clockwise",
   request: "paperplane",
+  replaceKey: "key",
   cancel: "xmark",
   openSession: "play",
   endSession: "stop",

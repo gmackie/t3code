@@ -72,7 +72,7 @@ const Stored = Schema.Struct({
       codeMatches: Schema.Boolean,
       delivered: Schema.Boolean,
       expiresAt: Schema.Int,
-      renewal: Schema.Boolean,
+      kind: Schema.Literals(["new", "renewal", "lostKey"]),
     }),
   ),
   access: Schema.NullOr(
@@ -107,6 +107,10 @@ const StatusReply = Schema.Union([
 ]);
 const SessionReply = Schema.Struct({ sessionId: Identifier, expiresAt: Schema.Int });
 const EndReply = Schema.Struct({ ended: Schema.Literal(true) });
+/** Set only when the signature is valid but the message is too old or from the future. */
+const decodeTimeRefusal = Schema.decodeOption(
+  Schema.fromJsonString(Schema.Struct({ reason: Schema.Literal("time") })),
+);
 const RevokeReply = Schema.Struct({ status: Schema.Literal("revoked") });
 
 const fail = (reason: RelayEnrollmentFailure) => new RelayEnrollmentError({ reason });
@@ -261,10 +265,12 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => fail("offline")),
       );
     if (status === 403) {
+      if (Option.isNone(decodeTimeRefusal(body))) return yield* fail("refused");
       const ahead = date ? (yield* Clock.currentTimeMillis) - Date.parse(date) : 0;
       const wrongClock =
         ahead > BACKDATE_SECONDS * 1000 || ahead < (BACKDATE_SECONDS - CALL_SECONDS) * 1000;
-      return yield* fail(wrongClock ? "clock" : "refused");
+      // A delayed message says nothing about the enrollment, so it must not pass for a refusal.
+      return yield* fail(wrongClock ? "clock" : "late");
     }
     if (status === 409) return yield* fail("conflict");
     if (status < 200 || status > 299) return yield* fail("unavailable");
@@ -384,7 +390,7 @@ const make = Effect.gen(function* () {
     return next;
   });
 
-  const request = Effect.fn("RelayEnrollment.request")(function* (initial: Stored) {
+  const ask = Effect.fn("RelayEnrollment.ask")(function* (initial: Stored, lostKey: boolean) {
     let state = yield* settleRequest(initial);
     // Settling may have answered the question: it is open again, or a person already approved it.
     if (state.request?.status === "pending" || state.access?.kid !== initial.access?.kid) {
@@ -393,7 +399,9 @@ const make = Effect.gen(function* () {
     state = yield* settleAccess(state).pipe(Effect.catchIf(failsWith("keyMissing"), () => load));
     const now = yield* Clock.currentTimeMillis;
     const { access } = state;
-    // With its key gone the old enrollment can't be renewed, only replaced once a person revokes it.
+    // Only a person says a key is lost, and only while it is: it may just have come back.
+    if (lostKey && !(access?.status === "active" && access.keyMissing)) return state;
+    // Without its key the old enrollment can't be renewed, only replaced or revoked by a person.
     const replaces = access?.status === "active" && !access.keyMissing ? access : null;
     if (replaces !== null && now < replaces.renewFrom) return yield* fail("tooEarly");
 
@@ -420,6 +428,7 @@ const make = Effect.gen(function* () {
         sub: subjectId,
         publicKey,
         ...(replaces === null ? {} : { replaces: replaces.kid }),
+        ...(lostKey ? { lostKey: true } : {}),
       },
       REQUEST_SECONDS,
     );
@@ -436,7 +445,7 @@ const make = Effect.gen(function* () {
         codeMatches: true,
         delivered: false,
         expiresAt,
-        renewal: replaces !== null,
+        kind: lostKey ? "lostKey" : replaces === null ? "new" : "renewal",
       },
     }).pipe(Effect.tapError(() => discardKey(kid)));
     return yield* settleRequest(saved);
@@ -527,7 +536,8 @@ const make = Effect.gen(function* () {
     (state: Stored) => Effect.Effect<Stored, RelayEnrollmentError>
   > = {
     refresh: (state) => settleRequest(state).pipe(Effect.flatMap(settleAccess)),
-    request,
+    request: (state) => ask(state, false),
+    replaceKey: (state) => ask(state, true),
     cancel,
     openSession,
     endSession,
@@ -548,7 +558,7 @@ const make = Effect.gen(function* () {
         code: request.code,
         codeMatches: request.codeMatches,
         expiresAt: request.expiresAt,
-        renewal: request.renewal,
+        kind: request.kind,
       },
       access: access && {
         status: access.status === "active" && access.validUntil <= now ? "expired" : access.status,

@@ -16,13 +16,18 @@ const requestStatus = {
   expired: msg("Request expired"),
   revoked: msg("Request withdrawn"),
 };
+const requestKind = {
+  new: msg("Request"),
+  renewal: msg("Renewal"),
+  lostKey: msg("Key replacement"),
+};
 const accessStatus = {
   active: msg({ context: "relay access of a machine" })`Active`,
   expired: msg({ context: "relay access of a machine" })`Expired`,
   revoked: msg({ context: "relay access of a machine" })`Revoked`,
 };
 const keyMissing = msg(
-  "This machine's key is missing from secure storage, so it can't use or revoke its access. Ask an administrator to revoke it on the approval page, then ask for access again.",
+  "This machine's key is missing from secure storage. If it was only lost, replace it here. The old key works until someone approves the new one. If it may have been stolen, ask an administrator to revoke it on Gatekeeper's approval page first, then ask for access.",
 );
 const problems: Record<RelayEnrollmentFailure, string> = {
   off: msg("Relay access isn't set up on this machine."),
@@ -35,6 +40,7 @@ const problems: Record<RelayEnrollmentFailure, string> = {
     "This machine's clock is wrong, so Gatekeeper refused. Correct the time and try again.",
   ),
   refused: msg("Gatekeeper refused this action."),
+  late: msg("The message reached Gatekeeper too late. Try again."),
   conflict: msg("Gatekeeper can't accept this now. Cancel the request or try again later."),
   unavailable: msg("Gatekeeper isn't available. Try again later."),
   tooEarly: msg("This access can't be renewed yet."),
@@ -44,6 +50,7 @@ const labels = {
   refresh: msg("Check status"),
   resend: msg("Send request again"),
   ask: msg("Ask for access"),
+  replaceKey: msg("Replace lost key"),
   renew: msg("Renew access"),
   cancel: msg("Cancel request"),
   openSession: msg("Start session"),
@@ -89,10 +96,7 @@ export function relayEnrollmentPresentation(state: NonNullable<RelayEnrollmentSt
     rows.push([m(msg("Access")), m(msg("None"))]);
   }
   if (request) {
-    rows.push([
-      request.renewal ? m(msg("Renewal")) : m(msg("Request")),
-      m(requestStatus[request.status]),
-    ]);
+    rows.push([m(requestKind[request.kind]), m(requestStatus[request.status])]);
   }
 
   const actions: Array<{ readonly action: Action; readonly label: string }> = [];
@@ -101,8 +105,10 @@ export function relayEnrollmentPresentation(state: NonNullable<RelayEnrollmentSt
   if (pending && !pending.delivered) add("request", "resend");
   else if (pending || usable) add("refresh", "refresh");
   if (pending) add("cancel", "cancel");
-  else if (usable === null) add("request", "ask");
-  else if (usable.canRenew) add("request", "renew");
+  else if (usable === null) {
+    if (active) add("replaceKey", "replaceKey");
+    add("request", "ask");
+  } else if (usable.canRenew) add("request", "renew");
   if (usable) {
     if (usable.sessionExpiresAt === null) add("openSession", "openSession");
     else add("endSession", "endSession");
@@ -128,7 +134,7 @@ export function relayEnrollmentPresentation(state: NonNullable<RelayEnrollmentSt
               "Gatekeeper reported a different code. Don't approve this request. Cancel it and tell an administrator.",
             ),
           )
-        : active?.keyMissing
+        : active?.keyMissing && !pending
           ? m(keyMissing)
           : null,
     actions,

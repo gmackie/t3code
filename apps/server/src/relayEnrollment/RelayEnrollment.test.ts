@@ -54,6 +54,7 @@ interface Row {
   publicKey: string;
   message: string;
   replaces: unknown;
+  lostKey: unknown;
   validUntil: number;
 }
 
@@ -68,15 +69,15 @@ const codeOf = (message: string) => {
   return `${text.slice(0, 4)}-${text.slice(4)}`;
 };
 
-/** Gatekeeper's machine endpoint, from its contract at mono 6d9849472a25337eb174706c9df380c1ead3977e. */
+/** Gatekeeper's machine endpoint, from its contract at mono 6709d3799e55050e55efcabb856f60050da5c674. */
 function gatekeeper(now: () => number) {
   const rows = new Map<string, Row>();
   const used = new Set<unknown>();
   const messages: string[] = [];
   const state = { reply: undefined as (() => Response) | undefined, loseReply: false, code: "" };
-  const refused = (status = 403) =>
+  const refused = (status = 403, reason?: string) =>
     Response.json(
-      { status: "refused" },
+      { status: "refused", ...(reason ? { reason } : {}) },
       { status, headers: { date: DateTime.toDateUtc(DateTime.makeUnsafe(now())).toUTCString() } },
     );
   const answer = async (request: Request) => {
@@ -105,10 +106,12 @@ function gatekeeper(now: () => number) {
     const { iss, aud, iat, exp, jti, stage, op, ...extra } = payload;
     expect([iss, aud, stage]).toEqual(["machine", `${origin}/machine/v1`, "staging"]);
     expect(exp! - iat!).toBe(op === "enroll" ? 600 : 30);
-    if (iat! * 1000 > now()) return refused();
+    if (iat! * 1000 > now()) return refused(403, "time");
     if (op === "enroll") {
       const { origin: _origin, subjectId, ...claims } = profile;
-      const { replaces, ...rest } = extra;
+      const { replaces, lostKey, ...rest } = extra;
+      expect([undefined, true]).toContain(lostKey);
+      expect(lostKey && replaces).toBeUndefined();
       expect(rest).toEqual({ ...claims, sub: subjectId, publicKey });
       expect(kid).toBe(
         NodeCrypto.createHash("sha256")
@@ -116,7 +119,7 @@ function gatekeeper(now: () => number) {
           .digest("hex"),
       );
       if (row && (row.status !== "pending" || row.message !== message)) return refused(409);
-      rows.set(kid, { status: "pending", publicKey, message, replaces, validUntil: 0 });
+      rows.set(kid, { status: "pending", publicKey, message, replaces, lostKey, validUntil: 0 });
       return Response.json(
         { status: "pending", code: state.code || codeOf(message), requestExpiresAt: exp! * 1000 },
         { status: 202 },
@@ -164,7 +167,9 @@ function gatekeeper(now: () => number) {
   const latest = () => [...rows.values()].at(-1)!;
   const approve = () => {
     const row = latest();
-    for (const [kid, old] of rows) if (kid === row.replaces) old.status = "revoked";
+    for (const [kid, old] of rows) {
+      if (kid === row.replaces || (row.lostKey && old.status === "active")) old.status = "revoked";
+    }
     row.status = "active";
     row.validUntil = now() + 30 * DAY;
   };
@@ -357,6 +362,11 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
         lost.state.loseReply = false;
         lost.approve();
         yield* TestClock.adjust("11 minutes");
+        // A message that was only delayed must not cost the machine its approved key.
+        lost.state.reply = () => lost.refused(403, "time");
+        expect(yield* lost.reason("refresh")).toBe("late");
+        expect(lost.keys.size).toBe(1);
+        lost.state.reply = undefined;
         expect((yield* lost.act("refresh"))?.access?.status).toBe("active");
       }),
   );
@@ -403,17 +413,26 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
       yield* t3.act("refresh");
 
       const now = yield* Clock.currentTimeMillis;
-      const refusedAt = (time: number) => () =>
-        new Response("{}", {
-          status: 403,
-          headers: { date: DateTime.toDateUtc(DateTime.makeUnsafe(time)).toUTCString() },
-        });
-      for (const [offset, expected] of [
-        [-60_000, "clock"],
-        [60_000, "clock"],
-        [0, "refused"],
+      const refusedAt = (reason: string | undefined, time?: number) => () =>
+        Response.json(
+          { status: "refused", ...(reason ? { reason } : {}) },
+          {
+            status: 403,
+            headers:
+              time === undefined
+                ? {}
+                : { date: DateTime.toDateUtc(DateTime.makeUnsafe(time)).toUTCString() },
+          },
+        );
+      for (const [reply, expected] of [
+        [refusedAt("time", now - 60_000), "clock"],
+        [refusedAt("time", now + 60_000), "clock"],
+        [refusedAt("time", now), "late"],
+        [refusedAt("time"), "late"],
+        [refusedAt("something-new", now - 60_000), "refused"],
+        [refusedAt(undefined, now - 60_000), "refused"],
       ] as const) {
-        t3.state.reply = refusedAt(now + offset);
+        t3.state.reply = reply;
         expect(yield* t3.reason("openSession")).toBe(expected);
       }
       t3.state.reply = () => new Response("{}", { status: 503 });
@@ -427,6 +446,25 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
       t3.keys.clear();
       expect(yield* t3.reason("refresh")).toBe("keyMissing");
       expect((yield* t3.get)?.access).toMatchObject({ status: "active", keyMissing: true });
+
+      // An ordinary request never claims the key was lost. Only the person's own choice does.
+      yield* t3.act("request");
+      expect(t3.latest().lostKey).toBeUndefined();
+      yield* t3.act("cancel");
+      const replacing = yield* t3.act("replaceKey");
+      expect(t3.latest()).toMatchObject({ lostKey: true, replaces: undefined });
+      expect(replacing).toMatchObject({
+        request: { kind: "lostKey" },
+        access: { status: "active", keyMissing: true },
+      });
+      t3.approve();
+      expect(yield* t3.act("refresh")).toMatchObject({
+        request: null,
+        access: { status: "active", keyMissing: false },
+      });
+      const made = t3.made.length;
+      yield* t3.act("replaceKey");
+      expect(t3.made).toHaveLength(made);
     }),
   );
 });

@@ -153,6 +153,11 @@ addresses.
   the key or a signed message, and causes reach logs and traces.
 - **Acting needs `access:write`, and agents get no tool.** Enrolling is a person's decision about
   what the machine may do. Reading the state needs `access:read` and never signs or sends anything.
+- **Only a person says a key is lost.** T3 sends `lostKey` when someone chooses to replace a missing
+  key, never on its own. A stolen key looks the same to the machine, and then a person should revoke
+  it in Gatekeeper first.
+- **A late message is not a refusal.** Gatekeeper refuses both with a 403 and marks lateness with
+  `reason: "time"`. Treating it as final could delete a key that a person has just approved.
 - **Only `enroll` is ever resent.** Its exact message is saved before it is sent, since the
   confirmation code is a digest of it. Every other retry signs a new message.
 

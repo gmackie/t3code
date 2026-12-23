@@ -12,7 +12,7 @@ export const RelayEnrollmentRequest = Schema.Struct({
   /** False when Gatekeeper answered with another code: nobody should approve this request. */
   codeMatches: Schema.Boolean,
   expiresAt: NonNegativeInt,
-  renewal: Schema.Boolean,
+  kind: Schema.Literals(["new", "renewal", "lostKey"]),
 });
 export type RelayEnrollmentRequest = typeof RelayEnrollmentRequest.Type;
 
@@ -40,7 +40,15 @@ export const RelayEnrollmentState = Schema.NullOr(
 export type RelayEnrollmentState = typeof RelayEnrollmentState.Type;
 
 export const RelayEnrollmentAction = Schema.Struct({
-  action: Schema.Literals(["refresh", "request", "cancel", "openSession", "endSession", "revoke"]),
+  action: Schema.Literals([
+    "refresh",
+    "request",
+    "replaceKey",
+    "cancel",
+    "openSession",
+    "endSession",
+    "revoke",
+  ]),
 });
 export type RelayEnrollmentAction = typeof RelayEnrollmentAction.Type;
 
@@ -51,6 +59,7 @@ export const RelayEnrollmentFailure = Schema.Literals([
   "offline",
   "clock",
   "refused",
+  "late",
   "conflict",
   "unavailable",
   "tooEarly",
