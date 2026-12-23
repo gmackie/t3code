@@ -1,21 +1,13 @@
 name: GMACKO relay package
 
-# Builds the relay Worker package from merged custom-local on a CI runner and
-# keeps the exact files (T3CODE-173). It never deploys and must not reference
-# secrets. Run it by hand for a merge that touched none of these paths, or for
-# the nightly upstream sync, whose push does not start workflows.
+# Builds and tests the relay Worker package from custom-local on CI runners and
+# keeps the exact files (T3CODE-173, T3CODE-179). It never deploys and must not
+# reference secrets. Every merge runs it, because a commit without a run has no
+# release evidence. Run it by hand after the nightly upstream sync, whose push
+# does not start workflows. Keep it free of inputs, so no run can skip a test.
 on:
   push:
     branches: [custom-local]
-    paths:
-      - .forgejo/workflows/gmacko-relay-package.yml
-      - infra/relay/**
-      - packages/**
-      - patches/**
-      - scripts/gmacko-relay-package.ts
-      - package.json
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
   # Only changes to the build itself. Other checks belong in PR lanes.
   pull_request:
     branches: [custom-local]
@@ -39,6 +31,9 @@ jobs:
     # The small runners can fill their Docker disk during the workspace install.
     runs-on: [forgegraph-ci, heavy]
     timeout-minutes: 45
+    outputs:
+      kind: ${{ steps.build.outputs.kind }}
+      manifest: ${{ steps.build.outputs.manifest }}
     env:
       npm_config_registry: https://registry.npmjs.org/
       npm_config_userconfig: /dev/null
@@ -82,6 +77,7 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "manifest=sha256:$(sha256sum manifest.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "path=$out" >> "$GITHUB_OUTPUT"
 
       - name: Keep the exact files
@@ -91,3 +87,109 @@ jobs:
           path: ${{ steps.build.outputs.path }}/*
           if-no-files-found: error
           retention-days: 90
+
+  relay-release-tests:
+    if: github.repository == 'gmackie/t3code'
+    runs-on: [forgegraph-ci, heavy]
+    timeout-minutes: 30
+    env:
+      npm_config_registry: https://registry.npmjs.org/
+      npm_config_userconfig: /dev/null
+      PNPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+      PNPM_CONFIG_USERCONFIG: /dev/null
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+
+      - name: Install pinned dependencies
+        run: |
+          npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+
+      # The list lives here because this file is in the recipe digest that the
+      # owner approves. The root vite.config.ts isn't, and could hide tests.
+      # Never select tests from the changed files.
+      - name: Run the relay release tests
+        run: |
+          cat > relay-release.vitest.config.mjs <<'CONFIG'
+          export default {
+            test: {
+              environment: "node",
+              include: [
+                "infra/relay/**/*.test.ts",
+                "packages/contracts/src/relay*.test.ts",
+                "packages/shared/src/relay*.test.ts",
+                "scripts/gmacko-relay-release.test.ts",
+              ],
+              exclude: ["**/node_modules/**"],
+              allowOnly: false,
+              passWithNoTests: false,
+              testTimeout: 60000,
+              hookTimeout: 60000,
+            },
+          };
+          CONFIG
+          pnpm exec vp test run --config relay-release.vitest.config.mjs
+
+  # The owner turns submitting on by setting the RELAY_SOURCE_URL variable.
+  switched-on:
+    if: >-
+      github.repository == 'gmackie/t3code' && github.ref == 'refs/heads/custom-local' &&
+      github.event_name != 'pull_request' && vars.RELAY_SOURCE_URL != ''
+    runs-on: light
+    timeout-minutes: 5
+    steps:
+      - run: echo "Packages are submitted to the relay package service."
+
+  # The only job that may request identity tokens (T3CODE-179). It runs no
+  # repository code: a dependency's install script must never be able to sign its
+  # own test result. Never give it an `if`. A runner evaluates that, after it has
+  # the job's credentials. Without one, Forgejo itself skips the job when
+  # switched-on was skipped, and no runner receives it.
+  submit:
+    needs: [package, relay-release-tests, switched-on]
+    enable-openid-connect: true
+    runs-on: forgegraph-ci
+    timeout-minutes: 10
+    steps:
+      # Pinned by commit, because this action shares the job with the token.
+      - uses: https://code.forgejo.org/forgejo/download-artifact@d8d0a99033603453ad2255e58720b460a0555e1e
+        with:
+          name: gmacko-relay-package-${{ github.sha }}
+          path: package
+
+      - name: Submit the tested package
+        shell: bash
+        env:
+          MANIFEST: ${{ needs.package.outputs.manifest }}
+          RELAY_SOURCE_URL: ${{ vars.RELAY_SOURCE_URL }}
+        run: |
+          set -euo pipefail
+          fail() { echo "$1" >&2; exit 1; }
+          : "${ACTIONS_ID_TOKEN_REQUEST_URL:?Identity tokens are switched off}"
+          [[ "$RELAY_SOURCE_URL" == https://* ]] || fail "No package service address"
+          cd package
+          [[ "sha256:$(sha256sum manifest.json | cut -d' ' -f1)" == "$MANIFEST" ]] ||
+            fail "The manifest differs from the one that was built"
+          # Headers come from files, because every local user can read arguments.
+          umask 077
+          headers="$(mktemp -d)"
+          trap 'rm -rf "$headers"' EXIT
+          printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" > "$headers/request"
+          token() { # token <audience> <header name>
+            local reply
+            reply="$(curl -fsS --max-time 30 -H "@$headers/request" --get \
+              --data-urlencode "audience=gmacko-relay-source/$1/$MANIFEST" "$ACTIONS_ID_TOKEN_REQUEST_URL")"
+            [[ "$reply" =~ \"value\":\"([A-Za-z0-9_.-]+)\" ]] || fail "Unexpected token reply"
+            printf '%s: %s\n' "$2" "${BASH_REMATCH[1]}" >> "$headers/tokens"
+          }
+          token package x-relay-package-token
+          token relay-release-tests x-relay-tests-token
+          curl -sS --fail-with-body --max-time 60 -H "@$headers/tokens" \
+            -F manifest.json=@manifest.json -F configuration.json=@configuration.json \
+            -F worker.js=@worker.js "$RELAY_SOURCE_URL/v1/packages"
