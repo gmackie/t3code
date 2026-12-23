@@ -1,0 +1,11 @@
+appId: com.gmacko.t3code.proof
+name: t3code-proof-launch
+---
+# Runway installs and launches the app before this runs.
+- extendedWaitUntil:
+    visible: "Add environment"
+    timeout: 30000
+- tapOn: "Add environment"
+- extendedWaitUntil:
+    visible: "Scan QR code"
+    timeout: 10000
