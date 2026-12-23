@@ -1,0 +1,389 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- checks T3's digests with another implementation.
+import * as NodeCrypto from "node:crypto";
+import * as NodeUtil from "node:util";
+
+import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import { type GmackoReleaseCallInput, type GmackoReleaseInput } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
+import type * as Redacted from "effect/Redacted";
+import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
+import { decodeProtectedHeader, importJWK, jwtVerify } from "jose";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
+// Gatekeeper's published values, mono 89affc95cc7358baf4bd92443d9df72cf5a590f4.
+import vectors from "./fixtures/relay-signing-vectors.json" with { type: "json" };
+import * as MachineKeys from "./MachineKeys.ts";
+import * as MachineKeyStore from "./MachineKeyStore.ts";
+import * as RelayCalls from "./RelayCalls.ts";
+import * as RelayEnrollment from "./RelayEnrollment.ts";
+import * as RelayPortal from "./RelayPortal.ts";
+import { signedIn } from "./testing/signedIn.ts";
+import { relayRequestText } from "./relayRequest.ts";
+
+const NOW = 1_800_000_000_000;
+const planDigest = `sha256:${"c".repeat(64)}`;
+const operationId = `operation:relay-${"1".repeat(64)}:upload:1`;
+const mergeSha = "a".repeat(40);
+const sha256 = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
+const callOf = (tool: string) => {
+  const vector = vectors.calls.find((call) => call.tool === tool)!;
+  return {
+    connection: "runway",
+    tool,
+    arguments: vector.arguments,
+  } as unknown as GmackoReleaseInput;
+};
+const plan = callOf("relay_release_plan");
+const status = callOf("relay_release_status");
+const request = callOf("relay_release_request");
+
+it("builds the exact bytes in Gatekeeper's test vectors, whatever order the caller used", () => {
+  const { person, gatewayRevision: revision, list, calls } = vectors;
+  expect(relayRequestText({ form: "portal", person, revision })).toBe(`${list.path}\n${list.body}`);
+  expect(calls).toHaveLength(5);
+  for (const vector of calls) {
+    const call = {
+      tool: vector.tool as GmackoReleaseInput["tool"],
+      arguments: Object.fromEntries(Object.entries(vector.arguments).toReversed()),
+    };
+    for (const form of ["portal", "runway"] as const) {
+      const text = relayRequestText({ form, person, revision, call });
+      expect(text).toBe(`${vector[form].path}\n${vector[form].body}`);
+      expect(sha256(text)).toBe(vector[form].requestDigest);
+    }
+  }
+});
+
+/** The staging Portal, which sees exactly one request carry signatures. */
+function portal(publicKey: () => string, now: () => number) {
+  const sent: { readonly tool: string; readonly assertions: readonly [string, string] }[] = [];
+  const state = { lose: false, down: false, decision: "none", mergeSha, isError: false };
+  const used = new Set<unknown>();
+  const verify = async (assertion: string, form: "portal" | "runway", tool: string) => {
+    expect(assertion.length).toBeLessThanOrEqual(4096);
+    const header = decodeProtectedHeader(assertion);
+    expect(Object.keys(header).toSorted()).toEqual(["alg", "kid", "typ"]);
+    const { payload } = await jwtVerify(
+      assertion,
+      await importJWK({ kty: "OKP", crv: "Ed25519", x: publicKey() }, "EdDSA"),
+      { typ: "relay-call+jwt", currentDate: DateTime.toDateUtc(DateTime.makeUnsafe(now())) },
+    );
+    const { iat, exp, jti, ...claims } = payload;
+    expect(iat! * 1000).toBeLessThanOrEqual(now());
+    expect(exp! - iat!).toBeLessThanOrEqual(30);
+    expect(used.has(jti)).toBe(false);
+    used.add(jti);
+    expect(claims).toEqual({
+      iss: "machine",
+      sub: vectors.person,
+      aud: "https://gatekeeper-relay-stg.gmac.io/mcp",
+      agentId: "agent",
+      sessionId: "session",
+      clientId: `${form}-client`,
+      grantId: `${form}-grant`,
+      requestDigest: vectors.calls.find((call) => call.tool === tool)![form].requestDigest,
+    });
+  };
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const incoming = new Request(input, init);
+    expect(incoming.url).toBe("https://relay-portal-stg.gmac.io/mcp");
+    expect(incoming.redirect).toBe("error");
+    expect(incoming.headers.get("authorization")).toBe("Bearer portal-token");
+    if (state.down) throw new TypeError("offline");
+    const message = (await incoming.json()) as {
+      id?: number;
+      method: string;
+      params: { protocolVersion: string; arguments: { tool: string; arguments: object } };
+    };
+    const assertions = ["relay-machine-assertion", "relay-runway-assertion"].map((name) =>
+      incoming.headers.get(name),
+    );
+    const reply = (result: object) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+    if (message.method !== "tools/call") {
+      expect(assertions).toEqual([null, null]);
+      return message.id === undefined
+        ? new Response(null, { status: 202 })
+        : reply({
+            protocolVersion: message.params.protocolVersion,
+            capabilities: { tools: {} },
+            serverInfo: { name: "portal", version: "1" },
+          });
+    }
+    const { tool, arguments: args } = message.params.arguments;
+    await verify(assertions[0]!, "portal", tool);
+    await verify(assertions[1]!, "runway", tool);
+    sent.push({ tool, assertions: [assertions[0]!, assertions[1]!] });
+    if (state.lose) throw new TypeError("connection lost");
+    if (state.isError) return reply({ content: [], isError: true });
+    return reply({
+      content: [],
+      structuredContent: {
+        operationId,
+        planDigest,
+        mergeSha: state.mergeSha,
+        stage: "staging",
+        leg: "upload",
+        revision: 1,
+        observedAt: now(),
+        decision: state.decision,
+        execution: "planned",
+        delivery: "pending",
+        ...(tool === "relay_release_plan" ? args : {}),
+      },
+    });
+  };
+  return { fetch, sent, state };
+}
+
+// Untraced: a span would record the returned signatures, which the leak test searches spans for.
+const setup = Effect.fnUntraced(function* (options: { readonly signInClientId?: string } = {}) {
+  const clock = yield* Clock.Clock;
+  yield* TestClock.setTime(NOW);
+  let publicKey = "";
+  const runway = portal(
+    () => publicKey,
+    () => clock.currentTimeMillisUnsafe(),
+  );
+  const stored = new Map<string, Redacted.Redacted<string>>();
+  const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+  const keys = MachineKeys.layer.pipe(
+    Layer.provide(
+      Layer.succeed(MachineKeyStore.MachineKeyStore, {
+        get: (kid) => Effect.sync(() => Option.fromUndefinedOr(stored.get(kid))),
+        set: (kid, key) => Effect.sync(() => void stored.set(kid, key)),
+        remove: (kid) => Effect.sync(() => void stored.delete(kid)),
+      }),
+    ),
+  );
+  const key = yield* MachineKeys.MachineKeys.pipe(
+    Effect.flatMap((service) => service.create),
+    Effect.provide(keys),
+  );
+  publicKey = key.publicKey;
+  const start = Layer.build(
+    RelayCalls.layer.pipe(
+      Layer.provide(RelayPortal.layer),
+      Layer.provide([
+        keys,
+        Layer.succeed(RelayEnrollment.RelayEnrollment, {
+          get: Effect.succeed(null),
+          act: () => Effect.succeed(null),
+          grant: Effect.succeed({
+            kid: key.kid,
+            machineId: "machine",
+            sessionId: "session",
+            tools: vectors.calls.map(({ tool }) => tool),
+            person: vectors.person,
+            agentId: "agent",
+            signInClientId: options.signInClientId ?? "own-client",
+            portalClientId: "portal-client",
+            portalGrantId: "portal-grant",
+            directClientId: "runway-client",
+            directGrantId: "runway-grant",
+            revision: vectors.gatewayRevision,
+          }),
+        }),
+        ServerSettings.layerTest({
+          mcpServers: {
+            gmacko: {
+              enabled: true,
+              transport: {
+                type: "http",
+                url: "https://relay-portal-stg.gmac.io/mcp",
+                headers: [],
+                auth: { type: "oauth", scopes: ["portal:read", "portal:call"] },
+              },
+            },
+          },
+        }),
+        signedIn,
+        ServerSecretStore.layer.pipe(
+          Layer.provide(ServerConfig.layerTest(process.cwd(), directory)),
+        ),
+        Layer.succeed(FetchHttpClient.Fetch, runway.fetch),
+      ]),
+    ),
+  ).pipe(
+    Effect.flatMap((context) => RelayCalls.RelayCalls.pipe(Effect.provide(context))),
+    Effect.map(({ run }) => ({
+      run,
+      reason: (input: GmackoReleaseCallInput) =>
+        run(input).pipe(
+          Effect.flip,
+          Effect.map((error) => error.reason),
+        ),
+      /** What a person's click sends. */
+      confirm: Effect.fnUntraced(function* (call: GmackoReleaseInput) {
+        const prepared = yield* run({ action: "prepare", call });
+        if (prepared.kind !== "confirm") return yield* Effect.die("nothing to confirm");
+        return { action: "confirm", id: prepared.confirmation.id } as const;
+      }),
+    })),
+  );
+  return { ...runway, ...(yield* start), restart: start, directory };
+});
+
+it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (it) => {
+  it.effect("signs both forms of a call and sends a write once, after a person confirms it", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup();
+      expect(yield* t3.reason({ action: "prepare", call: request })).toBe("planFirst");
+      expect(yield* t3.run({ action: "read", call: plan })).toMatchObject({ canRequest: true });
+      yield* t3.run({ action: "read", call: status });
+      expect(yield* t3.reason({ action: "read", call: request })).toBe("confirmAgain");
+      expect(yield* t3.reason({ action: "confirm", id: "made-up" })).toBe("confirmAgain");
+
+      const prepared = yield* t3.run({ action: "prepare", call: request });
+      expect(prepared).toMatchObject({
+        confirmation: {
+          tool: "relay_release_request",
+          values: [
+            { name: "planDigest", value: planDigest },
+            { name: "leg", value: "upload" },
+          ],
+          operationId,
+          mergeSha,
+          machineId: "machine",
+          revision: vectors.gatewayRevision,
+        },
+      });
+      expect(t3.sent.map(({ tool }) => tool)).toEqual([
+        "relay_release_plan",
+        "relay_release_status",
+      ]);
+
+      const late = yield* t3.confirm(request);
+      yield* TestClock.adjust("2 minutes");
+      expect(yield* t3.reason(late)).toBe("confirmAgain");
+
+      t3.state.decision = "pending";
+      const click = yield* t3.confirm(request);
+      const both = yield* Effect.all([t3.run(click), Effect.flip(t3.run(click))], {
+        concurrency: "unbounded",
+      });
+      expect(both).toMatchObject([{ kind: "release" }, { reason: "confirmAgain" }]);
+      yield* t3.run(yield* t3.confirm(callOf("relay_release_reconcile")));
+      expect(t3.sent.map(({ tool }) => tool).slice(2)).toEqual([
+        "relay_release_request",
+        "relay_release_reconcile",
+      ]);
+      expect(yield* t3.reason({ action: "prepare", call: callOf("relay_rollback_request") })).toBe(
+        "rollbackOff",
+      );
+    }),
+  );
+
+  it.effect(
+    "keeps a write unknown after a lost reply, across a restart, and never resends it",
+    () =>
+      Effect.gen(function* () {
+        const t3 = yield* setup();
+        yield* t3.run({ action: "read", call: plan });
+        const [first, second] = [yield* t3.confirm(request), yield* t3.confirm(request)];
+        t3.state.lose = true;
+        expect(yield* t3.run(first)).toEqual({ kind: "unknown", operationId });
+        expect(yield* t3.reason(second)).toBe("alreadySent");
+        t3.state.lose = false;
+
+        const again = yield* t3.restart;
+        // The operation exists but shows no decision, even long after the signature expired. Runway
+        // can't yet say that nothing was requested, so neither does T3.
+        yield* TestClock.adjust("1 day");
+        expect(yield* again.run({ action: "read", call: plan })).toMatchObject({
+          unanswered: true,
+          canRequest: false,
+        });
+        expect(yield* again.reason({ action: "prepare", call: request })).toBe("alreadySent");
+        t3.state.decision = "pending";
+        expect(yield* again.run({ action: "read", call: status })).toMatchObject({
+          unanswered: false,
+        });
+        expect(t3.sent.filter(({ tool }) => tool === "relay_release_request")).toHaveLength(1);
+
+        // A Portal that is down before the request leaves is not a lost reply.
+        t3.state.decision = "none";
+        const click = yield* again.confirm(callOf("relay_release_reconcile"));
+        t3.state.down = true;
+        expect(yield* again.reason(click)).toBe("portalUnavailable");
+        t3.state.down = false;
+        yield* again.confirm(callOf("relay_release_reconcile"));
+        // A refusal the Portal reports is only its word, so the write stays unknown.
+        t3.state.isError = true;
+        expect(
+          yield* again.run(yield* again.confirm(callOf("relay_release_reconcile"))),
+        ).toMatchObject({ kind: "unknown" });
+      }),
+  );
+
+  it.effect("refuses to sign once the machine's own Portal sign-in is another client", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup({ signInClientId: "earlier-client" });
+      expect(yield* t3.reason({ action: "read", call: plan })).toBe("ownPortal");
+      expect(t3.sent).toEqual([]);
+    }),
+  );
+
+  it.effect("never stores, logs, traces or returns a signature", () =>
+    Effect.gen(function* () {
+      const seen: unknown[] = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          seen.push(span);
+          return span;
+        },
+      });
+      const logger = Logger.make(({ message, cause }) => {
+        seen.push(message, Cause.pretty(cause));
+      });
+      const fs = yield* FileSystem.FileSystem;
+      yield* Effect.gen(function* () {
+        const t3 = yield* setup();
+        const files = Effect.gen(function* () {
+          for (const file of yield* fs.readDirectory(t3.directory, { recursive: true })) {
+            const path = `${t3.directory}/${file}`;
+            if ((yield* fs.stat(path)).type === "File") seen.push(yield* fs.readFileString(path));
+          }
+        });
+        seen.push(yield* t3.run({ action: "read", call: plan }));
+        t3.state.lose = true;
+        seen.push(yield* t3.run(yield* t3.confirm(request)));
+        yield* files;
+        seen.push(yield* Effect.exit(t3.run({ action: "read", call: status })));
+        const everything = seen
+          .map((value) =>
+            typeof value === "string"
+              ? value
+              : NodeUtil.inspect(
+                  value instanceof Tracer.NativeSpan
+                    ? [value.name, value.attributes, value.events, value.status]
+                    : value,
+                  { depth: 8 },
+                ),
+          )
+          .join("\n");
+        expect(everything).toContain("RelayCalls.send");
+        expect(everything).toContain('"expiresAt"');
+        expect(t3.sent).toHaveLength(3);
+        for (const { assertions } of t3.sent) {
+          for (const assertion of assertions) {
+            expect(everything).not.toContain(assertion.split(".")[2]);
+          }
+        }
+      }).pipe(Effect.withTracer(tracer), Effect.provide(Logger.layer([logger])));
+    }),
+  );
+});

@@ -32,9 +32,12 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as MachineKeys from "./MachineKeys.ts";
 import * as MachineKeyStore from "./MachineKeyStore.ts";
 import * as RelayEnrollment from "./RelayEnrollment.ts";
+import * as RelayPortal from "./RelayPortal.ts";
+import { signedIn } from "./testing/signedIn.ts";
 
 const DAY = 86_400_000;
 const origin = "https://relay-dummy-stg.gmac.io";
@@ -46,12 +49,18 @@ const profile = {
   projectId: "project",
   accountId: "account",
   directGrantId: "grant",
-  portalGrantId: "portal-grant",
-  gatewayGrantId: "gateway-grant",
-  signInClientId: "sign-in-client",
-  signInGrantId: "sign-in-grant",
+  portalClientId: "portal-client",
+  directClientId: "runway-client",
+  revision: "f".repeat(64),
   tools: ["relay_release_plan"],
   days: 30,
+};
+
+const portalIds = {
+  signInClientId: "own-client",
+  signInGrantId: "sign-in-grant",
+  portalGrantId: "portal-grant",
+  gatewayGrantId: "gateway-grant",
 };
 
 interface Row {
@@ -74,12 +83,27 @@ const codeOf = (message: string) => {
   return `${text.slice(0, 4)}-${text.slice(4)}`;
 };
 
+const ownPortalServer = {
+  enabled: true,
+  transport: {
+    type: "http",
+    url: "https://relay-portal-stg.gmac.io/mcp",
+    headers: [],
+    auth: { type: "oauth", scopes: ["portal:read", "portal:call"] },
+  },
+} as const;
+
 /** Gatekeeper's machine endpoint, from its contract at mono 89affc95cc7358baf4bd92443d9df72cf5a590f4. */
 function gatekeeper(now: () => number) {
   const rows = new Map<string, Row>();
   const used = new Set<unknown>();
   const messages: string[] = [];
-  const state = { reply: undefined as (() => Response) | undefined, loseReply: false, code: "" };
+  const state = {
+    reply: undefined as (() => Response) | undefined,
+    loseReply: false,
+    code: "",
+    ids: () => Response.json(portalIds),
+  };
   const refused = (status = 403, reason?: string) =>
     Response.json(
       { status: "refused", ...(reason ? { reason } : {}) },
@@ -113,11 +137,18 @@ function gatekeeper(now: () => number) {
     expect(exp! - iat!).toBe(op === "enroll" ? 600 : 30);
     if (iat! * 1000 > now()) return refused(403, "time");
     if (op === "enroll") {
-      const { origin: _origin, subjectId, ...claims } = profile;
+      const {
+        origin: _origin,
+        subjectId,
+        portalClientId: _portal,
+        directClientId: _direct,
+        revision: _revision,
+        ...claims
+      } = profile;
       const { replaces, lostKey, ...rest } = extra;
       expect([undefined, true]).toContain(lostKey);
       expect(lostKey && replaces).toBeUndefined();
-      expect(rest).toEqual({ ...claims, sub: subjectId, publicKey });
+      expect(rest).toEqual({ ...claims, ...portalIds, sub: subjectId, publicKey });
       expect(kid).toBe(
         NodeCrypto.createHash("sha256")
           .update(`relay-machine/v2\nstaging\nEdDSA\n${publicKey}`)
@@ -164,8 +195,13 @@ function gatekeeper(now: () => number) {
     return refused();
   };
   const fetch: typeof globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    if (request.url === "https://relay-portal-stg.gmac.io/relay/enrollment-ids") {
+      expect(request.headers.get("authorization")).toBe("Bearer portal-token");
+      return state.ids();
+    }
     if (state.reply) return state.reply();
-    const reply = await answer(new Request(input, init));
+    const reply = await answer(request);
     if (state.loseReply) throw new TypeError("connection lost");
     return reply;
   };
@@ -182,7 +218,7 @@ function gatekeeper(now: () => number) {
 }
 
 // Untraced: a span would record the returned keys, which the leak test searches spans for.
-const setup = Effect.fnUntraced(function* (config = JSON.stringify(profile)) {
+const setup = Effect.fnUntraced(function* (config = JSON.stringify(profile), ownPortal = true) {
   const clock = yield* Clock.Clock;
   yield* TestClock.setTime(1_800_000_000_000);
   const server = gatekeeper(() => clock.currentTimeMillisUnsafe());
@@ -197,7 +233,10 @@ const setup = Effect.fnUntraced(function* (config = JSON.stringify(profile)) {
   const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
   const context = yield* Layer.build(
     RelayEnrollment.layer.pipe(
+      Layer.provide(RelayPortal.layer),
       Layer.provide([
+        ServerSettings.layerTest(ownPortal ? { mcpServers: { gmacko: ownPortalServer } } : {}),
+        signedIn,
         MachineKeys.layer.pipe(
           Layer.provide(
             Layer.succeed(MachineKeyStore.MachineKeyStore, {
@@ -217,6 +256,7 @@ const setup = Effect.fnUntraced(function* (config = JSON.stringify(profile)) {
         ServerSecretStore.layer.pipe(
           Layer.provide(ServerConfig.layerTest(process.cwd(), directory)),
         ),
+        Layer.succeed(FetchHttpClient.Fetch, server.fetch),
         FetchHttpClient.layer.pipe(
           Layer.provide(Layer.succeed(FetchHttpClient.Fetch, server.fetch)),
         ),
@@ -243,11 +283,8 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
     ["unset", ""],
     ["a production address", JSON.stringify({ ...profile, origin: "https://relay-dummy.gmac.io" })],
     ["another domain", JSON.stringify({ ...profile, origin: "https://relay-stg.example.com" })],
-    ["part of the Portal's IDs", JSON.stringify({ ...profile, signInGrantId: undefined })],
-    [
-      "the Portal's grant given as the sign-in",
-      JSON.stringify({ ...profile, signInGrantId: profile.portalGrantId }),
-    ],
+    ["no policy revision", JSON.stringify({ ...profile, revision: undefined })],
+    ["one client for both checks", JSON.stringify({ ...profile, directClientId: "portal-client" })],
   ])("makes and sends nothing with %s", ([, config]) =>
     Effect.gen(function* () {
       const t3 = yield* setup(config);
@@ -399,6 +436,28 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
       yield* t3.act("request");
       expect(new Set(t3.made).size).toBe(4);
       expect(t3.rows.size).toBe(4);
+    }),
+  );
+
+  it.effect("enrolls only through this machine's own Portal connection", () =>
+    Effect.gen(function* () {
+      // A linked machine without its own connection still reaches the shared portal.
+      const shared = yield* setup(undefined, false);
+      expect(yield* shared.reason("request")).toBe("ownPortal");
+      expect([shared.made.length, shared.messages.length]).toEqual([0, 0]);
+
+      const t3 = yield* setup();
+      t3.state.ids = () => Response.json({ ...portalIds, signInClientId: "shared-relay-client" });
+      expect(yield* t3.reason("request")).toBe("ownPortal");
+      for (const [status, expected] of [
+        [401, "portalSignIn"],
+        [409, "portalConsent"],
+        [503, "portalUnavailable"],
+      ] as const) {
+        t3.state.ids = () => new Response("{}", { status });
+        expect(yield* t3.reason("request")).toBe(expected);
+      }
+      expect([t3.made.length, t3.messages.length]).toEqual([0, 0]);
     }),
   );
 

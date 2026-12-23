@@ -1,8 +1,6 @@
 import {
   type GmackoPortalConnectionChange,
   type GmackoPortalInput,
-  type GmackoReleaseInput,
-  type GmackoReleaseResult,
   type GmackoPortalStatus,
   type GmackoPortalToolChange,
   McpOAuthError,
@@ -28,7 +26,6 @@ import * as Settings from "../serverSettings.ts";
 import * as GmackoPortalRelay from "./GmackoPortalRelay.ts";
 import type { PortalToolState } from "./GmackoPortalRelay.ts";
 import * as McpClientPool from "./McpClientPool.ts";
-import * as Runway from "./Runway.ts";
 
 /** One read of the portal agents manage, with changes bound to the same portal and grant. */
 export interface PortalTools extends PortalToolState {
@@ -45,9 +42,6 @@ export interface PortalTools extends PortalToolState {
 export class GmackoPortalAdmin extends Context.Service<
   GmackoPortalAdmin,
   {
-    readonly release: (
-      input: GmackoReleaseInput,
-    ) => Effect.Effect<GmackoReleaseResult, McpOAuthError>;
     readonly manage: (input: GmackoPortalInput) => Effect.Effect<GmackoPortalStatus, McpOAuthError>;
     /** The environment's own portal, or else the account's shared portal through the relay. */
     readonly tools: Effect.Effect<PortalTools, McpOAuthError>;
@@ -168,54 +162,7 @@ const make = Effect.gen(function* () {
     } satisfies PortalTools;
   }).pipe(Effect.withSpan("GmackoPortalAdmin.tools"));
 
-  const registration = Option.getOrUndefined(yield* Effect.serviceOption(Runway.Registration));
-  const release = Effect.fn("GmackoPortalAdmin.release")(function* (input: GmackoReleaseInput) {
-    if (!registration) return yield* unavailable();
-    const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
-    const config = current.mcpServers[GMACKO_SERVER];
-    if (config !== undefined) {
-      const portal = gmackoPortalConnection(config);
-      if (!portal?.enabled) return yield* unavailable();
-      const endpoint = portal.origin + "/mcp";
-      const server = { name: GMACKO_SERVER, transport: config.transport };
-      const catalog = {
-        tools: yield* pool.listTools(server).pipe(Effect.mapError(unavailable)),
-        call: (name: string, args: Record<string, unknown>) =>
-          pool.callTool(server, { name, arguments: args }),
-      };
-      return yield* Runway.invoke(
-        registration,
-        { endpoint },
-        undefined,
-        input,
-        catalog,
-        resolve(endpoint).pipe(
-          Effect.map((live) => sameTransport(live.server.transport, server.transport)),
-          Effect.orElseSucceed(() => false),
-        ),
-      );
-    }
-    if (!relay || !allowsSharedGmackoPortal(current, settings.managedPolicy))
-      return yield* unavailable();
-    const catalog = yield* relay.list;
-    if (!catalog) return yield* unavailable();
-    return yield* Runway.invoke(
-      registration,
-      { grantVersion: catalog.grantVersion },
-      undefined,
-      input,
-      catalog,
-      settings.getSettings.pipe(
-        Effect.map(
-          (live) =>
-            live.mcpServers[GMACKO_SERVER] === undefined &&
-            allowsSharedGmackoPortal(live, settings.managedPolicy),
-        ),
-        Effect.orElseSucceed(() => false),
-      ),
-    );
-  });
-  return GmackoPortalAdmin.of({ manage, tools, release });
+  return GmackoPortalAdmin.of({ manage, tools });
 });
 
 export const layer = Layer.effect(GmackoPortalAdmin, make);

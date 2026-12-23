@@ -72,13 +72,38 @@ export const GmackoReleaseView = Schema.Struct({
 );
 export type GmackoReleaseView = typeof GmackoReleaseView.Type;
 
-export const GmackoReleaseUnknown = Schema.Struct({
+/** What a person must see before a write is signed. The server sends exactly this, once. */
+export const GmackoRelayConfirmation = Schema.Struct({
+  id: Schema.String,
+  tool: Schema.String,
+  effect: Schema.Literals(["write", "destructive"]),
+  values: Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String })),
   operationId,
-  outcome: Schema.Literal("unknown"),
+  /** From the plan the Portal returned. T3 can't check that it belongs to the plan's digest. */
+  mergeSha: Schema.NullOr(mergeSha),
+  machineId: Schema.String,
+  target: Schema.String,
+  revision: Schema.String,
+  expiresAt: NonNegativeInt,
 });
+export type GmackoRelayConfirmation = typeof GmackoRelayConfirmation.Type;
 
-export const GmackoReleaseResult = Schema.Struct({
-  release: Schema.Union([GmackoReleaseView, GmackoReleaseUnknown]),
-  canRequest: Schema.Boolean,
-});
-export type GmackoReleaseResult = typeof GmackoReleaseResult.Type;
+export const GmackoReleaseCallInput = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("read"), call: GmackoReleaseInput }),
+  Schema.Struct({ action: Schema.Literal("prepare"), call: GmackoReleaseInput }),
+  Schema.Struct({ action: Schema.Literal("confirm"), id: Schema.String }),
+]);
+export type GmackoReleaseCallInput = typeof GmackoReleaseCallInput.Type;
+
+export const GmackoReleaseCallResult = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("release"),
+    release: GmackoReleaseView,
+    canRequest: Schema.Boolean,
+    /** A write to this operation was sent and never answered. It must not be sent again. */
+    unanswered: Schema.Boolean,
+  }),
+  Schema.Struct({ kind: Schema.Literal("confirm"), confirmation: GmackoRelayConfirmation }),
+  Schema.Struct({ kind: Schema.Literal("unknown"), operationId }),
+]);
+export type GmackoReleaseCallResult = typeof GmackoReleaseCallResult.Type;

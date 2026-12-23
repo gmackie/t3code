@@ -8,7 +8,7 @@ import {
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import { BobOperationInput, BobConnectionState, BobCoordinationError } from "./bobCoordination.ts";
 import { AgentMcpServers } from "./agentTools.ts";
-import { GmackoReleaseInput, GmackoReleaseResult } from "./gmackoRelease.ts";
+import { GmackoReleaseCallInput, GmackoReleaseCallResult } from "./gmackoRelease.ts";
 import {
   RelayEnrollmentAction,
   RelayEnrollmentError,
@@ -1438,9 +1438,9 @@ const WsRelayEnrollmentActRpc = Rpc.make(WS_METHODS.relayEnrollmentAct, {
 });
 
 const WsAgentToolsGmackoReleaseRpc = Rpc.make(WS_METHODS.agentToolsGmackoRelease, {
-  payload: GmackoReleaseInput,
-  success: GmackoReleaseResult,
-  error: Schema.Union([McpOAuthError, EnvironmentAuthorizationError]),
+  payload: GmackoReleaseCallInput,
+  success: GmackoReleaseCallResult,
+  error: Schema.Union([RelayEnrollmentError, EnvironmentAuthorizationError]),
 });
 
 const WsAgentToolsGmackoPortalRpc = Rpc.make(WS_METHODS.agentToolsGmackoPortal, {

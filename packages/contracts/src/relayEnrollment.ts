@@ -64,6 +64,17 @@ export const RelayEnrollmentFailure = Schema.Literals([
   "unavailable",
   "tooEarly",
   "notActive",
+  "ownPortal",
+  "portalSignIn",
+  "portalConsent",
+  "portalUnavailable",
+  "noRunwayGrant",
+  "noSession",
+  "notAllowed",
+  "planFirst",
+  "rollbackOff",
+  "alreadySent",
+  "confirmAgain",
 ]);
 export type RelayEnrollmentFailure = typeof RelayEnrollmentFailure.Type;
 

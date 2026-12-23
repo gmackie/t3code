@@ -31,12 +31,15 @@ export class MachineKeys extends Context.Service<
   MachineKeys,
   {
     readonly create: Effect.Effect<MachineKey, RelayEnrollmentError>;
-    /** A compact JWS whose header is exactly the key's algorithm, `typ` and `kid`. */
+    /**
+     * A compact JWS whose header is exactly the key's algorithm, `typ` and `kid`. Redacted, because
+     * spans keep what a function returns and a signature is a credential until it expires.
+     */
     readonly sign: (
       kid: string,
       typ: string,
       claims: Readonly<Record<string, unknown>>,
-    ) => Effect.Effect<string, RelayEnrollmentError>;
+    ) => Effect.Effect<Redacted.Redacted<string>, RelayEnrollmentError>;
     readonly remove: (kid: string) => Effect.Effect<void, RelayEnrollmentError>;
   }
 >()("t3/relayEnrollment/MachineKeys") {}
@@ -74,14 +77,13 @@ const makeEd25519 = Effect.gen(function* () {
   ) {
     const stored = yield* store.get(kid);
     if (Option.isNone(stored)) return yield* fail("keyMissing");
-    const message = yield* Jwk.importPkcs8(stored.value, "EdDSA").pipe(
+    return yield* Jwk.importPkcs8(stored.value, "EdDSA").pipe(
       Effect.flatMap((key) =>
         Jws.sign(new TextEncoder().encode(JSON.stringify(claims)), key, { typ, kid }),
       ),
       Effect.provideService(Signature.Signature, signature),
       Effect.mapError(() => fail("storage")),
     );
-    return Redacted.value(message);
   });
 
   return MachineKeys.of({ create, sign, remove: store.remove });

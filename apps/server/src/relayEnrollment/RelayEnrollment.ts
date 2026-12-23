@@ -15,12 +15,14 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as MachineKeys from "./MachineKeys.ts";
+import * as RelayPortal from "./RelayPortal.ts";
 
 const STAGE = "staging";
 const TYP = "relay-machine+jwt";
@@ -42,30 +44,34 @@ const Profile = Schema.Struct({
   workspaceId: Identifier,
   projectId: Identifier,
   accountId: Identifier,
+  /** Runway holds this grant. How a machine learns it is still open, so it is reviewed by hand. */
   directGrantId: Schema.optionalKey(Identifier),
-  portalGrantId: Schema.optionalKey(Identifier),
-  gatewayGrantId: Schema.optionalKey(Identifier),
-  signInClientId: Schema.optionalKey(Identifier),
-  signInGrantId: Schema.optionalKey(Identifier),
+  /** The Portal's and Runway's own clients for Gatekeeper's check, one each for the installation. */
+  portalClientId: Identifier,
+  directClientId: Identifier,
+  /** The policy revision T3's pinned tools were reviewed with. Never read from the Portal. */
+  revision: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
   tools: Schema.Array(Identifier).check(Schema.isMinLength(1)),
   days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })),
 }).check(
-  Schema.makeFilter(
-    ({ directGrantId, portalGrantId, gatewayGrantId, signInClientId, signInGrantId }) => {
-      // The Portal needs all four: its own two grants, and the person's sign-in to it.
-      const portal = [portalGrantId, gatewayGrantId, signInClientId, signInGrantId];
-      return portal.every((id) => id !== undefined)
-        ? new Set([portalGrantId, gatewayGrantId, signInGrantId]).size === 3
-        : portal.every((id) => id === undefined) && directGrantId !== undefined;
-    },
-  ),
+  Schema.makeFilter(({ portalClientId, directClientId }) => portalClientId !== directClientId),
 );
 const decodeProfile = Schema.decodeEffect(Schema.fromJsonString(Profile));
+
+/** What an enrollment was approved for. Relay calls are signed with these, not with later settings. */
+const Identity = Schema.Struct({
+  person: Schema.String,
+  agentId: Schema.String,
+  signInClientId: Schema.String,
+  portalGrantId: Schema.String,
+  directGrantId: Schema.NullOr(Schema.String),
+});
 
 const Stored = Schema.Struct({
   request: Schema.NullOr(
     Schema.Struct({
       kid: Schema.String,
+      identity: Identity,
       status: Schema.Literals(["pending", "declined", "expired", "revoked"]),
       /** Kept so that a lost reply is retried with the same message, even after a restart. */
       message: Schema.String,
@@ -79,6 +85,7 @@ const Stored = Schema.Struct({
   access: Schema.NullOr(
     Schema.Struct({
       kid: Schema.String,
+      identity: Identity,
       status: Schema.Literals(["active", "expired", "revoked"]),
       tools: Schema.Array(Schema.String),
       validUntil: Schema.Int,
@@ -130,6 +137,22 @@ function confirmationCode(digestHex: string): string {
   return `${characters.slice(0, 4)}-${characters.slice(4)}`;
 }
 
+/** Everything needed to sign a relay call, except the key. For the server only. */
+export interface RelayGrant {
+  readonly kid: string;
+  readonly machineId: string;
+  readonly sessionId: string;
+  readonly tools: ReadonlyArray<string>;
+  readonly person: string;
+  readonly agentId: string;
+  readonly signInClientId: string;
+  readonly portalClientId: string;
+  readonly portalGrantId: string;
+  readonly directClientId: string;
+  readonly directGrantId: string;
+  readonly revision: string;
+}
+
 /**
  * This machine's own relay enrollment: it asks, a person approves in Gatekeeper. Agents get no
  * tool for it, because enrolling a machine is that person's decision.
@@ -142,6 +165,8 @@ export class RelayEnrollment extends Context.Service<
     readonly act: (
       input: RelayEnrollmentAction,
     ) => Effect.Effect<RelayEnrollmentState, RelayEnrollmentError>;
+    /** The access and session a relay call is signed under. Fails with why there is none. */
+    readonly grant: Effect.Effect<RelayGrant, RelayEnrollmentError>;
   }
 >()("t3/relayEnrollment/RelayEnrollment") {}
 
@@ -167,10 +192,12 @@ const make = Effect.gen(function* () {
     return RelayEnrollment.of({
       get: Effect.succeed(null),
       act: Effect.fn("RelayEnrollment.act")(() => Effect.fail(fail("off"))),
+      grant: Effect.fail(fail("off")),
     });
   }
 
   const keys = yield* MachineKeys.MachineKeys;
+  const portal = yield* RelayPortal.RelayPortal;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const http = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
@@ -233,13 +260,13 @@ const make = Effect.gen(function* () {
   });
 
   const post = Effect.fn("RelayEnrollment.post")(function* <A>(
-    message: string,
+    message: Redacted.Redacted<string>,
     reply: Schema.ConstraintDecoder<A>,
   ) {
     const { status, date, body } = yield* http
       .execute(
         HttpClientRequest.post(audience).pipe(
-          HttpClientRequest.bodyText(message, "application/jose"),
+          HttpClientRequest.bodyText(Redacted.value(message), "application/jose"),
         ),
       )
       .pipe(
@@ -317,6 +344,7 @@ const make = Effect.gen(function* () {
       request: null,
       access: {
         kid: request.kid,
+        identity: request.identity,
         status: "active",
         tools,
         validUntil,
@@ -335,7 +363,7 @@ const make = Effect.gen(function* () {
     if (request?.status !== "pending") return state;
     const now = yield* Clock.currentTimeMillis;
     if (request.delivered || request.expiresAt <= now) return yield* checkRequest(state, request);
-    return yield* post(request.message, EnrollReply).pipe(
+    return yield* post(Redacted.make(request.message), EnrollReply).pipe(
       Effect.flatMap(({ code }) =>
         save({
           ...state,
@@ -396,26 +424,43 @@ const make = Effect.gen(function* () {
     const replaces = access?.status === "active" && !access.keyMissing ? access : null;
     if (replaces !== null && now < replaces.renewFrom) return yield* fail("tooEarly");
 
-    const { origin: _origin, subjectId, ...claims } = profile;
+    const { subjectId, agentId, workspaceId, projectId, accountId, directGrantId, tools, days } =
+      profile;
+    const ids = yield* portal.enrollmentIds;
     // The key and the message are both stored before anything is sent, so a crash can lose neither.
     const { kid, publicKey } = yield* keys.create;
     const saved = yield* Effect.gen(function* () {
-      const { message, expiresAt } = yield* sign(
+      const { message: signed, expiresAt } = yield* sign(
         kid,
         "enroll",
         {
-          ...claims,
           sub: subjectId,
           publicKey,
+          agentId,
+          workspaceId,
+          projectId,
+          accountId,
+          tools,
+          days,
+          ...ids,
+          ...(directGrantId === undefined ? {} : { directGrantId }),
           ...(replaces === null ? {} : { replaces: replaces.kid }),
           ...(lostKey ? { lostKey: true } : {}),
         },
         REQUEST_SECONDS,
       );
+      const message = Redacted.value(signed);
       return yield* save({
         ...state,
         request: {
           kid,
+          identity: {
+            person: subjectId,
+            agentId,
+            signInClientId: ids.signInClientId,
+            portalGrantId: ids.portalGrantId,
+            directGrantId: directGrantId ?? null,
+          },
           status: "pending",
           message,
           code: confirmationCode(yield* sha256(message)),
@@ -554,7 +599,30 @@ const make = Effect.gen(function* () {
     } satisfies RelayEnrollmentState;
   });
 
+  const grant = Effect.gen(function* () {
+    const access = yield* activeAccess(yield* load);
+    if (access.keyMissing) return yield* fail("keyMissing");
+    const { session } = access;
+    if (session === null || session.expiresAt <= (yield* Clock.currentTimeMillis)) {
+      return yield* fail("noSession");
+    }
+    const { directGrantId } = access.identity;
+    if (directGrantId === null) return yield* fail("noRunwayGrant");
+    return {
+      ...access.identity,
+      directGrantId,
+      kid: access.kid,
+      machineId,
+      sessionId: session.id,
+      tools: access.tools,
+      portalClientId: profile.portalClientId,
+      directClientId: profile.directClientId,
+      revision: profile.revision,
+    } satisfies RelayGrant;
+  }).pipe(Effect.withSpan("RelayEnrollment.grant"));
+
   return RelayEnrollment.of({
+    grant,
     get: load.pipe(Effect.flatMap(view), Effect.withSpan("RelayEnrollment.get")),
     act: Effect.fn("RelayEnrollment.act")(function* ({ action }) {
       yield* Effect.annotateCurrentSpan({ "relay_enrollment.action": action });

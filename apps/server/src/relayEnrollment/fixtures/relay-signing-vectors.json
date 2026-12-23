@@ -1,0 +1,116 @@
+{
+  "note": "Test values only, from dummy IDs. Never an installed or approved revision.",
+  "gatewayRevision": "f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b",
+  "person": "principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer",
+  "keys": [
+    {
+      "algorithm": "EdDSA",
+      "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+      "kid": "e13998f89b0225b6ed6ee750e4a2356d2216d14733de3f93a3ac5d6ed302166b"
+    },
+    {
+      "algorithm": "ES256",
+      "publicKey": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEXx_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5oA",
+      "kid": "113516565d84d3241a3f36aedb7b647e43551748878b4c238553ba9aa04c9735"
+    }
+  ],
+  "code": {
+    "message": "eyJhbGciOiJFZERTQSJ9.eyJvcCI6ImVucm9sbCJ9.c2lnbmF0dXJl",
+    "code": "4J82-ZYGW"
+  },
+  "list": {
+    "path": "/relay/v1/tools/list",
+    "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b\"}}",
+    "requestDigest": "a83c131d0eefdb87ca52e8d45ee2ce6ff578e4fea39e538568350e89f71e1c94"
+  },
+  "calls": [
+    {
+      "tool": "relay_release_plan",
+      "effect": "read",
+      "arguments": {
+        "mergeSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "stage": "staging"
+      },
+      "portal": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.plan\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b\",\"tool\":\"runway__relay_release_plan\",\"effect\":\"read\",\"arguments\":{\"mergeSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"stage\":\"staging\"}}}",
+        "requestDigest": "c197172d877a094e3d0f6748cb2b8d36675a0d58c2f12636632e4f217f1f9955"
+      },
+      "runway": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.plan\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b\",\"tool\":\"relay_release_plan\",\"effect\":\"read\",\"arguments\":{\"mergeSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"stage\":\"staging\"}}}",
+        "requestDigest": "dbc4b3a8bd045cce3e173a0516ad8b6150c8210f36e6732e364c90d0f6c0f66f"
+      }
+    },
+    {
+      "tool": "relay_release_status",
+      "effect": "read",
+      "arguments": {
+        "operationId": "operation:relay-1111111111111111111111111111111111111111111111111111111111111111:upload:1"
+      },
+      "portal": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.status\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b\",\"tool\":\"runway__relay_release_status\",\"effect\":\"read\",\"arguments\":{\"operationId\":\"operation:relay-1111111111111111111111111111111111111111111111111111111111111111:upload:1\"}}}",
+        "requestDigest": "ac35f5554fbb9993e53b690a2c4269a0ec6da7da75bcb4c854be33ab3f28ec17"
+      },
+      "runway": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.status\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b\",\"tool\":\"relay_release_status\",\"effect\":\"read\",\"arguments\":{\"operationId\":\"operation:relay-1111111111111111111111111111111111111111111111111111111111111111:upload:1\"}}}",
+        "requestDigest": "7a003dee052097a3a40ac5a42b0daf65dec6fab00f58937c534fa90e4bfe6173"
+      }
+    },
+    {
+      "tool": "relay_release_request",
+      "effect": "write",
+      "arguments": {
+        "planDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "leg": "upload"
+      },
+      "portal": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.request\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b\",\"tool\":\"runway__relay_release_request\",\"effect\":\"write\",\"arguments\":{\"planDigest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"leg\":\"upload\"}}}",
+        "requestDigest": "bfd491ac1e86a5eadf55cc865f399c96bac812e489135dd1495f07be7d9d028c"
+      },
+      "runway": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.request\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b\",\"tool\":\"relay_release_request\",\"effect\":\"write\",\"arguments\":{\"planDigest\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"leg\":\"upload\"}}}",
+        "requestDigest": "f95d9bda5d69920fd77884e3758e6de57c089ae5763fa269dce82dde8f60058a"
+      }
+    },
+    {
+      "tool": "relay_release_reconcile",
+      "effect": "write",
+      "arguments": {
+        "operationId": "operation:relay-1111111111111111111111111111111111111111111111111111111111111111:upload:1"
+      },
+      "portal": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.reconcile\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b\",\"tool\":\"runway__relay_release_reconcile\",\"effect\":\"write\",\"arguments\":{\"operationId\":\"operation:relay-1111111111111111111111111111111111111111111111111111111111111111:upload:1\"}}}",
+        "requestDigest": "30dc4b7b58bb12547298338efcd1400bf9f15df4b455f6592d4d0815bc04c7b5"
+      },
+      "runway": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.release.reconcile\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b\",\"tool\":\"relay_release_reconcile\",\"effect\":\"write\",\"arguments\":{\"operationId\":\"operation:relay-1111111111111111111111111111111111111111111111111111111111111111:upload:1\"}}}",
+        "requestDigest": "ba440c8e23efeede2f7e8f0fc272a6a726d33850dbebf0cdcdce85e78fb3afd5"
+      }
+    },
+    {
+      "tool": "relay_rollback_request",
+      "effect": "destructive",
+      "arguments": {
+        "deploymentId": "deployment-3",
+        "versionId": "version-2"
+      },
+      "portal": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.rollback.request\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b\",\"tool\":\"runway__relay_rollback_request\",\"effect\":\"destructive\",\"arguments\":{\"deploymentId\":\"deployment-3\",\"versionId\":\"version-2\"}}}",
+        "requestDigest": "ef725de7c976bcd9481b6c3e0ebc856bb21ea1e7fab68cf5eddc8b8655ddfc15"
+      },
+      "runway": {
+        "path": "/access/v1/evaluation",
+        "body": "{\"subject\":{\"type\":\"identity\",\"id\":\"principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:maintainer\"},\"action\":{\"name\":\"runway.relay.rollback.request\"},\"resource\":{\"type\":\"gatekeeper-resource\",\"id\":\"worker:gmacko-relay:staging\"},\"context\":{\"gatewayRevision\":\"f98c45d8935f555b8c3f559147d48fea3333e8d88f0fcb1a76576ed8f802fe9b\",\"tool\":\"relay_rollback_request\",\"effect\":\"destructive\",\"arguments\":{\"deploymentId\":\"deployment-3\",\"versionId\":\"version-2\"}}}",
+        "requestDigest": "b7558e07fae7b24bf57cc97e3cbbe4da8160b37742c26090de49032c4537b7b9"
+      }
+    }
+  ]
+}
