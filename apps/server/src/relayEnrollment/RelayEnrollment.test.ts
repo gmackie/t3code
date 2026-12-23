@@ -94,7 +94,7 @@ const ownPortalServer = {
   },
 } as const;
 
-/** Gatekeeper's machine endpoint, from its contract at mono 89affc95cc7358baf4bd92443d9df72cf5a590f4. */
+/** Gatekeeper's machine endpoint, from its contract at mono 9fb39628d1ec909b2359832776ed62bc9ce9cedb. */
 function gatekeeper(now: () => number) {
   const rows = new Map<string, Row>();
   const used = new Set<unknown>();

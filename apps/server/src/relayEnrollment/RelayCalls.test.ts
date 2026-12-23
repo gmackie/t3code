@@ -25,7 +25,7 @@ import { decodeProtectedHeader, importJWK, jwtVerify } from "jose";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-// Gatekeeper's published values, mono 4c9fa8fb93fb7911006275fc8a4b40e0575c01ad.
+// Gatekeeper's published values, mono 9fb39628d1ec909b2359832776ed62bc9ce9cedb.
 import vectors from "./fixtures/relay-signing-vectors.json" with { type: "json" };
 import * as MachineKeys from "./MachineKeys.ts";
 import * as MachineKeyStore from "./MachineKeyStore.ts";
