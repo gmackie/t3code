@@ -48,7 +48,6 @@ const profile = {
   workspaceId: "workspace",
   projectId: "project",
   accountId: "account",
-  directGrantId: "grant",
   portalClientId: "portal-client",
   directClientId: "runway-client",
   revision: "f".repeat(64),
@@ -143,8 +142,9 @@ function gatekeeper(now: () => number) {
         portalClientId: _portal,
         directClientId: _direct,
         revision: _revision,
-        ...claims
+        ...reviewed
       } = profile;
+      const claims = { ...reviewed, directGrantId: "grant" };
       const { replaces, lostKey, ...rest } = extra;
       expect([undefined, true]).toContain(lostKey);
       expect(lostKey && replaces).toBeUndefined();
@@ -218,7 +218,10 @@ function gatekeeper(now: () => number) {
 }
 
 // Untraced: a span would record the returned keys, which the leak test searches spans for.
-const setup = Effect.fnUntraced(function* (config = JSON.stringify(profile), ownPortal = true) {
+const setup = Effect.fnUntraced(function* (
+  config = JSON.stringify(profile),
+  options: { readonly ownPortal?: boolean; readonly runway?: boolean } = {},
+) {
   const clock = yield* Clock.Clock;
   yield* TestClock.setTime(1_800_000_000_000);
   const server = gatekeeper(() => clock.currentTimeMillisUnsafe());
@@ -235,7 +238,9 @@ const setup = Effect.fnUntraced(function* (config = JSON.stringify(profile), own
     RelayEnrollment.layer.pipe(
       Layer.provide(RelayPortal.layer),
       Layer.provide([
-        ServerSettings.layerTest(ownPortal ? { mcpServers: { gmacko: ownPortalServer } } : {}),
+        ServerSettings.layerTest(
+          options.ownPortal !== false ? { mcpServers: { gmacko: ownPortalServer } } : {},
+        ),
         signedIn,
         MachineKeys.layer.pipe(
           Layer.provide(
@@ -269,13 +274,19 @@ const setup = Effect.fnUntraced(function* (config = JSON.stringify(profile), own
     ),
   );
   const service = yield* RelayEnrollment.RelayEnrollment.pipe(Effect.provide(context));
-  const act = (action: RelayEnrollmentAction["action"]) => service.act({ action });
-  const reason = (action: RelayEnrollmentAction["action"]) =>
+  type Action = Exclude<RelayEnrollmentAction["action"], "saveRunway">;
+  const act = (action: Action) => service.act({ action });
+  const reason = (action: Action) =>
     act(action).pipe(
       Effect.flip,
       Effect.map((error) => error.reason),
     );
-  return { ...server, keys, made, store, directory, get: service.get, act, reason };
+  const saveRunway = (directClientId: string, directGrantId: string) =>
+    service.act({ action: "saveRunway", directClientId, directGrantId });
+  if (options.runway !== false && config !== "") {
+    yield* saveRunway("runway-client", "grant").pipe(Effect.ignore);
+  }
+  return { ...server, keys, made, store, directory, get: service.get, act, reason, saveRunway };
 });
 
 it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollment", (it) => {
@@ -311,7 +322,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
       const fs = yield* FileSystem.FileSystem;
       yield* Effect.gen(function* () {
         const t3 = yield* setup();
-        const record = (action: RelayEnrollmentAction["action"]) =>
+        const record = (action: Parameters<typeof t3.act>[0]) =>
           t3.act(action).pipe(
             Effect.exit,
             Effect.tap((exit) =>
@@ -442,7 +453,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
   it.effect("enrolls only through this machine's own Portal connection", () =>
     Effect.gen(function* () {
       // A linked machine without its own connection still reaches the shared portal.
-      const shared = yield* setup(undefined, false);
+      const shared = yield* setup(undefined, { ownPortal: false });
       expect(yield* shared.reason("request")).toBe("ownPortal");
       expect([shared.made.length, shared.messages.length]).toEqual([0, 0]);
 
@@ -458,6 +469,24 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
         expect(yield* t3.reason("request")).toBe(expected);
       }
       expect([t3.made.length, t3.messages.length]).toEqual([0, 0]);
+    }),
+  );
+
+  it.effect("asks only with Runway's IDs, copied for the Runway this machine was set up for", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup(undefined, { runway: false });
+      expect(yield* t3.reason("request")).toBe("noRunwayGrant");
+      for (const [clientId, grantId] of [
+        ["portal-client", "grant"],
+        ["runway-client", "not an ID"],
+      ] as const) {
+        expect((yield* Effect.flip(t3.saveRunway(clientId, grantId))).reason).toBe(
+          "runwayMismatch",
+        );
+      }
+      expect([t3.made.length, t3.messages.length]).toEqual([0, 0]);
+      expect((yield* t3.saveRunway("runway-client", "grant"))?.runwayGrantId).toBe("grant");
+      expect((yield* t3.act("request"))?.request?.status).toBe("pending");
     }),
   );
 

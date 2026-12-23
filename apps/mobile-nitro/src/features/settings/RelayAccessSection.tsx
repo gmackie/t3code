@@ -14,7 +14,7 @@ import { useMessages } from "../../i18n/messages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
-import { ActionRow, ConfirmRow, TextBlock } from "./controls.tsx";
+import { ActionRow, ConfirmRow, FieldRow, TextBlock } from "./controls.tsx";
 
 const icons = {
   refresh: "arrow.clockwise",
@@ -24,7 +24,7 @@ const icons = {
   openSession: "play",
   endSession: "stop",
   revoke: "trash",
-} as const satisfies Record<RelayEnrollmentAction["action"], string>;
+} as const satisfies Record<Exclude<RelayEnrollmentAction["action"], "saveRunway">, string>;
 
 /** This machine's own relay enrollment. Hidden while the machine has none configured. */
 export function RelayAccessSection(props: { readonly environmentId: EnvironmentId }) {
@@ -47,13 +47,13 @@ export function RelayAccessSection(props: { readonly environmentId: EnvironmentI
   }
   const ui = relayEnrollmentPresentation(state, m);
 
-  const run = async (action: RelayEnrollmentAction["action"]) => {
-    setBusy(action);
+  const run = async (input: RelayEnrollmentAction) => {
+    setBusy(input.action);
     setFailed(null);
     const outcome = await runAtomCommand(
       appAtomRegistry,
       serverEnvironment.relayEnrollmentAct,
-      { environmentId, input: { action } },
+      { environmentId, input },
       { reportFailure: false },
     );
     setBusy(null);
@@ -86,7 +86,7 @@ export function RelayAccessSection(props: { readonly environmentId: EnvironmentI
                 confirmTitle={ui.confirmRevoke.title}
                 disabled={busy !== null}
                 destructive
-                onConfirm={() => void run(action)}
+                onConfirm={() => void run({ action })}
               />
             ) : (
               <ActionRow
@@ -95,11 +95,56 @@ export function RelayAccessSection(props: { readonly environmentId: EnvironmentI
                 title={label}
                 busy={busy === action}
                 disabled={busy !== null}
-                onPress={() => void run(action)}
+                onPress={() => void run({ action })}
               />
             ),
           )
         : null}
+      {allowed ? (
+        <RunwayIds
+          key={ui.runway.saved}
+          ui={ui.runway}
+          busy={busy !== null}
+          save={(ids) => void run({ action: "saveRunway", ...ids })}
+        />
+      ) : null}
     </GroupedSection>
+  );
+}
+
+function RunwayIds(props: {
+  readonly ui: ReturnType<typeof relayEnrollmentPresentation>["runway"];
+  readonly busy: boolean;
+  readonly save: (ids: { readonly directClientId: string; readonly directGrantId: string }) => void;
+}) {
+  const { ui, busy, save } = props;
+  const [editing, setEditing] = useState(ui.saved === null);
+  const [clientId, setClientId] = useState("");
+  const [grantId, setGrantId] = useState("");
+  if (!editing) {
+    return (
+      <>
+        <TextBlock title={ui.title} lines={[ui.saved]} />
+        <ActionRow
+          icon="pencil"
+          title={ui.change}
+          disabled={busy}
+          onPress={() => setEditing(true)}
+        />
+      </>
+    );
+  }
+  return (
+    <>
+      <TextBlock title={ui.title} lines={[ui.help]} />
+      <FieldRow placeholder={ui.clientLabel} defaultValue="" onChange={setClientId} />
+      <FieldRow placeholder={ui.grantLabel} defaultValue="" onChange={setGrantId} />
+      <ActionRow
+        icon="checkmark.circle"
+        title={ui.save}
+        disabled={busy || !clientId.trim() || !grantId.trim()}
+        onPress={() => save({ directClientId: clientId.trim(), directGrantId: grantId.trim() })}
+      />
+    </>
   );
 }

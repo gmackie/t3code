@@ -137,7 +137,7 @@ describe("Relay release tracker", () => {
     return { sent, tracker };
   };
   const found = (view: GmackoReleaseView, canRequest = false, unanswered = false) =>
-    ({ kind: "release", release: view, canRequest, unanswered }) as const;
+    ({ kind: "release", release: view, canRequest, unanswered, nothingRequested: false }) as const;
 
   it("sends a request only after a person confirms what the machine will sign", async () => {
     const view = release("1");
@@ -200,6 +200,15 @@ describe("Relay release tracker", () => {
     await tracker.lookup(view.mergeSha);
     expect(tracker.snapshot()).toMatchObject({ phase: "unknown", view });
     expect(releasePresentation(tracker.snapshot(), mFallback).canRequest).toBe(false);
+  });
+
+  it("credits Runway when it reports that nothing was requested", async () => {
+    const view = release("5");
+    const { tracker } = tracked(() => ({ ...found(view), nothingRequested: true }));
+    await tracker.lookup(view.operationId);
+    expect(releasePresentation(tracker.snapshot(), mFallback).notice).toContain(
+      "Runway reports that nothing was requested",
+    );
   });
 
   it("drops an older revision and copies a review ID only while a fresh read still returns it", async () => {

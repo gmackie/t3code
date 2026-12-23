@@ -34,22 +34,31 @@ export const RelayEnrollmentState = Schema.NullOr(
     machineId: Schema.String,
     request: Schema.NullOr(RelayEnrollmentRequest),
     access: Schema.NullOr(RelayEnrollmentAccess),
+    /** Runway's grant for this person, as they copied it from Runway's page. Not a secret. */
+    runwayGrantId: Schema.NullOr(Schema.String),
     checkedAt: Schema.NullOr(NonNegativeInt),
   }),
 );
 export type RelayEnrollmentState = typeof RelayEnrollmentState.Type;
 
-export const RelayEnrollmentAction = Schema.Struct({
-  action: Schema.Literals([
-    "refresh",
-    "request",
-    "replaceKey",
-    "cancel",
-    "openSession",
-    "endSession",
-    "revoke",
-  ]),
-});
+export const RelayEnrollmentAction = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literals([
+      "refresh",
+      "request",
+      "replaceKey",
+      "cancel",
+      "openSession",
+      "endSession",
+      "revoke",
+    ]),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("saveRunway"),
+    directClientId: Schema.String.check(Schema.isMaxLength(128)),
+    directGrantId: Schema.String.check(Schema.isMaxLength(128)),
+  }),
+]);
 export type RelayEnrollmentAction = typeof RelayEnrollmentAction.Type;
 
 export const RelayEnrollmentFailure = Schema.Literals([
@@ -69,6 +78,8 @@ export const RelayEnrollmentFailure = Schema.Literals([
   "portalConsent",
   "portalUnavailable",
   "noRunwayGrant",
+  "runwayMismatch",
+  "signInChanged",
   "noSession",
   "notAllowed",
   "planFirst",

@@ -44,8 +44,6 @@ const Profile = Schema.Struct({
   workspaceId: Identifier,
   projectId: Identifier,
   accountId: Identifier,
-  /** Runway holds this grant. How a machine learns it is still open, so it is reviewed by hand. */
-  directGrantId: Schema.optionalKey(Identifier),
   /** The Portal's and Runway's own clients for Gatekeeper's check, one each for the installation. */
   portalClientId: Identifier,
   directClientId: Identifier,
@@ -63,11 +61,17 @@ const Identity = Schema.Struct({
   person: Schema.String,
   agentId: Schema.String,
   signInClientId: Schema.String,
+  signInGrantId: Schema.String,
   portalGrantId: Schema.String,
-  directGrantId: Schema.NullOr(Schema.String),
+  directGrantId: Schema.String,
 });
 
+const RunwayIds = Schema.Struct({ directClientId: Identifier, directGrantId: Identifier });
+const decodeRunwayIds = Schema.decodeUnknownEffect(RunwayIds);
+
 const Stored = Schema.Struct({
+  /** Runway holds this grant. T3 has no sign-in to Runway, so a person copies the IDs over. */
+  runway: Schema.NullOr(RunwayIds),
   request: Schema.NullOr(
     Schema.Struct({
       kid: Schema.String,
@@ -146,6 +150,7 @@ export interface RelayGrant {
   readonly person: string;
   readonly agentId: string;
   readonly signInClientId: string;
+  readonly signInGrantId: string;
   readonly portalClientId: string;
   readonly portalGrantId: string;
   readonly directClientId: string;
@@ -216,7 +221,8 @@ const make = Effect.gen(function* () {
   const load = secrets.get(stateName).pipe(
     Effect.flatMap(
       Option.match({
-        onNone: () => Effect.succeed<Stored>({ request: null, access: null, checkedAt: null }),
+        onNone: () =>
+          Effect.succeed<Stored>({ runway: null, request: null, access: null, checkedAt: null }),
         onSome: (bytes) => decodeStored(new TextDecoder().decode(bytes)),
       }),
     ),
@@ -341,6 +347,7 @@ const make = Effect.gen(function* () {
     }
     const { tools, validUntil, renewFrom } = reply;
     const next = yield* save({
+      ...state,
       request: null,
       access: {
         kid: request.kid,
@@ -424,8 +431,11 @@ const make = Effect.gen(function* () {
     const replaces = access?.status === "active" && !access.keyMissing ? access : null;
     if (replaces !== null && now < replaces.renewFrom) return yield* fail("tooEarly");
 
-    const { subjectId, agentId, workspaceId, projectId, accountId, directGrantId, tools, days } =
-      profile;
+    const { subjectId, agentId, workspaceId, projectId, accountId, tools, days } = profile;
+    // Without Runway's grant Gatekeeper would approve access that can't complete a call.
+    if (state.runway?.directClientId !== profile.directClientId)
+      return yield* fail("noRunwayGrant");
+    const { directGrantId } = state.runway;
     const ids = yield* portal.enrollmentIds;
     // The key and the message are both stored before anything is sent, so a crash can lose neither.
     const { kid, publicKey } = yield* keys.create;
@@ -443,7 +453,7 @@ const make = Effect.gen(function* () {
           tools,
           days,
           ...ids,
-          ...(directGrantId === undefined ? {} : { directGrantId }),
+          directGrantId,
           ...(replaces === null ? {} : { replaces: replaces.kid }),
           ...(lostKey ? { lostKey: true } : {}),
         },
@@ -458,8 +468,9 @@ const make = Effect.gen(function* () {
             person: subjectId,
             agentId,
             signInClientId: ids.signInClientId,
+            signInGrantId: ids.signInGrantId,
             portalGrantId: ids.portalGrantId,
-            directGrantId: directGrantId ?? null,
+            directGrantId,
           },
           status: "pending",
           message,
@@ -554,8 +565,19 @@ const make = Effect.gen(function* () {
       : next;
   });
 
+  const saveRunway = Effect.fn("RelayEnrollment.saveRunway")(function* (
+    state: Stored,
+    input: Readonly<Record<string, unknown>>,
+  ) {
+    const runway = yield* decodeRunwayIds(input).pipe(
+      Effect.mapError(() => fail("runwayMismatch")),
+    );
+    if (runway.directClientId !== profile.directClientId) return yield* fail("runwayMismatch");
+    return yield* save({ ...state, runway });
+  });
+
   const actions: Record<
-    RelayEnrollmentAction["action"],
+    Exclude<RelayEnrollmentAction["action"], "saveRunway">,
     (state: Stored) => Effect.Effect<Stored, RelayEnrollmentError>
   > = {
     refresh: (state) => settleRequest(state).pipe(Effect.flatMap(settleAccess)),
@@ -568,6 +590,7 @@ const make = Effect.gen(function* () {
   };
 
   const view = Effect.fn("RelayEnrollment.view")(function* ({
+    runway,
     request,
     access,
     checkedAt,
@@ -595,6 +618,7 @@ const make = Effect.gen(function* () {
             : null,
         keyMissing: access.keyMissing,
       },
+      runwayGrantId: runway?.directGrantId ?? null,
       checkedAt,
     } satisfies RelayEnrollmentState;
   });
@@ -606,11 +630,8 @@ const make = Effect.gen(function* () {
     if (session === null || session.expiresAt <= (yield* Clock.currentTimeMillis)) {
       return yield* fail("noSession");
     }
-    const { directGrantId } = access.identity;
-    if (directGrantId === null) return yield* fail("noRunwayGrant");
     return {
       ...access.identity,
-      directGrantId,
       kid: access.kid,
       machineId,
       sessionId: session.id,
@@ -624,10 +645,12 @@ const make = Effect.gen(function* () {
   return RelayEnrollment.of({
     grant,
     get: load.pipe(Effect.flatMap(view), Effect.withSpan("RelayEnrollment.get")),
-    act: Effect.fn("RelayEnrollment.act")(function* ({ action }) {
-      yield* Effect.annotateCurrentSpan({ "relay_enrollment.action": action });
+    act: Effect.fn("RelayEnrollment.act")(function* (input) {
+      yield* Effect.annotateCurrentSpan({ "relay_enrollment.action": input.action });
       return yield* load.pipe(
-        Effect.flatMap(actions[action]),
+        Effect.flatMap((state) =>
+          input.action === "saveRunway" ? saveRunway(state, input) : actions[input.action](state),
+        ),
         Effect.flatMap(view),
         oneAtATime.withPermits(1),
       );

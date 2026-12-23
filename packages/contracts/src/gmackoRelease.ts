@@ -102,6 +102,8 @@ export const GmackoReleaseCallResult = Schema.Union([
     canRequest: Schema.Boolean,
     /** A write to this operation was sent and never answered. It must not be sent again. */
     unanswered: Schema.Boolean,
+    /** An unanswered write never arrived, by Runway's own clock and record. */
+    nothingRequested: Schema.Boolean,
   }),
   Schema.Struct({ kind: Schema.Literal("confirm"), confirmation: GmackoRelayConfirmation }),
   Schema.Struct({ kind: Schema.Literal("unknown"), operationId }),

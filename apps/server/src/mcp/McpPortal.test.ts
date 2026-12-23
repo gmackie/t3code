@@ -552,7 +552,13 @@ it.effect("sends an agent's relay write only after the person approves it in the
               expiresAt: 1,
             },
           } as const)
-        : ({ kind: "release", release, canRequest: false, unanswered: false } as const);
+        : ({
+            kind: "release",
+            release,
+            canRequest: false,
+            unanswered: false,
+            nothingRequested: false,
+          } as const);
     });
   const own: ResolvedMcpServer = {
     name: "gmacko",

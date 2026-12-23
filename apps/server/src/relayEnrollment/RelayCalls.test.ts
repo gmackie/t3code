@@ -70,7 +70,16 @@ it("builds the exact bytes in Gatekeeper's test vectors, whatever order the call
 /** The staging Portal, which sees exactly one request carry signatures. */
 function portal(publicKey: () => string, now: () => number) {
   const sent: { readonly tool: string; readonly assertions: readonly [string, string] }[] = [];
-  const state = { ahead: 0, lose: false, down: false, decision: "none", mergeSha, isError: false };
+  const state = {
+    signInGrantId: "sign-in-grant",
+    execution: "planned",
+    ahead: 0,
+    lose: false,
+    down: false,
+    decision: "none",
+    mergeSha,
+    isError: false,
+  };
   const used = new Set<unknown>();
   const verify = async (assertion: string, form: "portal" | "runway", tool: string) => {
     expect(assertion.length).toBeLessThanOrEqual(4096);
@@ -99,6 +108,14 @@ function portal(publicKey: () => string, now: () => number) {
   };
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const incoming = new Request(input, init);
+    if (incoming.url === "https://relay-portal-stg.gmac.io/relay/enrollment-ids") {
+      return Response.json({
+        signInClientId: "own-client",
+        signInGrantId: state.signInGrantId,
+        portalGrantId: "portal-grant",
+        gatewayGrantId: "gateway-grant",
+      });
+    }
     expect(incoming.url).toBe("https://relay-portal-stg.gmac.io/mcp");
     expect(incoming.redirect).toBe("error");
     expect(incoming.headers.get("authorization")).toBe("Bearer portal-token");
@@ -142,7 +159,7 @@ function portal(publicKey: () => string, now: () => number) {
         revision: 1,
         observedAt: now() + state.ahead,
         decision: state.decision,
-        execution: "planned",
+        execution: state.execution,
         delivery: "pending",
         ...(tool === "relay_release_plan" ? args : {}),
       },
@@ -191,6 +208,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly signInClientId?: 
             tools: vectors.calls.map(({ tool }) => tool),
             person: vectors.person,
             agentId: "agent",
+            signInGrantId: "sign-in-grant",
             signInClientId: options.signInClientId ?? "own-client",
             portalClientId: "portal-client",
             portalGrantId: "portal-grant",
@@ -289,6 +307,16 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
     }),
   );
 
+  it.effect("says when a new Portal sign-in is why calls are refused", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup();
+      t3.state.isError = true;
+      expect(yield* t3.reason({ action: "read", call: plan })).toBe("refused");
+      t3.state.signInGrantId = "newer-grant";
+      expect(yield* t3.reason({ action: "read", call: plan })).toBe("signInChanged");
+    }),
+  );
+
   it.effect("never signs a body Gatekeeper lists as refused", () =>
     Effect.gen(function* () {
       const t3 = yield* setup();
@@ -330,18 +358,31 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
         t3.state.lose = false;
 
         const again = yield* t3.restart;
-        // The operation exists but shows no decision, even long after the signature expired. Runway
-        // can't yet say that nothing was requested, so neither does T3.
-        yield* TestClock.adjust("1 day");
-        expect(yield* again.run({ action: "read", call: plan })).toMatchObject({
-          unanswered: true,
-          canRequest: false,
-        });
+        const unknown = { unanswered: true, nothingRequested: false, canRequest: false };
+        const expiresAt = NOW + 25_000;
+        // Before the signature expires by Runway's clock, the Portal could still deliver it.
+        t3.state.ahead = expiresAt - NOW;
+        expect(yield* again.run({ action: "read", call: status })).toMatchObject(unknown);
+        yield* TestClock.adjust("1 minute");
+        // Late by this machine's clock, but not by Runway's.
+        t3.state.ahead = expiresAt - (NOW + 60_000);
+        expect(yield* again.run({ action: "read", call: status })).toMatchObject(unknown);
+        t3.state.ahead = 0;
+        // A plan is not a status, and a release that moved on without a decision proves nothing.
+        expect(yield* again.run({ action: "read", call: plan })).toMatchObject(unknown);
+        t3.state.execution = "pending";
+        expect(yield* again.run({ action: "read", call: status })).toMatchObject(unknown);
         expect(yield* again.reason({ action: "prepare", call: request })).toBe("alreadySent");
-        t3.state.decision = "pending";
+        t3.state.execution = "planned";
         expect(yield* again.run({ action: "read", call: status })).toMatchObject({
           unanswered: false,
+          nothingRequested: true,
         });
+        // Only now may a person send a new one.
+        expect(yield* again.run({ action: "read", call: plan })).toMatchObject({
+          canRequest: true,
+        });
+        expect(yield* again.confirm(request)).toMatchObject({ action: "confirm" });
         expect(t3.sent.filter(({ tool }) => tool === "relay_release_request")).toHaveLength(1);
 
         // A Portal that is down before the request leaves is not a lost reply.

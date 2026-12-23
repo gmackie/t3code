@@ -176,7 +176,10 @@ addresses.
   and `confirm` takes only its ID. An agent's write waits for the person's answer in the app. This
   guards against a misled agent, not a hostile one: a Full Access agent can issue itself a session.
 - **A sent write is recorded before it leaves.** If its reply is lost it stays unknown and blocked.
-  T3 must not say that nothing was requested until Runway can confirm that.
+  T3 says "Runway reports that nothing was requested" only after a status read that Runway observed
+  later than the write's signature expired, with no decision and nothing started. Runway saves a
+  request only while its signature is valid by Runway's clock, so this machine's clock must never
+  decide it.
 - **Only `enroll` is ever resent.** Its exact message is saved before it is sent, since the
   confirmation code is a digest of it. Every other retry signs a new message.
 

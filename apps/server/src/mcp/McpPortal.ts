@@ -104,6 +104,8 @@ const RELAY_FAILURES: Partial<Record<RelayEnrollmentFailure | "pinned", string>>
   ownPortal:
     "Relay tools need this machine's own connection to the staging Portal. The shared portal can't carry this machine's signature.",
   noSession: "This machine has no open relay session. A person starts one in Settings.",
+  signInChanged:
+    "Someone signed in to the Portal again, so this machine needs a new approval. A person does that in Settings.",
   notAllowed: "This machine's relay access does not include that tool.",
   planFirst: "Read the plan with relay_release_plan on this machine first.",
   rollbackOff: "Rollback requests are turned off in T3 Code.",

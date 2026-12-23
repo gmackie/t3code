@@ -27,6 +27,7 @@ type Snapshot = {
   readonly operationId?: string;
   readonly view?: GmackoReleaseView;
   readonly error?: unknown;
+  readonly nothingRequested?: boolean;
   readonly confirmation?: GmackoRelayConfirmation;
   readonly request?: Extract<GmackoReleaseInput, { tool: "relay_release_request" }>;
 };
@@ -74,7 +75,7 @@ export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Pr
     if (value.kind === "confirm") {
       return publish({ phase: "confirm", ...known, confirmation: value.confirmation });
     }
-    const { release: view, canRequest, unanswered } = value;
+    const { release: view, canRequest, unanswered, nothingRequested } = value;
     const previous = latest?.operationId === view.operationId ? latest : undefined;
     if (
       (operationId !== undefined && operationId !== view.operationId) ||
@@ -91,6 +92,7 @@ export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Pr
       phase: unanswered ? "unknown" : "ready",
       operationId: view.operationId,
       view,
+      nothingRequested,
       ...(canRequest && view.leg !== "rollback"
         ? {
             request: {
@@ -189,9 +191,15 @@ export function releasePresentation(state: Snapshot, m: M) {
           m(msg("This machine didn't answer. Check its connection and try again.")))
         : state.phase !== "ready" && state.phase !== "confirm"
           ? m(phases[state.phase])
-          : view?.decision === "pending" && !review
-            ? m(msg("Review handoff on hold. Check status later."))
-            : null,
+          : state.nothingRequested
+            ? m(
+                msg(
+                  "Runway reports that nothing was requested. Look up the merge SHA again to send a new request.",
+                ),
+              )
+            : view?.decision === "pending" && !review
+              ? m(msg("Review handoff on hold. Check status later."))
+              : null,
     rows: view
       ? ([
           [m(msg("Decision")), m(labels[view.decision])],

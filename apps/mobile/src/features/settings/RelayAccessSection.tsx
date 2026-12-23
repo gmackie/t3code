@@ -7,6 +7,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { EnvironmentId, RelayEnrollmentAction } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
+import { TextInput, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
@@ -40,11 +41,11 @@ export function RelayAccessSection({ environmentId }: { readonly environmentId: 
   }
   const ui = relayEnrollmentPresentation(state, m);
 
-  async function run(action: RelayEnrollmentAction["action"]) {
+  async function run(input: RelayEnrollmentAction) {
     if (busy) return;
-    setBusy(action);
+    setBusy(input.action);
     setFailed(null);
-    const result = await act({ environmentId, input: { action } });
+    const result = await act({ environmentId, input });
     setBusy(null);
     if (result._tag === "Failure") {
       setFailed(
@@ -85,13 +86,13 @@ export function RelayAccessSection({ environmentId }: { readonly environmentId: 
             loading={busy === action}
             disabled={busy !== null}
             onPress={() => {
-              if (action !== "revoke") return void run(action);
+              if (action !== "revoke") return void run({ action });
               Dialog.confirm({
                 title: ui.confirmRevoke.title,
                 message: ui.confirmRevoke.message,
                 confirmText: ui.confirmRevoke.confirm,
                 destructive: true,
-                onConfirm: () => void run(action),
+                onConfirm: () => void run({ action }),
               });
             }}
           />
@@ -99,6 +100,70 @@ export function RelayAccessSection({ environmentId }: { readonly environmentId: 
       ) : (
         <ListRowLayout label={ui.readOnly} />
       )}
+      {allowed ? (
+        <RunwayIds
+          key={ui.runway.saved}
+          ui={ui.runway}
+          busy={busy !== null}
+          save={(ids) => void run({ action: "saveRunway", ...ids })}
+        />
+      ) : null}
     </SettingsSection>
+  );
+}
+
+function RunwayIds({
+  ui,
+  busy,
+  save,
+}: {
+  readonly ui: ReturnType<typeof relayEnrollmentPresentation>["runway"];
+  readonly busy: boolean;
+  readonly save: (ids: { readonly directClientId: string; readonly directGrantId: string }) => void;
+}) {
+  const [editing, setEditing] = useState(ui.saved === null);
+  const [clientId, setClientId] = useState("");
+  const [grantId, setGrantId] = useState("");
+  if (!editing) {
+    return (
+      <>
+        <ListRowLayout label={ui.title} description={ui.saved ?? ""} />
+        <ListActionRow label={ui.change} disabled={busy} onPress={() => setEditing(true)} />
+      </>
+    );
+  }
+  return (
+    <>
+      <ListRowLayout label={ui.title} description={ui.help} />
+      <View className="gap-2 px-4 pt-3">
+        {(
+          [
+            [ui.clientLabel, clientId, setClientId],
+            [ui.grantLabel, grantId, setGrantId],
+          ] as const
+        ).map(([label, value, onChange]) => (
+          <View className="gap-1" key={label}>
+            <AppText textRole="footnote" className="text-foreground-muted">
+              {label}
+            </AppText>
+            <TextInput
+              accessibilityLabel={label}
+              autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={128}
+              editable={!busy}
+              value={value}
+              onChangeText={onChange}
+              className="rounded-lg border border-border-subtle px-3 py-2 text-base text-foreground"
+            />
+          </View>
+        ))}
+      </View>
+      <ListActionRow
+        label={ui.save}
+        disabled={busy || !clientId.trim() || !grantId.trim()}
+        onPress={() => save({ directClientId: clientId.trim(), directGrantId: grantId.trim() })}
+      />
+    </>
   );
 }

@@ -8,7 +8,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { msg, type M } from "gt-i18n";
 
-type Action = RelayEnrollmentAction["action"];
+type Action = Exclude<RelayEnrollmentAction["action"], "saveRunway">;
 
 const requestStatus = {
   pending: msg("Waiting for approval"),
@@ -51,7 +51,13 @@ const problems: Record<RelayEnrollmentFailure, string> = {
   portalSignIn: msg("Sign in to this machine's own Portal connection, then try again."),
   portalConsent: msg("Connect the Portal to Gatekeeper first, then try again."),
   portalUnavailable: msg("The Portal isn't available. Try again later."),
-  noRunwayGrant: msg("This machine's access doesn't include Runway yet, so relay calls stay off."),
+  noRunwayGrant: msg("Add the two IDs from Runway's page first."),
+  runwayMismatch: msg(
+    "These IDs don't match the Runway this machine was set up for. Copy both from Runway's page again.",
+  ),
+  signInChanged: msg(
+    "Someone signed in to the Portal again, so this access no longer works. Revoke it, then ask for access again.",
+  ),
   noSession: msg("Start a relay session on this machine first."),
   notAllowed: msg("This machine's access doesn't include that action."),
   planFirst: msg("Look up the merge SHA on this machine first."),
@@ -151,6 +157,19 @@ export function relayEnrollmentPresentation(state: NonNullable<RelayEnrollmentSt
           ? m(keyMissing)
           : null,
     actions,
+    runway: {
+      title: m(msg("Runway connection")),
+      help: m(
+        msg(
+          "Sign in to Runway in a browser, connect it once, and copy both IDs from its page. A change applies to the next request for access.",
+        ),
+      ),
+      clientLabel: "directClientId",
+      grantLabel: "directGrantId",
+      saved: state.runwayGrantId,
+      save: m(msg("Save IDs")),
+      change: m(msg("Change IDs")),
+    },
     readOnly: m(msg("This connection can view relay access but not change it.")),
     confirmRevoke: {
       title: m(msg("Revoke this machine's relay access?")),

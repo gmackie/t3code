@@ -37,7 +37,7 @@ const SentWrites = Schema.fromJsonString(
     Schema.Struct({
       operationId: Schema.String,
       tool: Schema.String,
-      /** When its signature expires. Until then the Portal could still deliver it. */
+      /** When its Runway signature expires. Runway saves nothing for it after that. */
       expiresAt: Schema.Int,
     }),
   ),
@@ -193,26 +193,38 @@ const make = Effect.gen(function* () {
       // clock or an ended enrollment.
       yield* enrollment.act({ action: "refresh" });
       yield* enrollment.grant;
-      return yield* fail("refused");
+      // Signing in again makes new grants, and the enrollment still names the old ones.
+      const ids = yield* portal.enrollmentIds;
+      return yield* fail(
+        ids.signInGrantId === grant.signInGrantId && ids.portalGrantId === grant.portalGrantId
+          ? "refused"
+          : "signInChanged",
+      );
     }
     if (input.tool === "relay_release_plan") {
       plans.delete(release.planDigest);
       plans.set(release.planDigest, release);
       if (plans.size > REMEMBERED_PLANS) plans.delete(plans.keys().next().value!);
     }
-    const now = yield* Clock.currentTimeMillis;
     const sent = (yield* loadSent).find((write) => write.operationId === release.operationId);
-    // A decision shows that a request arrived. Its absence proves nothing: Runway can't yet say
-    // that an operation was never requested.
-    const settled =
-      sent !== undefined &&
-      (sent.tool === "relay_release_request" ? release.decision !== "none" : sent.expiresAt <= now);
-    if (settled) yield* forget(release.operationId);
+    // Runway saves a request only before its signature expires by Runway's clock, so only a reply
+    // observed after that is final. This machine's clock never decides it.
+    const final = sent !== undefined && release.observedAt > sent.expiresAt;
+    const requested = sent?.tool === "relay_release_request";
+    const nothingRequested =
+      final &&
+      requested &&
+      input.tool === "relay_release_status" &&
+      release.decision === "none" &&
+      release.execution === "planned";
+    const settled = nothingRequested || (requested ? release.decision !== "none" : final);
+    if (sent !== undefined && settled) yield* forget(release.operationId);
     const unanswered = sent !== undefined && !settled;
     return {
       kind: "release",
       release,
       unanswered,
+      nothingRequested,
       canRequest:
         input.tool === "relay_release_plan" &&
         !unanswered &&
@@ -291,6 +303,7 @@ const make = Effect.gen(function* () {
       kind: "release",
       release,
       unanswered: false,
+      nothingRequested: false,
       canRequest: false,
     } satisfies GmackoReleaseCallResult;
   }, oneWriteAtATime.withPermits(1));

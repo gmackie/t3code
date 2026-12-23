@@ -6,13 +6,15 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, RelayEnrollmentAction } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { ensureLocalApi } from "../../localApi";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 /** This machine's own relay enrollment. Hidden while the machine has none configured. */
@@ -38,7 +40,8 @@ export function RelayAccessSettings({ environmentId }: { readonly environmentId:
   }
   const ui = relayEnrollmentPresentation(query.data, m);
 
-  async function run(action: RelayEnrollmentAction["action"]) {
+  async function run(input: RelayEnrollmentAction) {
+    const { action } = input;
     if (busy) return;
     if (action === "revoke") {
       const { title, message } = ui.confirmRevoke;
@@ -49,7 +52,7 @@ export function RelayAccessSettings({ environmentId }: { readonly environmentId:
     }
     setBusy(action);
     setFailed(null);
-    const result = await act({ environmentId, input: { action } });
+    const result = await act({ environmentId, input });
     setBusy(null);
     if (result._tag === "Failure") {
       setFailed(
@@ -102,7 +105,7 @@ export function RelayAccessSettings({ environmentId }: { readonly environmentId:
                 variant={action === "revoke" ? "destructive-outline" : "outline"}
                 disabled={busy !== null}
                 aria-busy={busy === action}
-                onClick={() => void run(action)}
+                onClick={() => void run({ action })}
               >
                 {label}
               </Button>
@@ -110,6 +113,82 @@ export function RelayAccessSettings({ environmentId }: { readonly environmentId:
           </div>
         ) : null}
       </SettingsRow>
+      {allowed ? (
+        <RunwayIds
+          key={ui.runway.saved}
+          ui={ui.runway}
+          busy={busy !== null}
+          save={(ids) => void run({ action: "saveRunway", ...ids })}
+        />
+      ) : null}
     </SettingsSection>
+  );
+}
+
+function RunwayIds({
+  ui,
+  busy,
+  save,
+}: {
+  readonly ui: ReturnType<typeof relayEnrollmentPresentation>["runway"];
+  readonly busy: boolean;
+  readonly save: (ids: { readonly directClientId: string; readonly directGrantId: string }) => void;
+}) {
+  const id = useId();
+  const [editing, setEditing] = useState(ui.saved === null);
+  const [clientId, setClientId] = useState("");
+  const [grantId, setGrantId] = useState("");
+  return (
+    <SettingsRow
+      title={ui.title}
+      description={editing ? ui.help : <span className="break-all">{ui.saved}</span>}
+      control={
+        editing ? undefined : (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(true)}>
+            {ui.change}
+          </Button>
+        )
+      }
+    >
+      {editing ? (
+        <form
+          className="grid gap-3 py-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            save({ directClientId: clientId.trim(), directGrantId: grantId.trim() });
+          }}
+        >
+          {(
+            [
+              [ui.clientLabel, clientId, setClientId],
+              [ui.grantLabel, grantId, setGrantId],
+            ] as const
+          ).map(([label, value, onChange]) => (
+            <div className="grid gap-1.5" key={label}>
+              <Label htmlFor={id + label}>{label}</Label>
+              <Input
+                id={id + label}
+                font="mono"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={128}
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+              />
+            </div>
+          ))}
+          <div>
+            <Button
+              size="sm"
+              type="submit"
+              variant="outline"
+              disabled={busy || !clientId.trim() || !grantId.trim()}
+            >
+              {ui.save}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </SettingsRow>
   );
 }
