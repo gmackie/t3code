@@ -3,14 +3,64 @@ import type { ExpoConfig } from "expo/config";
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
-type AppVariant = "development" | "preview" | "production" | "gmacko";
+type AppVariant = "development" | "preview" | "production" | "gmacko" | "proof";
 
-const repoEnv = loadRepoEnv();
+const loadedEnv = loadRepoEnv();
+const APP_VARIANT = resolveAppVariant(loadedEnv.APP_VARIANT);
+const isProof = APP_VARIANT === "proof";
+// Runway proof builds run unattended, so accounts, relays and telemetry from local env files stay out.
+const repoEnv: typeof loadedEnv = isProof
+  ? { APP_VARIANT, T3CODE_MOBILE_VERSION: loadedEnv.T3CODE_MOBILE_VERSION }
+  : loadedEnv;
+if (isProof) {
+  // loadRepoEnv copies process.env, and Object.assign would leave those keys in place for Metro.
+  for (const key of [
+    "EXPO_PUBLIC_CLERK_GOOGLE_ANDROID_CLIENT_ID",
+    "EXPO_PUBLIC_CLERK_GOOGLE_IOS_CLIENT_ID",
+    "EXPO_PUBLIC_CLERK_GOOGLE_IOS_URL_SCHEME",
+    "EXPO_PUBLIC_CLERK_GOOGLE_WEB_CLIENT_ID",
+    "EXPO_PUBLIC_CLERK_JWT_TEMPLATE",
+    "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY",
+    "EXPO_PUBLIC_OTLP_TRACES_DATASET",
+    "EXPO_PUBLIC_OTLP_TRACES_TOKEN",
+    "EXPO_PUBLIC_OTLP_TRACES_URL",
+    "SENTRY_AUTH_TOKEN",
+    "SENTRY_DSN",
+    "SENTRY_ORG",
+    "SENTRY_PROJECT",
+    "T3CODE_CLERK_CLI_OAUTH_CLIENT_ID",
+    "T3CODE_CLERK_JWT_TEMPLATE",
+    "T3CODE_CLERK_PUBLISHABLE_KEY",
+    "T3CODE_MOBILE_OTLP_TRACES_DATASET",
+    "T3CODE_MOBILE_OTLP_TRACES_TOKEN",
+    "T3CODE_MOBILE_OTLP_TRACES_URL",
+    "T3CODE_MOBILE_UPDATES_ENABLED",
+    "T3CODE_OIDC_CLIENT_ID",
+    "T3CODE_OIDC_ISSUER",
+    "T3CODE_OIDC_REDIRECT_URI",
+    "T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET",
+    "T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN",
+    "T3CODE_RELAY_CLIENT_OTLP_TRACES_URL",
+    "T3CODE_RELAY_URL",
+    "VITE_CLERK_CLI_OAUTH_CLIENT_ID",
+    "VITE_CLERK_JWT_TEMPLATE",
+    "VITE_CLERK_PUBLISHABLE_KEY",
+    "VITE_RELAY_OTLP_TRACES_DATASET",
+    "VITE_RELAY_OTLP_TRACES_TOKEN",
+    "VITE_RELAY_OTLP_TRACES_URL",
+    "VITE_T3CODE_OIDC_CLIENT_ID",
+    "VITE_T3CODE_OIDC_ISSUER",
+    "VITE_T3CODE_OIDC_REDIRECT_URI",
+    "VITE_T3CODE_RELAY_URL",
+  ]) {
+    delete process.env[key];
+  }
+}
 Object.assign(process.env, repoEnv);
 // Expo's TypeScript setup otherwise installs `typescript` on every start; we typecheck with tsrs.
 process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
-const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
+const proofBuildNumber = isProof ? loadedEnv.T3CODE_PROOF_BUILD_NUMBER?.trim() : undefined;
 const expoProjectId =
   APP_VARIANT === "gmacko"
     ? "894f4bb4-090d-472b-a13b-c9f10fbee543"
@@ -18,7 +68,7 @@ const expoProjectId =
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
-  (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
+  (APP_VARIANT === "development" || isProof ? "appVersion" : "fingerprint");
 
 const personalTeamBundleIdentifier = repoEnv.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID?.trim();
 const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
@@ -39,7 +89,7 @@ const configuredSentryDsn = repoEnv.SENTRY_DSN?.trim();
 const sentryDsn =
   configuredSentryDsn && SENTRY_DSN_PATTERN.test(configuredSentryDsn)
     ? configuredSentryDsn
-    : APP_VARIANT === "development"
+    : APP_VARIANT === "development" || isProof
       ? null
       : DEFAULT_SENTRY_DSN;
 
@@ -124,6 +174,15 @@ const VARIANT_CONFIG = {
     relyingParty: "clerk.t3.codes",
     assets: PREVIEW_ASSETS,
   },
+  // Simulator-only launch checks on Runway. Ad-hoc signed so Keychain works; never uploaded.
+  proof: {
+    appName: "T3 Code (proof)",
+    scheme: "t3code-proof",
+    iosBundleIdentifier: "com.gmacko.t3code.proof",
+    androidPackage: "com.gmacko.t3code.proof",
+    relyingParty: "clerk.t3.codes",
+    assets: PREVIEW_ASSETS,
+  },
 } as const;
 
 function resolveAppVariant(value: string | undefined): AppVariant {
@@ -132,11 +191,12 @@ function resolveAppVariant(value: string | undefined): AppVariant {
     case "preview":
     case "production":
     case "gmacko":
+    case "proof":
       return value;
     case undefined:
       return "production";
     default:
-      throw new Error("APP_VARIANT must be development, preview, production, or gmacko.");
+      throw new Error("APP_VARIANT must be development, preview, production, gmacko, or proof.");
   }
 }
 
@@ -275,25 +335,30 @@ const config: ExpoConfig = {
   orientation: "portrait",
   icon: variant.assets.appIcon,
   userInterfaceStyle: "automatic",
-  updates: {
-    enabled: APP_VARIANT !== "gmacko" && repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
-    url: `https://u.expo.dev/${expoProjectId}`,
-    checkAutomatically: "ON_LOAD",
-    fallbackToCacheTimeout: 0,
-  },
+  updates: isProof
+    ? { enabled: false, checkAutomatically: "NEVER" }
+    : {
+        enabled: APP_VARIANT !== "gmacko" && repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
+        url: `https://u.expo.dev/${expoProjectId}`,
+        checkAutomatically: "ON_LOAD",
+        fallbackToCacheTimeout: 0,
+      },
   ios: {
     icon: variant.assets.iosIcon,
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
     ...(repoEnv.T3CODE_IOS_BUILD_NUMBER ? { buildNumber: repoEnv.T3CODE_IOS_BUILD_NUMBER } : {}),
+    ...(proofBuildNumber ? { buildNumber: proofBuildNumber } : {}),
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
     appleTeamId: repoEnv.T3CODE_IOS_TEAM_ID?.trim() || "ARK85ZXQ4Z",
-    associatedDomains: [
-      `applinks:${variant.relyingParty}`,
-      `webcredentials:${variant.relyingParty}`,
-      `applinks:${HOSTED_APP_HOST}`,
-    ],
+    associatedDomains: isProof
+      ? []
+      : [
+          `applinks:${variant.relyingParty}`,
+          `webcredentials:${variant.relyingParty}`,
+          `applinks:${HOSTED_APP_HOST}`,
+        ],
     entitlements: {
       "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
     },
@@ -331,6 +396,7 @@ const config: ExpoConfig = {
   android: {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
+    ...(proofBuildNumber ? { versionCode: Number(proofBuildNumber) } : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),
@@ -346,14 +412,16 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: true,
     // expo-sensors declares this for its pedometer, which the app does not use.
     blockedPermissions: ["android.permission.ACTIVITY_RECOGNITION"],
-    intentFilters: [
-      {
-        action: "VIEW",
-        autoVerify: true,
-        data: [{ scheme: "https", host: HOSTED_APP_HOST, pathPrefix: "/threads/" }],
-        category: ["BROWSABLE", "DEFAULT"],
-      },
-    ],
+    intentFilters: isProof
+      ? []
+      : [
+          {
+            action: "VIEW",
+            autoVerify: true,
+            data: [{ scheme: "https", host: HOSTED_APP_HOST, pathPrefix: "/threads/" }],
+            category: ["BROWSABLE", "DEFAULT"],
+          },
+        ],
   },
   web: {
     favicon: variant.assets.appIcon,

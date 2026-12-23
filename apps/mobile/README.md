@@ -8,11 +8,13 @@
 > [!NOTE]
 > Uses native modules so using Expo Go is not supported. You need to use the Expo Dev Client.
 
-This app has three variants:
+This app has these variants:
 
 - `development`: Expo dev client, installable side-by-side as `T3 Code Dev`
 - `preview`: persistent internal preview build, installable side-by-side as `T3 Code Preview`
 - `production`: store/release build as `T3 Code`
+- `gmacko`: the fork's TestFlight build, see [Releases](../../docs/operations/03_release.md#gmacko-fork-lane)
+- `proof`: simulator-only launch check, see [Runway proof build](#runway-proof-build)
 
 Run commands from `apps/mobile`.
 
@@ -139,6 +141,18 @@ node ../../scripts/mobile-native-static-check.ts
 ```
 
 The native lint task runs SwiftLint for Swift plus ktlint and detekt for Kotlin. Missing native tools are reported as warnings and skipped locally. CI installs the default toolset from `apps/mobile/Brewfile` before running the native checks.
+
+## Runway proof build
+
+`APP_VARIANT=proof` builds `com.gmacko.t3code.proof` for Runway's launch check. It runs the real app
+with bundled JavaScript, but ignores accounts, relays and telemetry in local env files, and turns
+over-the-air updates off. Never upload or publish updates for it. Set `T3CODE_MOBILE_VERSION` and a
+numeric `T3CODE_PROOF_BUILD_NUMBER` before prebuild, because Runway compares both with the built app.
+
+Build the Release configuration: Debug builds load JavaScript from Metro. Simulator installs need
+ad-hoc signing (`CODE_SIGN_IDENTITY=-`); an unsigned binary cannot read the Keychain, so Home stays
+on Loading environments. The launch flow is
+[`maestro/proof/t3code-proof-launch.yaml`](maestro/proof/t3code-proof-launch.yaml).
 
 ## EAS Builds
 
