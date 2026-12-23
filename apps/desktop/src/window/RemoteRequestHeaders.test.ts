@@ -9,6 +9,7 @@ const packagedPolicy: MainWindowRequestHeaderPolicy = {
   desktopOrigin: "t3code://app",
   mainWebContentsId: 42,
   clerkFrontendApiHostname: "clerk.t3.codes",
+  oidcIssuer: "https://id.example.test/api/auth",
   isDevelopment: false,
 };
 
@@ -68,6 +69,34 @@ describe("RemoteRequestHeaders", () => {
       });
       assert.isUndefined(headers);
     }
+  });
+
+  it("preserves headers only for the sign-in server's exact token endpoint", () => {
+    const strip = (url: string, policy = packagedPolicy) =>
+      stripDesktopOriginHeaders(policy, {
+        url,
+        webContentsId: 42,
+        frame: { parent: null },
+        requestHeaders: { Origin: "t3code://app", "Sec-Fetch-Site": "cross-site" },
+      });
+
+    assert.isUndefined(strip("https://id.example.test/api/auth/oauth2/token"));
+    for (const url of [
+      "https://id.example.test/api/auth/oauth2/userinfo",
+      "https://id.example.test/api/auth/oauth2/token/",
+      "http://id.example.test/api/auth/oauth2/token",
+      "https://id.example.test:8443/api/auth/oauth2/token",
+      "https://id.example.test.evil.test/api/auth/oauth2/token",
+    ]) {
+      assert.deepEqual(strip(url), {}, url);
+    }
+    assert.deepEqual(
+      strip("https://id.example.test/api/auth/oauth2/token", {
+        ...packagedPolicy,
+        oidcIssuer: "",
+      }),
+      {},
+    );
   });
 
   it("never touches sandboxed iframes (Origin: null), subframes, or other webContents", () => {
