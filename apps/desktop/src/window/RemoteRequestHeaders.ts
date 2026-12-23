@@ -9,6 +9,8 @@ export interface MainWindowRequestHeaderPolicy {
   readonly desktopOrigin: string;
   readonly mainWebContentsId: number;
   readonly clerkFrontendApiHostname?: string | undefined;
+  /** Sign-in server whose token endpoint checks `Origin` before letting the window read tokens. */
+  readonly oidcIssuer?: string | undefined;
   readonly devServerOrigin?: string | undefined;
   readonly isDevelopment: boolean;
 }
@@ -69,6 +71,18 @@ function hasExactDesktopOriginHeader(
   return matched;
 }
 
+/** Matches only `<issuer>/oauth2/token`, the one sign-in request the main window makes itself. */
+function isOidcTokenEndpoint(issuer: string | undefined, url: URL): boolean {
+  if (!issuer) return false;
+  const endpoint = URL.parse("oauth2/token", issuer.endsWith("/") ? issuer : `${issuer}/`);
+  return (
+    endpoint !== null &&
+    endpoint.protocol === "https:" &&
+    url.origin === endpoint.origin &&
+    url.pathname === endpoint.pathname
+  );
+}
+
 function shouldPreserveOriginHeader(policy: MainWindowRequestHeaderPolicy, url: URL): boolean {
   const hostname = normalizeHostname(url.hostname);
   if (
@@ -77,6 +91,7 @@ function shouldPreserveOriginHeader(policy: MainWindowRequestHeaderPolicy, url: 
   ) {
     return true;
   }
+  if (isOidcTokenEndpoint(policy.oidcIssuer, url)) return true;
   if (!policy.isDevelopment) return false;
   if (policy.devServerOrigin !== undefined && toHttpOrigin(url) === policy.devServerOrigin) {
     return true;
