@@ -1,3 +1,5 @@
+import "./testing/noNetwork.ts";
+
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- checks T3's signing and hashing with another implementation.
 import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
@@ -551,4 +553,11 @@ it("names a key by its algorithm, as Gatekeeper's test vectors do", () => {
         .digest("hex"),
     ).toBe(kid);
   }
+});
+
+it("can't reach a real address, even when a layer is missing", async () => {
+  // oxlint-disable-next-line effecttsgo/global-fetch -- this is the fallback the guard replaces.
+  await expect(fetch("https://relay-portal-stg.gmac.io/relay/enrollment-ids")).rejects.toThrow(
+    "tried to reach relay-portal-stg.gmac.io",
+  );
 });
