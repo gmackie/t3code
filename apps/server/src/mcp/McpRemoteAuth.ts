@@ -71,6 +71,8 @@ export interface McpOAuthCredential {
   readonly accessToken: string;
   /** Stable across rotation, replaced by new consent. Older stored grants have no identifier. */
   readonly grantId: string | null;
+  /** The client this grant was issued to. */
+  readonly clientId: string | null;
 }
 
 export interface McpRemoteAuthShape {
@@ -715,7 +717,8 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
             });
           }
           const now = yield* Clock.currentTimeMillis;
-          const current = { accessToken: record.tokens.access_token, grantId };
+          const clientId = grantClient(record, server)?.client_id ?? null;
+          const current = { accessToken: record.tokens.access_token, grantId, clientId };
           if (reason === "renewal") {
             // Another request may have renewed it while this one waited for the lock.
             if (!record.needsAuth && !renewalDue(record, now)) return current;
@@ -764,7 +767,7 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
           record.discovery = result.success.discovery;
           setTokens(record, result.success.tokens, redirectUrl, yield* Clock.currentTimeMillis);
           yield* save(server, record);
-          return { accessToken: result.success.tokens.access_token, grantId };
+          return { accessToken: result.success.tokens.access_token, grantId, clientId };
         }),
       ),
     );
@@ -780,7 +783,11 @@ export const make = Effect.fn("McpRemoteAuth.make")(function* (options: McpRemot
         return yield* fail(server.name, `${server.name} needs you to sign in again.`);
       }
       const now = yield* Clock.currentTimeMillis;
-      const credential = { accessToken: token, grantId: record.grantId ?? null };
+      const credential = {
+        accessToken: token,
+        grantId: record.grantId ?? null,
+        clientId: grantClient(record, server)?.client_id ?? null,
+      };
       if (!record.needsAuth && tokenIsFresh(record, now)) return credential;
       return yield* renew(server, credential, "expiry");
     },

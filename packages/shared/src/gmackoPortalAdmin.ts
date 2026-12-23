@@ -28,6 +28,11 @@ const supportsToolUpdate = Schema.is(
     properties: Schema.Struct({ tool: Schema.Struct({ type: Schema.Literal("string") }) }),
   }),
 );
+// Runway writes stay off until its installation is qualified, so T3 only turns on its reads.
+function canEnableTool(id: string, tool: string) {
+  return id !== "runway" || tool === "relay_release_plan" || tool === "relay_release_status";
+}
+
 const actions = {
   connection: "portal_connection_update",
   tool: "portal_connection_update",
@@ -63,11 +68,12 @@ export function portalUpdate(
   allowed: Capabilities,
 ) {
   if (!allowed[input.action]) return null;
+  if (input.action === "tool" && input.enabled && !canEnableTool(input.id, input.tool)) return null;
   const allTools = input.action === "connection" && input.enabled && input.allTools === true;
   const startWithReads = input.action === "connection" && input.enabled && !allTools;
   if (startWithReads && !allowed.startWithReads) return null;
   // Only a portal that keeps per-tool pauses leaves the person's paused tools paused.
-  if (allTools && !allowed.tool) return null;
+  if (allTools && (!allowed.tool || input.id === "runway")) return null;
   return {
     name: actions[input.action],
     arguments: {
@@ -127,7 +133,7 @@ export function portalTools(
           ? connection.effects[name]
           : undefined,
       // Only the explicit pause list authorizes a pause/resume control, even on older servers.
-      enabled: canChange ? !isPaused : null,
+      enabled: canChange && (!isPaused || canEnableTool(connection.id, name)) ? !isPaused : null,
     } as const;
   });
 }

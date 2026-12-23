@@ -101,8 +101,9 @@ for upload. Runway must validate the eligible merge independently. Local Git ref
 alone cannot prove provenance.
 
 The [relay package workflow](../../.forgejo/workflows/gmacko-relay-package.yml) runs the same
-build on a CI runner when a merge touches the relay, and keeps the files for 90 days. Start it
-by hand on `custom-local` for any other merge. It is a build to compare against, not the
+build and the relay release tests on CI runners after every merge, and keeps the files for 90
+days. Start it by hand on `custom-local` after the nightly upstream sync. Its `submit` job
+stays off until the owner sets the `RELAY_SOURCE_URL` repository variable. It is a build to compare against, not the
 protected source that Runway and Verify read from.
 
 The build fails if `worker.js` is over 3,100,000 bytes. Llavero sends it as base64, and the
@@ -230,6 +231,23 @@ Keep the stage's Alchemy `PortalGrantKey` and public HTTPS relay origin stable. 
 needed to decrypt existing grants. Nathan redirects to `/v1/portal/callback` on that origin.
 Verify with a test account that a newly linked host discovers the same cloud tools and that
 unlinking it removes access while the original host keeps working.
+
+#### Sign in to a staging relay
+
+Only the mobile app can start this sign-in, and it accepts production alone. For the staging relay,
+run this on a Mac with Chrome as the default browser. It has no option for an address, so it can't
+reach production, and it never prints or saves a token.
+
+```sh
+node scripts/gmacko-relay-staging-sign-in.ts connect --client-id "$OIDC_AUDIENCE"
+```
+
+1. Sign in to staging Nathan as the test person.
+2. On the Portal page, untick `portal:call` and allow the rest.
+3. Copy the address of the "Return to T3 Code" link and paste it into the terminal within 2 minutes.
+
+`status` and `disconnect` take the same option and sign in again first. The relay's
+`OIDC_ALLOWED_SUBJECT` must be the test person's Nathan ID, so that nobody else can use it.
 
 ### Deployment CI
 

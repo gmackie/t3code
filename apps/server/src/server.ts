@@ -131,6 +131,11 @@ import * as McpPortal from "./mcp/McpPortal.ts";
 import * as McpClientPool from "./mcp/McpClientPool.ts";
 import * as GmackoPortalAdmin from "./mcp/GmackoPortalAdmin.ts";
 import * as GmackoPortalRelay from "./mcp/GmackoPortalRelay.ts";
+import * as MachineKeys from "./relayEnrollment/MachineKeys.ts";
+import * as MachineKeyStore from "./relayEnrollment/MachineKeyStore.ts";
+import * as RelayCalls from "./relayEnrollment/RelayCalls.ts";
+import * as RelayEnrollment from "./relayEnrollment/RelayEnrollment.ts";
+import * as RelayPortal from "./relayEnrollment/RelayPortal.ts";
 import * as McpRemoteAuth from "./mcp/McpRemoteAuth.ts";
 import * as McpRemoteAuthHttp from "./mcp/mcpRemoteAuthHttp.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
@@ -1543,6 +1548,18 @@ const layerMakeServer = Layer.unwrap(
           ),
           Layer.provide(McpClientPool.layer),
           Layer.provide(layerServerSettings),
+        ),
+      ),
+      Layer.provideMerge(
+        RelayCalls.layer.pipe(
+          Layer.provideMerge(RelayEnrollment.layer),
+          Layer.provide(RelayPortal.layer),
+          Layer.provide(
+            MachineKeys.layer.pipe(
+              Layer.provide(MachineKeyStore.layer.pipe(Layer.provide(ProcessRunner.layer))),
+            ),
+          ),
+          Layer.provide([layerServerEnvironment, layerServerSettings, ServerSecretStore.layer]),
         ),
       ),
       // One instance, so a sign-in started over the WebSocket completes at the callback

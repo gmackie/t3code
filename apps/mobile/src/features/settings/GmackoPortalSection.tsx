@@ -33,6 +33,7 @@ import { useMcpOAuthSignIn } from "../tools/mcpOAuthSignIn";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { GmackoPortalManager } from "./GmackoPortalManager";
+import { GmackoRelease } from "./GmackoRelease";
 
 type Machine = {
   readonly environmentId: EnvironmentId;
@@ -92,12 +93,10 @@ function MachinePortal({ environmentId, config }: Machine) {
     pending.current = true;
     setBusy(true);
     setError(null);
-    try {
-      await action();
-    } finally {
+    await action().finally(() => {
       pending.current = false;
       setBusy(false);
-    }
+    });
   }
 
   function persist(patch: ServerSettingsPatch) {
@@ -232,6 +231,9 @@ function MachinePortal({ environmentId, config }: Machine) {
           onPress={() => setEditing(true)}
         />
       )}
+      {canManage && !editing && (!server || (portal?.enabled && connected)) ? (
+        <GmackoRelease environmentId={environmentId} />
+      ) : null}
       {!editing && (!conflict || portalOnly) ? (
         <SettingsSwitchRow
           label={gt`Use only the portal and local T3 tools`}

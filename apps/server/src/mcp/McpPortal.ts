@@ -1,3 +1,9 @@
+import {
+  type GmackoReleaseCallInput,
+  GmackoReleaseInput,
+  gmackoReleaseTools,
+  type RelayEnrollmentFailure,
+} from "@t3tools/contracts";
 import type { ProjectId, ResolvedMcpServer, ThreadId } from "@t3tools/contracts";
 import { GMACKO_SERVER } from "@t3tools/shared/gmackoPortal";
 import { portalAdminTools } from "@t3tools/shared/gmackoPortalAdmin";
@@ -13,6 +19,8 @@ import { McpSchema } from "effect/ai";
 import * as GmackoPortalRelay from "./GmackoPortalRelay.ts";
 import { ROUTE_NAME, routeTool } from "./GmackoRoute.ts";
 import * as McpClientPool from "./McpClientPool.ts";
+import * as McpClientInput from "./McpClientInput.ts";
+import * as RelayCalls from "../relayEnrollment/RelayCalls.ts";
 import type { McpThreadCaller, McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import type { SearchableTool } from "./McpToolExposure.ts";
 
@@ -90,9 +98,81 @@ const unavailable = () =>
     message:
       "This MCP tool is unavailable to the current thread. Search again or check Settings → Tools.",
   });
+const RELAY_FAILURES: Partial<Record<RelayEnrollmentFailure | "pinned", string>> = {
+  pinned:
+    "T3 Code pins the runway tools itself: relay_release_plan, relay_release_status, relay_release_request and relay_release_reconcile. Use portal_call.",
+  ownPortal:
+    "Relay tools need this machine's own connection to the relay's Portal. The shared portal can't carry this machine's signature.",
+  noSession: "This machine has no open relay session. A person starts one in Settings.",
+  signInChanged:
+    "Someone signed in to the Portal again, so this machine needs a new approval. A person does that in Settings.",
+  runwayChanged:
+    "Runway was connected again after this machine was approved, so it needs a new approval. A person does that in Settings.",
+  callRefused:
+    "The relay refused this call and didn't say why. The release may not exist. If someone connected Runway again, this machine needs Runway's new IDs and a new approval. A person does that in Settings. Do not repeat the call.",
+  writesOff:
+    "Relay writes are off on this machine, because another program could copy its key. Only relay_release_plan and relay_release_status work.",
+  notAllowed: "This machine's relay access does not include that tool.",
+  planFirst: "Read the plan with relay_release_plan on this machine first.",
+  rollbackOff: "Rollback requests and relay_call_status are turned off in T3 Code.",
+  alreadySent:
+    "This write was already sent and its reply was lost. Its outcome is unknown. Do not send it again. Use relay_release_status.",
+  offline: "The Portal did not answer. Try the read again.",
+  portalUnavailable: "The Portal could not confirm an answer. Try the read again.",
+};
+const relayFailure = (reason: RelayEnrollmentFailure | "pinned") =>
+  new McpSchema.InvalidParams({
+    message:
+      RELAY_FAILURES[reason] ?? `This machine can't use the relay now (${reason}). Check Settings.`,
+  });
+const decodeCall = Schema.decodeUnknownEffect(GmackoReleaseInput, { onExcessProperty: "error" });
+
+/** An agent's write waits for the person behind its thread, who sees every value first. */
+const callRunway = Effect.fn("McpPortal.callRunway")(function* (
+  relayCalls: RelayCalls.RelayCalls["Service"],
+  args: Record<string, unknown>,
+) {
+  const call = yield* decodeCall(args).pipe(Effect.mapError(() => relayFailure("pinned")));
+  const run = (input: GmackoReleaseCallInput) =>
+    relayCalls.run(input).pipe(Effect.mapError(({ reason }) => relayFailure(reason)));
+  if (gmackoReleaseTools[call.tool].effect === "read") return yield* run({ action: "read", call });
+  const prepared = yield* run({ action: "prepare", call });
+  if (prepared.kind !== "confirm") return yield* relayFailure("confirmAgain");
+  const { id, tool, values, operationId, mergeSha, machineId, target, revision } =
+    prepared.confirmation;
+  const shown = [
+    ...values.map(({ name, value }) => `${name}: ${value}`),
+    ...(operationId === null ? [] : [`operation: ${operationId}`]),
+    ...(mergeSha === null ? [] : [`merge SHA, as the Portal reported it: ${mergeSha}`]),
+    `target: ${target}`,
+    `machine: ${machineId}`,
+    `policy revision: ${revision}`,
+    ...(tool === "relay_rollback_request"
+      ? [
+          "T3 Code can't check which version these IDs name, and they could be false. The rollback itself is decided in Gmacko.",
+        ]
+      : []),
+  ].join("\n");
+  const answer = yield* McpClientInput.askApproval({
+    key: "relay-write",
+    personOnly: true,
+    state: `relay ${tool} ${shown}`,
+    message: `Send ${tool} to Runway?\n${shown}`,
+  });
+  if (answer !== "accepted") {
+    return yield* new McpSchema.InvalidParams({
+      message:
+        answer === "unavailable"
+          ? "T3 Code can't ask a person from here, so nothing was sent."
+          : "The person did not approve this. Nothing was sent. Do not ask again unless they request it.",
+    });
+  }
+  return yield* run({ action: "confirm", id });
+});
 const decodeResult = Schema.decodeUnknownEffect(McpSchema.CallToolResult);
 const make = Effect.gen(function* () {
   const pool = yield* McpClientPool.McpClientPool;
+  const relayCalls = Option.getOrUndefined(yield* Effect.serviceOption(RelayCalls.RelayCalls));
   const relay = Option.getOrUndefined(
     yield* Effect.serviceOption(GmackoPortalRelay.GmackoPortalRelay),
   );
@@ -291,6 +371,18 @@ const make = Effect.gen(function* () {
           return yield* new McpSchema.InvalidParams({
             message: "Use tool_call for this operation so the provider can request approval.",
           });
+        }
+        if (server.name === GMACKO_SERVER && args.connection === "runway") {
+          // Only a signed call may reach Runway, and T3 signs only its own pinned tools.
+          if (!relayCalls || batch || live.access.readOnly) return yield* unavailable();
+          if (name !== "gmacko.portal_call") return yield* relayFailure("pinned");
+          if ("relay" in server) return yield* relayFailure("ownPortal");
+          const reply = yield* callRunway(relayCalls, args);
+          return yield* decodeResult({
+            content: [],
+            isError: reply.kind === "unknown",
+            structuredContent: reply,
+          }).pipe(Effect.mapError(unavailable));
         }
         const result = yield* catalog.call(toolName, args);
         if (!result) {
