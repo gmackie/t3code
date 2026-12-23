@@ -326,7 +326,18 @@ const setup = Effect.fnUntraced(function* (
   if (options.runway !== false && config !== "") {
     yield* saveRunway("runway-client", "grant").pipe(Effect.ignore);
   }
-  return { ...server, keys, made, store, directory, get: service.get, act, reason, saveRunway };
+  return {
+    ...server,
+    keys,
+    made,
+    store,
+    directory,
+    get: service.get,
+    grant: service.grant,
+    act,
+    reason,
+    saveRunway,
+  };
 });
 
 it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollment", (it) => {
@@ -360,6 +371,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
       const t3 = yield* setup(config);
       expect(yield* t3.get).toBeNull();
       expect(yield* t3.reason("request")).toBe("off");
+      expect((yield* Effect.flip(t3.grant)).reason).toBe("off");
       expect([t3.made.length, t3.messages.length]).toEqual([0, 0]);
     }),
   );

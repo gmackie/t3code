@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { createReleaseTracker, releasePresentation } from "@t3tools/client-runtime/gmacko-portal";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { useId, useState, useSyncExternalStore } from "react";
 
@@ -24,13 +25,16 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { SettingsRow } from "./settingsLayout";
 
+/** Hidden, like relay access, while the machine has no relay set up. */
 export function GmackoRelease({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const allowed = useAtomValue(serverEnvironment.gmackoRelease.permissionAtom(environmentId));
+  const relay = useAtomValue(serverEnvironment.relayEnrollment({ environmentId, input: {} }));
   const environment = useEnvironment(environmentId);
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const connected = environment?.connection.phase === "connected";
-  if (!allowed || !environment || (!connected && !open)) return null;
+  const setUp = AsyncResult.getOrElse(relay, () => null) !== null;
+  if (!allowed || !setUp || !environment || (!connected && !open)) return null;
   const title = gt`Relay release`;
   return (
     <SettingsRow

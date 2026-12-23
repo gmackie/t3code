@@ -428,6 +428,9 @@ it.effect("uses only the live project's hosted credentials and drops them on rev
     expect(requests).toHaveLength(0);
     active = projectId;
     expect((yield* call).content).toMatchObject([{ text: "ok" }]);
+    // Another server may have its own connection called runway.
+    const runway = portal.call(scope, "reports.summary", { connection: "runway" }, false);
+    expect((yield* runway).content).toMatchObject([{ text: "ok" }]);
     expect(requests.length).toBeGreaterThan(0);
     for (const request of requests) {
       expect(request.url).toBe(url);

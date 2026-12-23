@@ -19,6 +19,7 @@ const rpc = vi.hoisted(() => ({
   signOut: vi.fn(),
   status: vi.fn(),
   portal: Object.assign(vi.fn(), { permissionAtom: vi.fn() }),
+  relay: vi.fn(),
   save: vi.fn(),
   openExternal: vi.fn(() => Promise.resolve()),
 }));
@@ -54,6 +55,7 @@ vi.mock("../../state/server", () => ({
     mcpOAuthStatus: rpc.status,
     gmackoPortal: rpc.portal,
     gmackoRelease: rpc.portal,
+    relayEnrollment: rpc.relay,
     updateSettings: rpc.save,
   },
 }));
@@ -79,6 +81,7 @@ function setup(prompt: McpOAuthSignInEvent) {
   });
   rpc.portal.mockReset();
   rpc.portal.permissionAtom.mockReset().mockReturnValue(Atom.make(true));
+  rpc.relay.mockReset().mockReturnValue(Atom.make(AsyncResult.success(null)));
   rpc.save.mockReset().mockResolvedValue({ _tag: "Success" });
   rpc.openExternal.mockClear();
   return () => {

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { createReleaseTracker, releasePresentation } from "@t3tools/client-runtime/gmacko-portal";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
 import { useState, useSyncExternalStore } from "react";
 import { TextInput, View } from "react-native";
@@ -14,9 +15,14 @@ import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 
+/** Hidden, like relay access, while the machine has no relay set up. */
 export function GmackoRelease({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const allowed = useAtomValue(serverEnvironment.gmackoRelease.permissionAtom(environmentId));
-  return allowed ? <ReleaseRows key={environmentId} environmentId={environmentId} /> : null;
+  const relay = useAtomValue(serverEnvironment.relayEnrollment({ environmentId, input: {} }));
+  const setUp = AsyncResult.getOrElse(relay, () => null) !== null;
+  return allowed && setUp ? (
+    <ReleaseRows key={environmentId} environmentId={environmentId} />
+  ) : null;
 }
 
 function ReleaseRows({ environmentId }: { readonly environmentId: EnvironmentId }) {

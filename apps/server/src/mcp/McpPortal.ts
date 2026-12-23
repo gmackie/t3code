@@ -372,7 +372,7 @@ const make = Effect.gen(function* () {
             message: "Use tool_call for this operation so the provider can request approval.",
           });
         }
-        if (args.connection === "runway") {
+        if (server.name === GMACKO_SERVER && args.connection === "runway") {
           // Only a signed call may reach Runway, and T3 signs only its own pinned tools.
           if (!relayCalls || batch || live.access.readOnly) return yield* unavailable();
           if (name !== "gmacko.portal_call") return yield* relayFailure("pinned");

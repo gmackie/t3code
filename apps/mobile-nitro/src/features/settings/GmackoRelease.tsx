@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { createReleaseTracker, releasePresentation } from "@t3tools/client-runtime/gmacko-portal";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { useState, useSyncExternalStore } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
@@ -11,9 +12,14 @@ import { serverEnvironment } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { ActionRow, ConfirmRow, FieldRow, TextBlock } from "./controls.tsx";
 
+/** Hidden, like relay access, while the machine has no relay set up. */
 export function GmackoReleaseSection(props: { readonly environmentId: EnvironmentId }) {
   const allowed = useAtomValue(serverEnvironment.gmackoRelease.permissionAtom(props.environmentId));
-  return allowed ? (
+  const relay = useAtomValue(
+    serverEnvironment.relayEnrollment({ environmentId: props.environmentId, input: {} }),
+  );
+  const setUp = AsyncResult.getOrElse(relay, () => null) !== null;
+  return allowed && setUp ? (
     <ReleaseSection key={props.environmentId} environmentId={props.environmentId} />
   ) : null;
 }
