@@ -3239,6 +3239,7 @@ export function claudeMcpQueryOverrides(input: {
     return input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools };
   }
   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+  const { cuaDriver: _cua, ...withoutCua } = session;
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
     : CLAUDE_T3_MCP_ALLOWED_TOOLS;
@@ -3255,13 +3256,11 @@ export function claudeMcpQueryOverrides(input: {
         },
         timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
       },
-      ...(tools.portalOnly ? {} : McpProviderSession.localStdioMcpServers(session)),
+      ...McpProviderSession.localStdioMcpServers(tools.portalOnly ? withoutCua : session),
     },
     ...claudeToolSwitchSettings(tools),
     ...(tools.portalOnly ? { portalOnly: true } : {}),
-    ...(!tools.portalOnly && session.browserTabs
-      ? { browserTabs: session.browserTabs.browserName }
-      : {}),
+    ...(session.browserTabs ? { browserTabs: session.browserTabs.browserName } : {}),
   };
 }
 
@@ -15720,6 +15719,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : {}),
             browserToolsAvailable: mcpSession?.capabilities?.has("preview") === true,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
+            ...(mcpOverrides.browserTabs === undefined
+              ? {}
+              : { browserTabs: mcpOverrides.browserTabs }),
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined
               ? {}
