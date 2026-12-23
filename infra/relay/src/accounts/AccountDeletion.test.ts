@@ -126,6 +126,7 @@ const layerAccountDeletionTest = (fakeDb: RelayDb.RelayDb["Service"], calls: Arr
         Layer.succeed(RelayDb.RelayTransactions, { withTransaction: (effect) => effect }),
         Layer.succeed(RelayConfiguration.RelayConfiguration, config),
         Layer.mock(PortalGrant.PortalGrant, {
+          endpoint: null,
           deleteAccount: (userId) =>
             Effect.sync(() => void calls.push(`disconnect-portal ${userId}`)),
         }),

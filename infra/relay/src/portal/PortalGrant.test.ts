@@ -7,7 +7,15 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { relayPortalGrants, relayPortalSignIns } from "../persistence/schema.ts";
-import { portalFixture as fixture, config, issuer, message } from "./portalTestFixture.ts";
+import {
+  config,
+  issuer,
+  message,
+  portalFixture as fixture,
+  portalFixtureFor,
+  production,
+  staging,
+} from "./portalTestFixture.ts";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -49,17 +57,50 @@ it.effect("starts OAuth on Workers without following or consuming an upstream re
   }),
 );
 
+it.effect("keeps every credential within the stage of the relay's own sign-in", () =>
+  Effect.gen(function* () {
+    for (const [stage, other] of [
+      [production, staging],
+      [staging, production],
+    ] as const) {
+      const { portal, requests, revoked, signIn, start } = yield* portalFixtureFor(stage);
+      expect(portal.endpoint).toBe(stage.endpoint);
+      const attempt = yield* start;
+      expect((yield* Effect.flip(portal.callback({ ...attempt, iss: other.issuer }))).reason).toBe(
+        "denied",
+      );
+      const version = yield* signIn;
+      yield* portal.request("alice", message, version);
+      yield* portal.disconnect("alice", version);
+      expect(revoked).toEqual(["private-refresh-1"]);
+      expect(new Set(requests)).toEqual(
+        new Set([
+          ...["/register", "/token", "/grant", "/revoke"].map((path) => stage.issuer + path),
+          stage.endpoint,
+        ]),
+      );
+    }
+  }),
+);
+
 it.effect(
   "binds state, PKCE and one-time receipts to the initiating account without storing secrets in the clear",
   () =>
     Effect.gen(function* () {
       const { db, portal, start, requests, service } = yield* fixture;
-      const unsupported = yield* service({
-        ...config,
-        oidcIssuer: "https://other.example/api/auth",
-      });
-      expect(yield* unsupported.status("alice")).toBeNull();
-      expect((yield* Effect.flip(unsupported.begin("alice", "t3code"))).reason).toBe("denied");
+      for (const oidcIssuer of [
+        "https://other.example/api/auth",
+        "https://nathan-stg.gmac.io.other.example/api/auth",
+        "http://nathan-stg.gmac.io/api/auth",
+        staging.issuer,
+        "toString",
+        "",
+      ]) {
+        const unsupported = yield* service({ ...config, oidcIssuer });
+        expect(unsupported.endpoint).toBeNull();
+        expect(yield* unsupported.status("alice")).toBeNull();
+        expect((yield* Effect.flip(unsupported.begin("alice", "t3code"))).reason).toBe("denied");
+      }
       const attempt = yield* start;
       expect(
         (yield* Effect.flip(portal.callback({ ...attempt, iss: "https://other.example" }))).reason,

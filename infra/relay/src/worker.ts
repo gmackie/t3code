@@ -621,6 +621,7 @@ export const layer = Api.make(
       layerRelayApi.pipe(
         Layer.provide(layerHostRequestRateLimiter),
         Layer.provide(layerAgentActivityPublishRateLimiter),
+        Layer.provide(Layer.succeed(RelayHttpApi.VersionMetadata, env.CF_VERSION_METADATA)),
       ),
       HookForwarder.layerApi.pipe(
         Layer.provide(HookForwarder.layer),

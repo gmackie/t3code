@@ -116,6 +116,22 @@ const appendRelayCredentialResponseHeaders = HttpEffect.appendPreResponseHandler
     ),
 );
 
+/** The Worker's native version metadata, as Cloudflare binds it. */
+export const VersionMetadata = Context.Reference<unknown>("t3code-relay/http/VersionMetadata", {
+  defaultValue: () => undefined,
+});
+const isVersionMetadata = Schema.is(Schema.Struct({ id: Schema.String.check(Schema.isUUID()) }));
+
+/** Says which Worker version answered. A release check compares it between routes. */
+const appendVersionResponseHeader = (metadata: unknown) =>
+  HttpEffect.appendPreResponseHandler((_request, response) =>
+    Effect.succeed(
+      isVersionMetadata(metadata)
+        ? HttpServerResponse.setHeader(response, "x-runway-version", metadata.id)
+        : response,
+    ),
+  );
+
 // T3 Code hosts never retry sooner than Retry-After, so during a Cloudflare
 // rate limit they wait out the pause instead of retrying into it.
 const appendCloudflareRetryAfter = (error: unknown) => {
@@ -519,8 +535,6 @@ export const layerMetadataApi = HttpApiBuilder.group(
   }),
 );
 
-const isVersionMetadata = Schema.is(Schema.Struct({ id: Schema.String.check(Schema.isUUID()) }));
-
 export const layerHealthApi = (metadata: unknown) =>
   HttpApiBuilder.group(
     RelayApi,
@@ -532,13 +546,9 @@ export const layerHealthApi = (metadata: unknown) =>
         Effect.fn("relay.api.health")(
           function* () {
             yield* HttpEffect.appendPreResponseHandler((_request, response) =>
-              Effect.succeed(
-                HttpServerResponse.setHeaders(response, {
-                  "cache-control": "no-store",
-                  ...(isVersionMetadata(metadata) ? { "x-runway-version": metadata.id } : {}),
-                }),
-              ),
+              Effect.succeed(HttpServerResponse.setHeader(response, "cache-control", "no-store")),
             );
+            yield* appendVersionResponseHeader(metadata);
             yield* db.execute(drizzleSql`SELECT 1`);
             return { ok: true, service: "relay" as const };
           },
@@ -1738,12 +1748,14 @@ export const layerServerApi = HttpApiBuilder.group(
 
     const portal = yield* PortalGrant;
     const links = yield* EnvironmentLinks.EnvironmentLinks;
+    const version = yield* VersionMetadata;
     return activityHandlers
       .handle(
         "gmackoPortal",
         Effect.fn("relay.api.server.gmackoPortal")(
           function* ({ params, payload }) {
             yield* appendRelayCredentialResponseHeaders;
+            yield* appendVersionResponseHeader(version);
             const principal = yield* RelayEnvironmentPrincipal;
             return yield* machinePortal(portal, links, principal, params.environmentId, payload);
           },

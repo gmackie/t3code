@@ -7,6 +7,7 @@ import {
 import * as EnvironmentLinker from "../environments/EnvironmentLinker.ts";
 import * as DpopProofs from "../auth/DpopProofs.ts";
 import * as RelayTokens from "../auth/RelayTokens.ts";
+import * as AgentActivityPublisher from "../agentActivity/AgentActivityPublisher.ts";
 import * as Devices from "../agentActivity/Devices.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no generateKeyPairSync.
 import * as NodeCrypto from "node:crypto";
@@ -14,6 +15,7 @@ import { createClerkClient, verifyToken } from "@clerk/backend";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,7 +28,11 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { EnvironmentId } from "@t3tools/contracts";
-import { RelayEnvironmentAuth, RelayApi } from "@t3tools/contracts/relay";
+import {
+  RelayApi,
+  RelayEnvironmentAuth,
+  RelayEnvironmentPrincipal,
+} from "@t3tools/contracts/relay";
 import { RELAY_MANAGED_TUNNEL_RECOVERY_TYP, signRelayJwt } from "@t3tools/shared/relayJwt";
 import { verifyOidcJwt, type OidcJsonWebKey } from "../auth/OidcJwt.ts";
 
@@ -39,10 +45,12 @@ import {
   verifyEnvironmentTunnelRecoveryProof,
 } from "./Api.ts";
 import * as RelayHttpApi from "./Api.ts";
-import { PortalGrant } from "../portal/PortalGrant.ts";
+import { PortalGrant, PortalGrantError } from "../portal/PortalGrant.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as RelayDb from "../db.ts";
 import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
+import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
+import * as HeldHooks from "../hooks/HeldHooks.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as ManagedEndpointAllocations from "../environments/ManagedEndpointAllocations.ts";
@@ -101,6 +109,69 @@ it.effect("reports the serving version independently from the database result", 
       expect(legacy.status).toBe(200);
       expect(legacy.headers.get("x-runway-version")).toBeNull();
     }
+  }),
+);
+
+it.effect("reports the serving version on the machine portal route, as health does", () =>
+  Effect.gen(function* () {
+    const id = "22222222-2222-4222-8222-222222222222";
+    const status = vi.fn(() => Effect.succeed<string | null>(null));
+    const request = Effect.fnUntraced(function* (metadata: unknown) {
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(
+            HttpApiBuilder.layer(HttpApi.make("RelayApi").add(RelayApi.groups.server)).pipe(
+              Layer.provide(RelayHttpApi.layerServerApi),
+              Layer.provide(Layer.succeed(RelayHttpApi.VersionMetadata, metadata)),
+              Layer.provide([
+                Layer.mock(PortalGrant, { endpoint: null, status }),
+                Layer.mock(EnvironmentLinks.EnvironmentLinks, {
+                  getForUser: () =>
+                    Effect.succeed({
+                      environmentPublicKey: "key",
+                    } as EnvironmentLinks.RelayLinkedEnvironmentRecord),
+                }),
+                Layer.mock(AgentActivityPublisher.AgentActivityPublisher, {}),
+                Layer.mock(AgentActivityPublisher.AgentActivityPublishRateLimiter, {}),
+                Layer.mock(EnvironmentPublishSignatures.EnvironmentPublishSignatures, {}),
+                Layer.mock(HeldHooks.HeldHooks, {}),
+                Layer.succeed(RelayEnvironmentAuth, {
+                  environmentBearer: (effect) =>
+                    Effect.provideService(effect, RelayEnvironmentPrincipal, {
+                      environmentId: EnvironmentId.make("machine"),
+                      environmentPublicKey: "key",
+                    }),
+                }),
+              ]),
+              Layer.provide(HttpServer.layerServices),
+            ),
+            { disableLogger: true },
+          ),
+        ),
+        (app) => Effect.promise(() => app.dispose()),
+      );
+
+      return yield* Effect.promise(() =>
+        app.handler(
+          new Request("https://relay.example.test/v1/environments/machine/gmacko-portal", {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: "Bearer credential" },
+            body: JSON.stringify({ cloudUserId: "alice", action: "list" }),
+          }),
+          // The group's other routes need services that this route doesn't use.
+          Context.empty() as never,
+        ),
+      );
+    });
+    const ok = yield* request({ id });
+    expect([ok.status, ok.headers.get("x-runway-version")]).toEqual([200, id]);
+    expect(ok.headers.get("cache-control")).toBe("no-store");
+    status.mockReturnValueOnce(
+      Effect.fail(new PortalGrantError({ reason: "unavailable" })) as never,
+    );
+    const failed = yield* request({ id });
+    expect([failed.status, failed.headers.get("x-runway-version")]).toEqual([500, id]);
+    expect((yield* request(undefined)).headers.get("x-runway-version")).toBeNull();
   }),
 );
 
@@ -230,7 +301,7 @@ describe("relay client listing routes", () => {
               return Effect.succeed([iphone, android]);
             },
           }),
-          Layer.mock(PortalGrant, {}),
+          Layer.mock(PortalGrant, { endpoint: null }),
           Layer.mock(T3ChatAccounts.T3ChatAccounts, { available: false }),
           Layer.mock(ManagedTunnelLimits.ManagedTunnelLimits, {}),
           Layer.mock(HostRequests.HostRequests, {
@@ -329,7 +400,7 @@ describe("Cloudflare rate-limit retry hint", () => {
           Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
           Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
           Layer.mock(Devices.Devices, {}),
-          Layer.mock(PortalGrant, {}),
+          Layer.mock(PortalGrant, { endpoint: null }),
           Layer.mock(T3ChatAccounts.T3ChatAccounts, { available: false }),
           Layer.mock(ManagedTunnelLimits.ManagedTunnelLimits, {}),
           Layer.mock(HostRequests.HostRequests, {}),

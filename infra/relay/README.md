@@ -189,8 +189,17 @@ one of those outputs changed, and `T3CODE_RELAY_CLIENT_CONFIG_ENV` redirects it 
 
 ### Shared Gmacko Portal rollout
 
-The shared sign-in requires `OIDC_ISSUER=https://id.gmac.io/api/auth` and a matching
-`OIDC_AUDIENCE`. Deploy the relay before updating hosts and mobile. With an external
+The shared sign-in requires a matching `OIDC_AUDIENCE` and one of these `OIDC_ISSUER` values. It
+alone decides which Portal and token server the relay uses, so stages can't be mixed. Any other
+issuer turns the shared sign-in off.
+
+| `OIDC_ISSUER`                         | Portal                                 |
+| ------------------------------------- | -------------------------------------- |
+| `https://id.gmac.io/api/auth`         | `https://mcp.gmac.io/mcp`              |
+| `https://nathan-stg.gmac.io/api/auth` | `https://relay-portal-stg.gmac.io/mcp` |
+
+The machine Portal route returns `x-runway-version`, as `/health` does, so that a release check can
+tell which Worker version answered. Deploy the relay before updating hosts and mobile. With an external
 `RELAY_DATABASE_URL`, apply the [portal migration](./migrations/postgres/20261219144244_portal_grants/migration.sql)
 to that database before deploying the Worker. Alchemy handles the managed PlanetScale migrations.
 
