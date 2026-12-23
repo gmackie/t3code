@@ -1941,6 +1941,11 @@ export function codexThreadRuntimeParams(input: {
     omit_tools_from: ["code_mode", "deferred"],
   };
   const names = input.mcpServerNames ?? NO_CODEX_MCP_SERVER_NAMES;
+  const browserTabs = mcpSession?.browserTabs && {
+    command: mcpSession.browserTabs.command,
+    args: [...mcpSession.browserTabs.args],
+    env: { ...mcpSession.browserTabs.env },
+  };
   const mcpServerConfig: Record<string, Schema.Json> =
     mcpSession === undefined || portal === undefined
       ? {}
@@ -1960,6 +1965,9 @@ export function codexThreadRuntimeParams(input: {
                 ]),
               ),
               [McpProviderSession.T3_MCP_PORTAL_NAME]: { ...portal, enabled: true },
+              ...(browserTabs === undefined
+                ? {}
+                : { [McpProviderSession.BROWSER_TABS_MCP_SERVER_NAME]: browserTabs }),
             },
           }
         : {
@@ -1976,14 +1984,10 @@ export function codexThreadRuntimeParams(input: {
                     ),
                   },
                 }),
-            ...(mcpSession.browserTabs === undefined
+            ...(browserTabs === undefined
               ? {}
               : {
-                  [`mcp_servers.${McpProviderSession.BROWSER_TABS_MCP_SERVER_NAME}`]: {
-                    command: mcpSession.browserTabs.command,
-                    args: [...mcpSession.browserTabs.args],
-                    env: { ...mcpSession.browserTabs.env },
-                  },
+                  [`mcp_servers.${McpProviderSession.BROWSER_TABS_MCP_SERVER_NAME}`]: browserTabs,
                 }),
           };
   return {

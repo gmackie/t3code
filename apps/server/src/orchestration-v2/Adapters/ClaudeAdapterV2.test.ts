@@ -516,7 +516,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     });
   });
 
-  it("reopens Claude in portal-only mode without enabling any additional tools", () => {
+  it("reopens Claude in portal-only mode with only the portal and browser tabs", () => {
     const session = mcpSessionFor(ThreadId.make("thread-claude-mcp-only"));
     const normal = ClaudeAdapterV2.claudeMcpQueryOverrides({
       mcpSession: session,
@@ -527,10 +527,15 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         ...session,
         tools: { servers: [], disabledSkills: [], fingerprint: "only", portalOnly: true },
         cuaDriver: { command: "cua-driver", args: [], environment: [] },
+        browserTabs: { command: "chrome-mcp", args: [], env: {}, browserName: "Chrome" },
       },
       readOnlySandbox: true,
     });
-    assert.deepEqual(strict.mcpServers, T3_MCP_SERVERS);
+    assert.deepEqual(strict.mcpServers, {
+      ...T3_MCP_SERVERS,
+      "chrome-devtools": { type: "stdio", command: "chrome-mcp", args: [], env: {} },
+    });
+    assert.equal(strict.browserTabs, "Chrome");
     assert.deepEqual(strict.allowedTools, normal.allowedTools);
     const policy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
       CLAUDE_TEST_RUNTIME_POLICY,
@@ -1496,7 +1501,7 @@ describe("ClaudeAdapterV2 provider installation gate", () => {
 
 describe("ClaudeAdapterV2 user tools", () => {
   it.effect.each([false, true])(
-    "passes the portal and skill switches (managed MCP %s)",
+    "passes the portal, browser tabs and skill switches (managed MCP %s)",
     (managed) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1573,6 +1578,7 @@ describe("ClaudeAdapterV2 user tools", () => {
               disabledSkills: ["grill-me"],
               fingerprint: "a",
             },
+            browserTabs: { command: "chrome-mcp", args: [], env: {}, browserName: "Chrome" },
           });
           const runtime = yield* adapter.openSession({
             threadId,
@@ -1597,7 +1603,11 @@ describe("ClaudeAdapterV2 user tools", () => {
             }),
           );
 
-          assert.deepEqual(Object.keys(openedOptions?.mcpServers ?? {}), ["t3code-gmacko"]);
+          assert.deepEqual(Object.keys(openedOptions?.mcpServers ?? {}), [
+            "t3code-gmacko",
+            "chrome-devtools",
+          ]);
+          assert.include(JSON.stringify(openedOptions?.systemPrompt), "<browser_tabs>");
           assert.equal(openedOptions?.strictMcpConfig, managed ? undefined : true);
           assert.equal(openedOptions?.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
           assert.isUndefined(openedOptions?.extraArgs?.["mcp-config"]);

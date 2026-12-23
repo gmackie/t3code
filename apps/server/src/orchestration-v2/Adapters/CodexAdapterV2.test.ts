@@ -509,7 +509,7 @@ describe("CodexAdapterV2 user MCP servers", () => {
     assert.deepEqual(config.skills, { config: [{ name: "review", enabled: false }] });
   });
 
-  it("keeps only the portal active in Codex across native and dotted MCP names", () => {
+  it("keeps only the portal and browser tabs active in Codex across native and dotted MCP names", () => {
     const { config } = CodexAdapterV2.codexThreadRuntimeParams({
       backgroundCompaction: false,
       threadId: mcpSession.threadId,
@@ -517,6 +517,12 @@ describe("CodexAdapterV2 user MCP servers", () => {
         ...mcpSession,
         tools: { ...mcpSession.tools, portalOnly: true, disabledAgentMcpServers: ["missing"] },
         cuaDriver: { command: "cua-driver", args: [], environment: [] },
+        browserTabs: {
+          command: "chrome-mcp",
+          args: ["--x"],
+          env: { A: "1" },
+          browserName: "Chrome",
+        },
       },
       mcpServerNames: {
         stdio: ["local", "dotted.name"],
@@ -534,6 +540,7 @@ describe("CodexAdapterV2 user MCP servers", () => {
         http_headers: { Authorization: mcpSession.authorizationHeader },
         omit_tools_from: ["code_mode", "deferred"],
       },
+      "chrome-devtools": { command: "chrome-mcp", args: ["--x"], env: { A: "1" } },
     });
     assert.isFalse(Object.keys(config).some((key) => key.startsWith("mcp_servers.")));
     assert.isFalse(config["features.apps"]);

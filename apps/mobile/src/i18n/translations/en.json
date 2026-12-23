@@ -12452,7 +12452,7 @@
   "65336b23a9d27c0b": "Set up a separate portal",
   "583495c7c1217493": "Use only the portal and local T3 tools",
   "5446c1cb8c11dbe9": "Only local T3 tools are available. Connect the portal for cloud tools or turn this off to restore other servers.",
-  "1aa432dfc3bd9a6f": "Agents use one MCP server, t3code-gmacko. Other servers and credentials stay saved.",
+  "aee06bea38c6b717": "Agents use t3code-gmacko, plus Agent browser tabs when it's on. Other servers and credentials stay saved.",
   "d7b13a988c1ac761": "Portal URL",
   "fea4ee4eb903e920": "Enter an HTTPS origin or its /mcp endpoint without credentials or query parameters.",
   "b42dc812ac4bb612": "OAuth client ID (optional)",

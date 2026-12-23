@@ -18324,7 +18324,7 @@
   "6674e30c55f8fabe": "Un portail distinct configuré sur une machine a priorité sur la session partagée, même lorsqu’il est désactivé.",
   "ab1b16856e63684c": "Activer Gmacko Portal MCP",
   "5446c1cb8c11dbe9": "Seuls les outils T3 locaux sont disponibles. Connectez le portail pour utiliser les outils cloud ou désactivez cette option pour rétablir les autres serveurs.",
-  "1aa432dfc3bd9a6f": "Les agents utilisent un seul serveur MCP, t3code-gmacko. Les autres serveurs et les identifiants restent enregistrés.",
+  "aee06bea38c6b717": "Les agents utilisent t3code-gmacko, ainsi qu’Agent browser tabs s’il est activé. Les autres serveurs et les identifiants restent enregistrés.",
   "48d0ba283375380e": "La session individuelle sera fermée. Une machine liée utilisera le portail partagé s’il est connecté.",
   "db9498b0dca22f38": "Ouvrir le portail",
   "111a44209dc6e701": "Supprimer",

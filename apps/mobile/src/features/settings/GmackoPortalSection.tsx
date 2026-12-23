@@ -246,7 +246,7 @@ function MachinePortal({ environmentId, config }: Machine) {
                   portal &&
                   (!portal.enabled || state === "signed-out" || state === "needs-auth")
                 ? gt`Only local T3 tools are available. Connect the portal for cloud tools or turn this off to restore other servers.`
-                : gt`Agents use one MCP server, t3code-gmacko. Other servers and credentials stay saved.`
+                : gt`Agents use t3code-gmacko, plus Agent browser tabs when it's on. Other servers and credentials stay saved.`
           }
           onValueChange={(gmackoPortalOnly) => persist({ gmackoPortalOnly })}
         />
