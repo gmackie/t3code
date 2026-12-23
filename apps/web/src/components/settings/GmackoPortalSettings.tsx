@@ -198,7 +198,7 @@ export function GmackoPortalSettings({
             portal &&
             (!portal.enabled || grant?.status === "signed-out" || grant?.status === "needs-auth")
               ? gt`Only local T3 tools are available. Connect the portal for cloud tools or turn this off to restore other servers.`
-              : gt`Agents use one MCP server, t3code-gmacko. Other servers and credentials stay saved.`
+              : gt`Agents use t3code-gmacko, plus Agent browser tabs when it's on. Other servers and credentials stay saved.`
           }
           managed={portalOnlyLockedReason}
           control={

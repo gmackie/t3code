@@ -12662,7 +12662,7 @@
   "65336b23a9d27c0b": "Configurar un portal independiente",
   "583495c7c1217493": "Usar solo el portal y las herramientas locales de T3",
   "5446c1cb8c11dbe9": "Solo están disponibles las herramientas locales de T3. Conecta el portal para usar las herramientas en la nube o desactiva esta opción para recuperar los demás servidores.",
-  "1aa432dfc3bd9a6f": "Los agentes usan un único servidor MCP, t3code-gmacko. Los demás servidores y credenciales se conservan.",
+  "aee06bea38c6b717": "Los agentes usan t3code-gmacko y, si está activado, Agent browser tabs. Los demás servidores y credenciales se conservan.",
   "d7b13a988c1ac761": "URL del portal",
   "fea4ee4eb903e920": "Introduce un origen HTTPS o su punto de conexión /mcp sin credenciales ni parámetros de consulta.",
   "b42dc812ac4bb612": "ID de cliente OAuth (opcional)",

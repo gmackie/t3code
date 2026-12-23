@@ -12678,7 +12678,7 @@
   "65336b23a9d27c0b": "Separates Portal einrichten",
   "583495c7c1217493": "Nur das Portal und lokale T3-Tools verwenden",
   "5446c1cb8c11dbe9": "Nur lokale T3-Tools sind verfügbar. Verbinde das Portal, um Cloud-Tools zu nutzen, oder schalte diese Option aus, um die anderen Server wieder zu verwenden.",
-  "1aa432dfc3bd9a6f": "Agenten verwenden einen einzigen MCP-Server, t3code-gmacko. Andere Server und Zugangsdaten bleiben gespeichert.",
+  "aee06bea38c6b717": "Agenten verwenden t3code-gmacko und, wenn aktiviert, Agent browser tabs. Andere Server und Zugangsdaten bleiben gespeichert.",
   "d7b13a988c1ac761": "Portal-URL",
   "fea4ee4eb903e920": "Gib eine HTTPS-Basisadresse oder ihren /mcp-Endpunkt ohne Zugangsdaten oder Abfrageparameter ein.",
   "b42dc812ac4bb612": "OAuth-Client-ID (optional)",

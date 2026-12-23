@@ -12525,7 +12525,7 @@
   "65336b23a9d27c0b": "Konfigurera en separat portal",
   "583495c7c1217493": "Använd bara portalen och lokala T3-verktyg",
   "5446c1cb8c11dbe9": "Bara lokala T3-verktyg är tillgängliga. Anslut portalen för att använda molnverktyg eller stäng av inställningen för att återställa övriga servrar.",
-  "1aa432dfc3bd9a6f": "Agenterna använder en enda MCP-server, t3code-gmacko. Övriga servrar och inloggningsuppgifter finns kvar.",
+  "aee06bea38c6b717": "Agenterna använder t3code-gmacko och, när det är på, Agent browser tabs. Övriga servrar och inloggningsuppgifter finns kvar.",
   "d7b13a988c1ac761": "Portalens URL",
   "fea4ee4eb903e920": "Ange en HTTPS-basadress eller dess /mcp-slutpunkt utan inloggningsuppgifter eller frågeparametrar.",
   "b42dc812ac4bb612": "OAuth-klient-ID (valfritt)",

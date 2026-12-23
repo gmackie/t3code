@@ -18323,7 +18323,7 @@
   "6674e30c55f8fabe": "Ein separates Portal auf einem Rechner hat auch dann Vorrang vor der gemeinsamen Anmeldung, wenn es deaktiviert ist.",
   "ab1b16856e63684c": "Gmacko Portal MCP aktivieren",
   "5446c1cb8c11dbe9": "Nur lokale T3-Tools sind verfügbar. Verbinde das Portal, um Cloud-Tools zu nutzen, oder schalte diese Option aus, um die anderen Server wieder zu verwenden.",
-  "1aa432dfc3bd9a6f": "Agenten verwenden einen einzigen MCP-Server, t3code-gmacko. Andere Server und Zugangsdaten bleiben gespeichert.",
+  "aee06bea38c6b717": "Agenten verwenden t3code-gmacko und, wenn aktiviert, Agent browser tabs. Andere Server und Zugangsdaten bleiben gespeichert.",
   "48d0ba283375380e": "Die separate Anmeldung wird entfernt. Ein verknüpfter Rechner nutzt das gemeinsame Portal, sofern es verbunden ist.",
   "db9498b0dca22f38": "Portal öffnen",
   "111a44209dc6e701": "Entfernen",

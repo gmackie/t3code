@@ -18031,7 +18031,7 @@
   "6674e30c55f8fabe": "A separate portal on a machine overrides the shared sign-in, even when turned off.",
   "ab1b16856e63684c": "Enable Gmacko Portal MCP",
   "5446c1cb8c11dbe9": "Only local T3 tools are available. Connect the portal for cloud tools or turn this off to restore other servers.",
-  "1aa432dfc3bd9a6f": "Agents use one MCP server, t3code-gmacko. Other servers and credentials stay saved.",
+  "aee06bea38c6b717": "Agents use t3code-gmacko, plus Agent browser tabs when it's on. Other servers and credentials stay saved.",
   "48d0ba283375380e": "This removes the separate sign-in. A linked machine will use the shared portal if connected.",
   "db9498b0dca22f38": "Open portal",
   "111a44209dc6e701": "Remove",

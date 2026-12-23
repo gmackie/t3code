@@ -18271,7 +18271,7 @@
   "6674e30c55f8fabe": "Um portal separado na máquina tem prioridade sobre o login compartilhado, mesmo quando desativado.",
   "ab1b16856e63684c": "Ativar Gmacko Portal MCP",
   "5446c1cb8c11dbe9": "Só as ferramentas locais do T3 estão disponíveis. Conecte o portal para usar as ferramentas na nuvem ou desative esta opção para restaurar os outros servidores.",
-  "1aa432dfc3bd9a6f": "Os agentes usam um único servidor MCP, t3code-gmacko. Os outros servidores e as credenciais continuam salvos.",
+  "aee06bea38c6b717": "Os agentes usam o t3code-gmacko e, quando ativado, o Agent browser tabs. Os outros servidores e as credenciais continuam salvos.",
   "48d0ba283375380e": "Isso encerra a sessão individual. A máquina vinculada usará o portal compartilhado se ele estiver conectado.",
   "db9498b0dca22f38": "Abrir portal",
   "111a44209dc6e701": "Remover",
