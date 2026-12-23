@@ -117,8 +117,18 @@ const make = Effect.gen(function* () {
   const forget = (operationId: string) =>
     changeSent((sent) => sent.filter((write) => write.operationId !== operationId));
 
+  // The owner's rule: a key that another program could copy signs reads only.
+  const requireWriteKey = Effect.fn("RelayCalls.requireWriteKey")(function* (
+    kid: string,
+    tool: Tool,
+  ) {
+    if (gmackoReleaseTools[tool].effect === "read") return;
+    if (!(yield* keys.isHardwareBound(kid))) return yield* fail("writesOff");
+  });
+
   const allowed = Effect.fn("RelayCalls.allowed")(function* (tool: Tool) {
     const grant = yield* enrollment.grant;
+    yield* requireWriteKey(grant.kid, tool);
     if (!grant.tools.includes(tool)) return yield* fail("notAllowed");
     // A new sign-in to the Portal is another grant, and Gatekeeper would refuse the call.
     if ((yield* portal.clientId) !== grant.signInClientId) return yield* fail("ownPortal");
@@ -129,6 +139,8 @@ const make = Effect.gen(function* () {
     grant: RelayEnrollment.RelayGrant,
     input: GmackoReleaseInput,
   ) {
+    // Checked again here because no signature is made anywhere else.
+    yield* requireWriteKey(grant.kid, input.tool);
     const issuedAt = Math.floor((yield* Clock.currentTimeMillis) / 1000) - BACKDATE_SECONDS;
     const expiresAt = issuedAt + LIFETIME_SECONDS;
     const one = Effect.fnUntraced(function* (form: RelayForm, clientId: string, grantId: string) {
@@ -231,7 +243,8 @@ const make = Effect.gen(function* () {
         release.decision === "none" &&
         release.execution === "planned" &&
         release.delivery === "pending" &&
-        grant.tools.includes("relay_release_request"),
+        grant.tools.includes("relay_release_request") &&
+        (yield* keys.isHardwareBound(grant.kid)),
     } satisfies GmackoReleaseCallResult;
   });
 

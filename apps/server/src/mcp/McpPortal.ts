@@ -106,6 +106,8 @@ const RELAY_FAILURES: Partial<Record<RelayEnrollmentFailure | "pinned", string>>
   noSession: "This machine has no open relay session. A person starts one in Settings.",
   signInChanged:
     "Someone signed in to the Portal again, so this machine needs a new approval. A person does that in Settings.",
+  writesOff:
+    "Relay writes are off on this machine, because another program could copy its key. Only relay_release_plan and relay_release_status work.",
   notAllowed: "This machine's relay access does not include that tool.",
   planFirst: "Read the plan with relay_release_plan on this machine first.",
   rollbackOff: "Rollback requests are turned off in T3 Code.",

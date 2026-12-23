@@ -36,6 +36,11 @@ export const RelayEnrollmentState = Schema.NullOr(
     access: Schema.NullOr(RelayEnrollmentAccess),
     /** Runway's grant for this person, as they copied it from Runway's page. Not a secret. */
     runwayGrantId: Schema.NullOr(Schema.String),
+    /**
+     * Why this machine gets read tools only: its key isn't in the Mac's Secure Enclave, or its
+     * system has no equivalent that T3 supports. `null` once the key can't be copied.
+     */
+    writesOff: Schema.NullOr(Schema.Literals(["secureEnclave", "platform"])),
     checkedAt: Schema.NullOr(NonNegativeInt),
   }),
 );
@@ -86,6 +91,7 @@ export const RelayEnrollmentFailure = Schema.Literals([
   "rollbackOff",
   "alreadySent",
   "confirmAgain",
+  "writesOff",
 ]);
 export type RelayEnrollmentFailure = typeof RelayEnrollmentFailure.Type;
 

@@ -171,7 +171,9 @@ function portal(publicKey: () => string, now: () => number) {
 }
 
 // Untraced: a span would record the returned signatures, which the leak test searches spans for.
-const setup = Effect.fnUntraced(function* (options: { readonly signInClientId?: string } = {}) {
+const setup = Effect.fnUntraced(function* (
+  options: { readonly signInClientId?: string; readonly copyableKey?: boolean } = {},
+) {
   const clock = yield* Clock.Clock;
   yield* TestClock.setTime(NOW);
   let publicKey = "";
@@ -181,7 +183,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly signInClientId?: 
   );
   const stored = new Map<string, Redacted.Redacted<string>>();
   const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
-  const keys = MachineKeys.layer.pipe(
+  const software = MachineKeys.layer.pipe(
     Layer.provide(
       Layer.succeed(MachineKeyStore.MachineKeyStore, {
         get: (kid) => Effect.sync(() => Option.fromUndefinedOr(stored.get(kid))),
@@ -190,6 +192,15 @@ const setup = Effect.fnUntraced(function* (options: { readonly signInClientId?: 
       }),
     ),
   );
+  // Stands in for the Secure Enclave, which T3 can't use yet.
+  const keys = Layer.effect(
+    MachineKeys.MachineKeys,
+    MachineKeys.MachineKeys.pipe(
+      Effect.map((real) =>
+        options.copyableKey ? real : { ...real, isHardwareBound: () => Effect.succeed(true) },
+      ),
+    ),
+  ).pipe(Layer.provide(software));
   const key = yield* MachineKeys.MachineKeys.pipe(
     Effect.flatMap((service) => service.create),
     Effect.provide(keys),
@@ -316,6 +327,21 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
       expect(yield* t3.reason({ action: "read", call: plan })).toBe("refused");
       t3.state.signInGrantId = "newer-grant";
       expect(yield* t3.reason({ action: "read", call: plan })).toBe("signInChanged");
+    }),
+  );
+
+  it.effect("never signs a write with a key that could be copied, whatever was approved", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup({ copyableKey: true });
+      expect(yield* t3.run({ action: "read", call: plan })).toMatchObject({ canRequest: false });
+      yield* t3.run({ action: "read", call: status });
+      for (const tool of ["relay_release_request", "relay_release_reconcile"]) {
+        expect(yield* t3.reason({ action: "prepare", call: callOf(tool) })).toBe("writesOff");
+      }
+      expect(t3.sent.map(({ tool }) => tool)).toEqual([
+        "relay_release_plan",
+        "relay_release_status",
+      ]);
     }),
   );
 

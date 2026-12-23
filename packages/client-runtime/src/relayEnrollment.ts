@@ -29,6 +29,14 @@ const accessStatus = {
 const keyMissing = msg(
   "This machine's key is missing from secure storage. If it was only lost, replace it here. The old key works until someone approves the new one. If it may have been stolen, ask an administrator to revoke it on Gatekeeper's approval page first, then ask for access.",
 );
+const writesOff = {
+  secureEnclave: msg(
+    "Off. This machine's key isn't in the Secure Enclave, so another program could copy it. T3 Code allows read tools only.",
+  ),
+  platform: msg(
+    "Off. T3 Code can't yet keep this system's key where other programs can't copy it, so it allows read tools only.",
+  ),
+};
 const problems: Record<RelayEnrollmentFailure, string> = {
   off: msg("Relay access isn't set up on this machine."),
   storage: msg(
@@ -64,6 +72,9 @@ const problems: Record<RelayEnrollmentFailure, string> = {
   rollbackOff: msg("Rollback requests are off for now."),
   alreadySent: msg("This was already sent and its outcome is unknown. Check status later."),
   confirmAgain: msg("The confirmation expired. Request it again."),
+  writesOff: msg(
+    "This machine's setup asks for a write tool. Its key can be copied, so T3 Code allows read tools only.",
+  ),
 };
 const labels = {
   refresh: msg("Check status"),
@@ -117,6 +128,8 @@ export function relayEnrollmentPresentation(state: NonNullable<RelayEnrollmentSt
   if (request) {
     rows.push([m(requestKind[request.kind]), m(requestStatus[request.status])]);
   }
+
+  if (state.writesOff) rows.push([m(msg("Writes")), m(writesOff[state.writesOff])]);
 
   const actions: Array<{ readonly action: Action; readonly label: string }> = [];
   const add = (action: Action, label: keyof typeof labels) =>

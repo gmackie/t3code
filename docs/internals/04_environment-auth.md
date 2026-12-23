@@ -151,6 +151,10 @@ addresses.
 - **Only [MachineKeys](../../apps/server/src/relayEnrollment/MachineKeys.ts) touches a private key,
   and it signs instead of returning one.** The contract also allows P-256 keys, which a Mac's Secure
   Enclave can hold but never export. Code that asked for the key itself would rule that out.
+- **A key that can be copied never gets a write tool.** Until keys live in the Mac's Secure Enclave,
+  T3 refuses to enroll with or sign anything but the two read tools, and Windows and Linux stay
+  read-only until they have an equivalent. Add a tool to the read list only when it changes nothing.
+  Writes need no Touch ID or passkey in T3, because a person decides each release in Gmacko.
 - **Failures carry a reason and no `cause`.** This departs from the
   [error rules](./02_effect-services.md#errors) on purpose. The underlying failure may have handled
   the key or a signed message, and causes reach logs and traces.
