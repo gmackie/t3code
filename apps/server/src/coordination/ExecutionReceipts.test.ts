@@ -121,6 +121,7 @@ it.effect(
           ),
           Layer.provide(
             Layer.mock(Threads.ThreadManagementService)({
+              delegatedTaskResultPending: () => Effect.succeed(false),
               getThreadRecords: () =>
                 Effect.succeed({
                   runs: [
@@ -324,6 +325,7 @@ it.effect(
         ],
       };
       projections.dropped = projections.waiting;
+      const continuing = new Set<string>();
       const live = Layer.effect(Receipts.ExecutionReceipts, Receipts.make(false)).pipe(
         Layer.provide(
           Layer.succeed(
@@ -352,6 +354,7 @@ it.effect(
           Layer.mock(Threads.ThreadManagementService)({
             getThreadRecords: (threadId) =>
               Effect.sync(() => projections[threadId] as OrchestrationV2ThreadProjection),
+            delegatedTaskResultPending: (threadId) => Effect.sync(() => continuing.has(threadId)),
           }),
         ),
         Layer.provide(
@@ -400,8 +403,22 @@ it.effect(
         yield* service.flush;
         assert.isUndefined(yield* receipt("waiting"));
         assert.isUndefined(yield* receipt("dropped"));
-        // The wait ended without a wake, for example because its process died.
-        projections.dropped = { ...(projections.dropped as object), providerThreads: [] };
+        // T3 restarted: the wait is gone, and the run that continues it does not exist yet.
+        projections.dropped = {
+          ...(projections.dropped as object),
+          runs: [
+            {
+              ...run("run-1", 1, "completed"),
+              restartCancelledBackgroundWork: [{ kind: "shell", awaited: true }],
+            },
+          ],
+          providerThreads: [],
+        };
+        continuing.add("dropped");
+        yield* service.flush;
+        assert.isUndefined(yield* receipt("dropped"));
+        // The continuation was given up, so the awaited work never finished.
+        continuing.delete("dropped");
         assert.isUndefined(yield* receipt("question"));
         assert.equal((yield* receipt("lost"))?.outcome, "succeeded");
         assert.equal((yield* receipt("lost"))?.sourceSnapshot.commitSha, asked);
@@ -417,7 +434,7 @@ it.effect(
         yield* service.flush;
         assert.isUndefined(yield* receipt("question"));
 
-        assert.equal((yield* receipt("dropped"))?.sourceSnapshot.commitSha, asked);
+        assert.equal((yield* receipt("dropped"))?.outcome, "failed");
         assert.isUndefined(yield* receipt("waiting"));
 
         projections.waiting = projections.asked = {
@@ -515,6 +532,7 @@ it.effect.each([
       ),
       Layer.provide(
         Layer.mock(Threads.ThreadManagementService)({
+          delegatedTaskResultPending: () => Effect.succeed(false),
           getThreadRecords: () =>
             Effect.succeed({
               // Workspace preparation failed: no worktree, no checkpoint.

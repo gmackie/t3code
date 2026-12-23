@@ -339,6 +339,8 @@ const make = Effect.gen(function* () {
         headSelector: input.branch,
         title: input.title,
         bodyFile,
+        // For forges with real drafts, where the title alone marks nothing.
+        draft: true,
       });
     },
     Effect.scoped,

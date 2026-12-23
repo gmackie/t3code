@@ -50,8 +50,10 @@ with `orchestration:read` and `orchestration:operate` scopes. Preserve that cred
 subject on rotation: native admission lookup is scoped to the authenticated subject.
 Bob capability negotiation requires durable SubmitExecution and FindExecution.
 
-An execution stays open while its thread waits on background work or an answerable
-question, and settles on the run that finishes the work.
+An execution stays open while its thread awaits background work, a subagent, an
+answerable question or a continuation after a T3 restart, and settles on the run that
+finishes the work. A Claude Monitor counts as awaited until it ends or is stopped.
+Other commands count only when the agent marks them with `t3_background_wait`.
 
 The terminal receipt worker records that run's immutable root checkpoint,
 preserves a Git bundle in `bob-evidence/<SHA256(requestId)>.bundle`, and sends the

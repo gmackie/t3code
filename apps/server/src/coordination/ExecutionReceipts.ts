@@ -25,6 +25,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import * as Bob from "./BobCoordination.ts";
 import * as ExecutionPublish from "./ExecutionPublish.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { runOutcome } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerConfig from "../config.ts";
@@ -142,21 +143,13 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
     if (!projection.runs.some((run) => run.id === row.run_id)) return;
     // An agent can also end its run to wait for background work that wakes it again. Bob
     // closes the item on the first receipt, so hold it like a delegated task's result.
-    const queuedRunIds = projection.runs.flatMap((run) =>
-      run.status === "queued" ? [run.id] : [],
-    );
-    const { messages } =
-      queuedRunIds.length === 0
-        ? { messages: [] }
-        : yield* threads.getThreadRecords(threadId, ["messages"], {
-            messageRoles: ["user"],
-            messageRunIds: queuedRunIds,
-          });
     const { state, resultRun: run } = delegatedTaskProgress(
-      { ...projection, messages },
+      { ...projection, messages: [] },
       { unsettled: true },
     );
     if (state !== "result_available" || run === undefined) return;
+    // A T3 restart ends that background work before the run that continues it exists.
+    if (yield* threads.delegatedTaskResultPending(threadId)) return;
     if (!run.completedAt || !["completed", "failed", "cancelled"].includes(run.status)) return;
     const checkpoint = projection.checkpoints.find(
       (checkpoint) =>
@@ -166,8 +159,13 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
           (scope) => scope.id === checkpoint.scopeId && scope.kind === "root_run",
         ),
     );
+    // Awaited work that was lost and not continued left the run unfinished.
     const outcome =
-      run.status === "completed" ? "succeeded" : run.status === "failed" ? "failed" : "cancelled";
+      run.status === "cancelled"
+        ? "cancelled"
+        : runOutcome(run) === "completed"
+          ? "succeeded"
+          : "failed";
     // Never substitute the current working tree for the immutable terminal checkpoint,
     // and never claim success without one. A run that failed or was cancelled before
     // any checkpoint existed (e.g. workspace preparation failed) reports the request's
