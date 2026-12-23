@@ -564,7 +564,7 @@ describe("McpAppRequests plugin panels", () => {
   );
 
   it.live("opens a panel after an issuer outage and an early rejection of its access token", () => {
-    let token = { accessToken: "stale", grantId: "panel-grant" };
+    let token = { accessToken: "stale", grantId: "panel-grant", clientId: null };
     let available = false;
     const rejected: Array<McpRemoteAuth.McpOAuthCredential | undefined> = [];
     const auth = Layer.mock(McpRemoteAuth.McpRemoteAuth)({
@@ -653,7 +653,9 @@ describe("McpAppRequests plugin panels", () => {
       assert.equal(yield* reason(requests.openPanel(source)), "request-failed");
       available = true;
       assert.equal((yield* requests.openPanel(source)).status, "ready");
-      assert.deepEqual(rejected, [{ accessToken: "stale", grantId: "panel-grant" }]);
+      assert.deepEqual(rejected, [
+        { accessToken: "stale", grantId: "panel-grant", clientId: null },
+      ]);
     }).pipe(Effect.scoped, Effect.provide(makeLayer({ item: null, auth })));
   });
 
