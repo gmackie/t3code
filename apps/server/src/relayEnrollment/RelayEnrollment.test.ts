@@ -35,6 +35,8 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import productionVectors from "./fixtures/relay-signing-vectors-production.json" with { type: "json" };
+import stagingVectors from "./fixtures/relay-signing-vectors.json" with { type: "json" };
 import * as MachineKeys from "./MachineKeys.ts";
 import * as MachineKeyStore from "./MachineKeyStore.ts";
 import * as RelayEnrollment from "./RelayEnrollment.ts";
@@ -45,7 +47,7 @@ const DAY = 86_400_000;
 const origin = "https://relay-dummy-stg.gmac.io";
 const profile = {
   origin,
-  subjectId: "principal:https%3A%2F%2Fid.example:sub:person",
+  subjectId: "principal:https%3A%2F%2Fnathan-stg.gmac.io%2Fapi%2Fauth:sub:person",
   agentId: "agent",
   workspaceId: "workspace",
   projectId: "project",
@@ -60,6 +62,7 @@ const profile = {
 const production = {
   ...profile,
   stage: "production",
+  subjectId: "principal:https%3A%2F%2Fid.gmac.io%2Fapi%2Fauth:sub:person",
   origin: "https://relay-access.gmac.io",
   portalOrigin: "https://relay-dummy.gmac.io",
 };
@@ -109,7 +112,8 @@ function gatekeeper(
     origin = profile.origin,
     portalOrigin = "https://relay-portal-stg.gmac.io",
     stage: enrolledStage = "staging",
-  }: { origin?: string; portalOrigin?: string; stage?: string },
+    subjectId: person = profile.subjectId,
+  }: { origin?: string; portalOrigin?: string; stage?: string; subjectId?: string },
 ) {
   const rows = new Map<string, Row>();
   const used = new Set<unknown>();
@@ -155,7 +159,7 @@ function gatekeeper(
     if (op === "enroll") {
       const {
         origin: _origin,
-        subjectId,
+        subjectId: _subject,
         portalClientId: _portal,
         directClientId: _direct,
         revision: _revision,
@@ -165,7 +169,7 @@ function gatekeeper(
       const { replaces, lostKey, ...rest } = extra;
       expect([undefined, true]).toContain(lostKey);
       expect(lostKey && replaces).toBeUndefined();
-      expect(rest).toEqual({ ...claims, ...portalIds, sub: subjectId, publicKey });
+      expect(rest).toEqual({ ...claims, ...portalIds, sub: person, publicKey });
       expect(kid).toBe(
         NodeCrypto.createHash("sha256")
           .update(`relay-machine/v2\n${enrolledStage}\nEdDSA\n${publicKey}`)
@@ -241,7 +245,7 @@ const setup = Effect.fnUntraced(function* (
 ) {
   const clock = yield* Clock.Clock;
   yield* TestClock.setTime(1_800_000_000_000);
-  const names: { origin?: string; portalOrigin?: string; stage?: string } =
+  const names: { origin?: string; portalOrigin?: string; stage?: string; subjectId?: string } =
     config === "" ? {} : JSON.parse(config);
   const server = gatekeeper(() => clock.currentTimeMillisUnsafe(), names);
   const keys = new Map<string, Redacted.Redacted<string>>();
@@ -319,6 +323,18 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
     [
       "a staging Portal for production",
       JSON.stringify({ ...production, portalOrigin: "https://relay-portal-stg.gmac.io" }),
+    ],
+    [
+      "a staging person for production",
+      JSON.stringify({ ...production, subjectId: profile.subjectId }),
+    ],
+    [
+      "a production person for staging",
+      JSON.stringify({ ...profile, subjectId: production.subjectId }),
+    ],
+    [
+      "a production Portal for staging",
+      JSON.stringify({ ...profile, portalOrigin: production.portalOrigin }),
     ],
     ["a staging address for production", JSON.stringify({ ...production, origin })],
     ["another domain", JSON.stringify({ ...profile, origin: "https://relay-stg.example.com" })],
@@ -674,25 +690,24 @@ it.effect(
     }),
 );
 
-it("names a key by its algorithm, as Gatekeeper's test vectors do", () => {
-  for (const [algorithm, publicKey, kid] of [
-    [
-      "EdDSA",
-      "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
-      "e13998f89b0225b6ed6ee750e4a2356d2216d14733de3f93a3ac5d6ed302166b",
-    ],
-    [
-      "ES256",
-      "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEXx_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5oA",
-      "113516565d84d3241a3f36aedb7b647e43551748878b4c238553ba9aa04c9735",
-    ],
-  ] as const) {
-    expect(
-      NodeCrypto.createHash("sha256")
-        .update(MachineKeys.machineKeyIdInput("staging", algorithm, publicKey))
-        .digest("hex"),
-    ).toBe(kid);
-  }
+it("names a key by its stage and algorithm, as Gatekeeper's test vectors do", () => {
+  for (const { keys, stage } of [
+    { ...stagingVectors, stage: "staging" },
+    { ...productionVectors, stage: "production" },
+  ] as const)
+    for (const { algorithm, publicKey, kid } of keys) {
+      expect(
+        NodeCrypto.createHash("sha256")
+          .update(
+            MachineKeys.machineKeyIdInput(
+              stage,
+              algorithm as MachineKeys.MachineKeyAlgorithm,
+              publicKey,
+            ),
+          )
+          .digest("hex"),
+      ).toBe(kid);
+    }
 });
 
 it("can't reach a real address, even when a layer is missing", async () => {

@@ -10,7 +10,8 @@ export type RelayForm = "portal" | "runway";
 /**
  * The exact bytes Gatekeeper rebuilds for one relay call, from T3's own pinned tools. Key order is
  * part of the contract, and arguments follow the pinned order whatever order the caller used.
- * Without a tool it is the permission to list them. A tool the installation lacks has no bytes.
+ * Without a tool it is the permission to list them. A tool the
+ * installation lacks, or a plan for another stage, has no bytes.
  */
 export function relayRequestText(input: {
   readonly site: RelaySite;
@@ -28,6 +29,7 @@ export function relayRequestText(input: {
   }
   const tool = site.tools[call.tool];
   if (tool === undefined) return undefined;
+  if ("stage" in tool.properties && call.arguments.stage !== site.stage) return undefined;
   const { effect, properties } = tool;
   const body = {
     subject,

@@ -31,6 +31,8 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 // Gatekeeper's published values, mono a8048198caa28359638833c4fce27781f41f6572.
+// The production ones are from mono 02220f0de7ee3de7eb4994cefee7447e036aec17.
+import productionVectors from "./fixtures/relay-signing-vectors-production.json" with { type: "json" };
 import vectors from "./fixtures/relay-signing-vectors.json" with { type: "json" };
 import * as MachineKeys from "./MachineKeys.ts";
 import * as MachineKeyStore from "./MachineKeyStore.ts";
@@ -41,10 +43,15 @@ import { type RelaySite, relaySite } from "./relaySites.ts";
 import { signedIn } from "./testing/signedIn.ts";
 import { relayCallIdText, relayRequestText } from "./relayRequest.ts";
 
-const staging = relaySite({ origin: "https://relay-dummy-stg.gmac.io", tools: [] })!;
+const staging = relaySite({
+  origin: "https://relay-dummy-stg.gmac.io",
+  subjectId: vectors.person,
+  tools: [],
+})!;
 const production = relaySite({
   stage: "production",
   origin: "https://relay-access.gmac.io",
+  subjectId: productionVectors.person,
   portalOrigin: "https://relay-dummy.gmac.io",
   tools: [],
 })!;
@@ -67,23 +74,64 @@ const status = callOf("relay_release_status");
 const request = callOf("relay_release_request");
 
 it("builds the exact bytes in Gatekeeper's test vectors, whatever order the caller used", () => {
-  const { person, gatewayRevision: revision, list, calls } = vectors;
-  expect(relayRequestText({ site: staging, form: "portal", person, revision })).toBe(
-    `${list.path}\n${list.body}`,
-  );
-  expect(calls).toHaveLength(6);
   const { kid, jti, callId } = vectors.callId;
   expect(sha256(relayCallIdText(kid, jti))).toBe(callId);
-  for (const vector of calls) {
-    const call = {
-      tool: vector.tool as GmackoReleaseInput["tool"],
-      arguments: Object.fromEntries(Object.entries(vector.arguments).toReversed()),
-    };
-    for (const form of ["portal", "runway"] as const) {
-      const text = relayRequestText({ site: staging, form, person, revision, call })!;
-      expect(text).toBe(`${vector[form].path}\n${vector[form].body}`);
-      expect(sha256(text)).toBe(vector[form].requestDigest);
+  expect([vectors.calls.length, productionVectors.calls.length]).toEqual([6, 2]);
+  expect(production.audience).toBe(productionVectors.audience);
+  for (const [site, { person, gatewayRevision: revision, list, calls }] of [
+    [staging, vectors],
+    [production, productionVectors],
+  ] as const) {
+    expect(relayRequestText({ site, form: "portal", person, revision })).toBe(
+      `${list.path}\n${list.body}`,
+    );
+    for (const vector of calls) {
+      const call = {
+        tool: vector.tool as GmackoReleaseInput["tool"],
+        arguments: Object.fromEntries(Object.entries(vector.arguments).toReversed()),
+      };
+      for (const form of ["portal", "runway"] as const) {
+        const text = relayRequestText({ site, form, person, revision, call })!;
+        expect(text).toBe(`${vector[form].path}\n${vector[form].body}`);
+        expect(sha256(text)).toBe(vector[form].requestDigest);
+      }
     }
+  }
+});
+
+it("builds no production request from staging's values", () => {
+  const { person, gatewayRevision: revision, refusals } = productionVectors;
+  const made = refusals.map(({ reason, path, body }) => {
+    const { subject, context } = JSON.parse(body);
+    const text = relayRequestText({
+      site: production,
+      form: "portal",
+      person: subject.id,
+      revision: context.gatewayRevision,
+      call: { tool: context.tool.replace("runway__", ""), arguments: context.arguments },
+    });
+    return [
+      reason,
+      text === undefined ? "nothing" : text === `${path}\n${body}` ? "same" : "other",
+    ];
+  });
+  expect(made).toEqual([
+    ["the staging target", "other"],
+    ["a staging plan", "nothing"],
+    // T3 can't tell whose revision this is, so only Gatekeeper refuses it.
+    ["the staging policy revision", "same"],
+    // Refused with the setting, before T3 makes a key.
+    ["the same person in staging", "same"],
+    ["a write tool", "nothing"],
+  ]);
+  expect([vectors.person, vectors.gatewayRevision]).not.toContain(person);
+  expect(revision).not.toBe(vectors.gatewayRevision);
+  for (const { tool, arguments: args } of productionVectors.calls) {
+    const call = { tool: tool as GmackoReleaseInput["tool"], arguments: args };
+    const [there, here] = [staging, production].map((site) =>
+      relayRequestText({ site, form: "portal", person, revision, call }),
+    );
+    expect(there).not.toBe(here);
   }
 });
 

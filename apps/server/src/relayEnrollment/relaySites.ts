@@ -19,6 +19,7 @@ const { relay_release_plan, relay_release_status } = gmackoReleaseTools;
 const RELAY_SITES = {
   staging: {
     stage: "staging",
+    issuer: "https://nathan-stg.gmac.io/api/auth",
     service: /^https:\/\/[a-z0-9][a-z0-9-]{0,50}-stg\.gmac\.io$/,
     portalOrigin: "https://relay-portal-stg.gmac.io",
     audience: "https://gatekeeper-relay-stg.gmac.io/mcp",
@@ -28,6 +29,7 @@ const RELAY_SITES = {
   // Reading only, by the owner's decision. No setting, key or approval adds a tool here.
   production: {
     stage: "production",
+    issuer: "https://id.gmac.io/api/auth",
     service: /^https:\/\/relay-access\.gmac\.io$/,
     // Not decided yet, so the reviewed setting names it.
     portalOrigin: null,
@@ -37,15 +39,21 @@ const RELAY_SITES = {
   },
 } as const;
 
-/** The installation a reviewed setting names, or nothing when its addresses don't belong to it. */
+/** The installation a reviewed setting names, or nothing when a value belongs to another one. */
 export function relaySite(profile: {
   readonly stage?: RelayStage;
   readonly origin: string;
+  readonly subjectId: string;
   readonly portalOrigin?: string;
   readonly tools: ReadonlyArray<string>;
 }): RelaySite | undefined {
-  const { service, ...site } = RELAY_SITES[profile.stage ?? "staging"];
-  if (!service.test(profile.origin)) return undefined;
+  const { issuer, service, ...site } = RELAY_SITES[profile.stage ?? "staging"];
+  if (
+    !service.test(profile.origin) ||
+    !profile.subjectId.startsWith(`principal:${encodeURIComponent(issuer)}:sub:`)
+  ) {
+    return undefined;
+  }
   if (site.stage === "staging") return profile.portalOrigin === undefined ? site : undefined;
   const { portalOrigin } = profile;
   const known =

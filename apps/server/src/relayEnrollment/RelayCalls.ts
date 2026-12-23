@@ -299,9 +299,6 @@ const make = Effect.gen(function* () {
     if (gmackoReleaseTools[input.tool].effect !== "read") return yield* fail("confirmAgain");
     if (input.tool === "relay_call_status") return yield* readCall(input);
     const grant = yield* allowed(input.tool);
-    if (input.tool === "relay_release_plan" && input.arguments.stage !== grant.site.stage) {
-      return yield* fail("notAllowed");
-    }
     const reply = yield* send(grant, input, () => Effect.void);
     const release = yield* releaseIn(grant, input, reply);
     if (release === undefined) return yield* explain(grant, reply);
