@@ -1,3 +1,4 @@
+import { GMACKO_PORTAL_NAME } from "@t3tools/client-runtime/gmacko-portal";
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 import { msg, type Msg } from "gt-react-native";
 
@@ -166,6 +167,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`unarchive`,
   ],
   SettingsGmackoPortal: [
+    GMACKO_PORTAL_NAME,
     "oauth",
     "gatekeeper",
     "gmackonnect",
