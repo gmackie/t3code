@@ -124,7 +124,7 @@ equality of those inputs only.
 
 Infrastructure owners retain bindings, routes, schedules, queues, DNS, Durable Objects and
 database migrations. Provision the native `CF_VERSION_METADATA` binding separately before
-qualification. The Alchemy stack does not declare it, so an Alchemy deploy of the relay removes it.
+qualification. The Alchemy stack declares it too, so that a later Alchemy deploy keeps it.
 Do not create or change bindings during a release. After an approved ownership
 transfer only Runway through Llavero may upload versions and change traffic. Require separate
 clearance for each operation, staging first. Verify the serving deployment and 100% traffic

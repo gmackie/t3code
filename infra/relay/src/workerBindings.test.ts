@@ -110,9 +110,9 @@ it.live("the package lists every binding the relay Worker can have", () =>
     );
     const always = relays.reduce((left, right) => left.filter((name) => right.includes(name)));
     const sometimes = new Set(relays.flat().filter((name) => !always.includes(name)));
-    // Alchemy adds its own while uploading. The version binding is provisioned by hand.
+    // Alchemy adds its own while uploading.
     const required = Object.keys(configuration.requiredBindings).filter(
-      (name) => !name.startsWith("ALCHEMY_") && name !== "CF_VERSION_METADATA",
+      (name) => !name.startsWith("ALCHEMY_"),
     );
     expect(always.sort()).toEqual(required.sort());
     expect([...sometimes].sort()).toEqual(Object.keys(configuration.optionalBindings).sort());
