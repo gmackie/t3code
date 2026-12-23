@@ -10,6 +10,7 @@ import {
   BobCoordinationError,
   type RecordExecutionReceiptInput,
 } from "@t3tools/contracts/bobCoordination";
+import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -125,8 +126,11 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
   });
   const capture = Effect.fn("ExecutionReceipts.capture")(function* (row: Row) {
     const admission = yield* decodeAdmissionJson(row.admission_json);
-    const projection = yield* threads.getThreadRecords(ThreadId.make(admission.thread.threadId), [
+    const threadId = ThreadId.make(admission.thread.threadId);
+    const projection = yield* threads.getThreadRecords(threadId, [
       "runs",
+      "subagents",
+      "providerThreads",
       "checkpoints",
       "checkpointScopes",
       "runtimeRequests",
@@ -135,12 +139,24 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
     // execution is still open while that question can be answered: the answer starts
     // a follow-up run in this thread, which then carries the outcome.
     if (projection.runtimeRequests.some(awaitsAnswer)) return;
-    const admitted = projection.runs.find((run) => run.id === row.run_id);
-    if (!admitted) return;
-    const run = projection.runs.reduce(
-      (latest, run) => (run.ordinal > latest.ordinal ? run : latest),
-      admitted,
+    if (!projection.runs.some((run) => run.id === row.run_id)) return;
+    // An agent can also end its run to wait for background work that wakes it again. Bob
+    // closes the item on the first receipt, so hold it like a delegated task's result.
+    const queuedRunIds = projection.runs.flatMap((run) =>
+      run.status === "queued" ? [run.id] : [],
     );
+    const { messages } =
+      queuedRunIds.length === 0
+        ? { messages: [] }
+        : yield* threads.getThreadRecords(threadId, ["messages"], {
+            messageRoles: ["user"],
+            messageRunIds: queuedRunIds,
+          });
+    const { state, resultRun: run } = delegatedTaskProgress(
+      { ...projection, messages },
+      { unsettled: true },
+    );
+    if (state !== "result_available" || run === undefined) return;
     if (!run.completedAt || !["completed", "failed", "cancelled"].includes(run.status)) return;
     const checkpoint = projection.checkpoints.find(
       (checkpoint) =>
