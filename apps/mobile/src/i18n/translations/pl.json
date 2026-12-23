@@ -7448,7 +7448,7 @@
   "65336b23a9d27c0b": "Skonfiguruj oddzielny portal",
   "583495c7c1217493": "Używaj tylko portalu i lokalnych narzędzi T3",
   "5446c1cb8c11dbe9": "Dostępne są tylko lokalne narzędzia T3. Połącz portal, aby używać narzędzi w chmurze, lub wyłącz tę opcję, aby przywrócić pozostałe serwery.",
-  "1aa432dfc3bd9a6f": "Agenci używają jednego serwera MCP, t3code-gmacko. Pozostałe serwery i dane logowania pozostają zapisane.",
+  "aee06bea38c6b717": "Agenci używają t3code-gmacko oraz, jeśli jest włączone, Agent browser tabs. Pozostałe serwery i dane logowania pozostają zapisane.",
   "d7b13a988c1ac761": "Adres URL portalu",
   "fea4ee4eb903e920": "Podaj bazowy adres HTTPS lub jego punkt końcowy /mcp bez danych logowania i parametrów zapytania.",
   "b42dc812ac4bb612": "Identyfikator klienta OAuth (opcjonalnie)",

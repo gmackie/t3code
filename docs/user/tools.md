@@ -130,9 +130,10 @@ restrictions still apply.
 
 Turn on **Use only the portal and local T3 tools** for an environment to give agents a single
 `t3code-gmacko` connection. It includes T3's built-in tools and the signed-in `gmacko` portal.
-Other saved servers, project overrides and separate computer and browser MCP connections are
-paused. If the portal is offline or removed, local T3 tools remain available. Turn the switch off
-to restore the saved servers. Start a fresh session to apply the change to an already running agent.
+**Agent browser tabs** stays available when it is turned on. Other saved servers, project
+overrides and the separate computer connection are paused. If the portal is offline or removed,
+local T3 tools remain available. Turn the switch off to restore the saved servers. Start a fresh
+session to apply the change to an already running agent.
 
 You can also ask a local agent in Full Access and Default mode to turn portal-only mode on or
 off for this environment. It can check the current mode and list saved servers without changing

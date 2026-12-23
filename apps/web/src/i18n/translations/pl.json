@@ -10364,7 +10364,7 @@
   "6674e30c55f8fabe": "Oddzielny portal na maszynie ma pierwszeństwo przed wspólnym logowaniem, nawet gdy jest wyłączony.",
   "ab1b16856e63684c": "Włącz Gmacko Portal MCP",
   "5446c1cb8c11dbe9": "Dostępne są tylko lokalne narzędzia T3. Połącz portal, aby używać narzędzi w chmurze, lub wyłącz tę opcję, aby przywrócić pozostałe serwery.",
-  "1aa432dfc3bd9a6f": "Agenci używają jednego serwera MCP, t3code-gmacko. Pozostałe serwery i dane logowania pozostają zapisane.",
+  "aee06bea38c6b717": "Agenci używają t3code-gmacko oraz, jeśli jest włączone, Agent browser tabs. Pozostałe serwery i dane logowania pozostają zapisane.",
   "48d0ba283375380e": "Oddzielna sesja zostanie zakończona. Powiązana maszyna będzie korzystać ze wspólnego portalu, jeśli jest on połączony.",
   "db9498b0dca22f38": "Otwórz portal",
   "111a44209dc6e701": "Usuń",

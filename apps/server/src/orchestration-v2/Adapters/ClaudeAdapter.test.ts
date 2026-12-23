@@ -1085,7 +1085,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.notEqual(clearedKey, initialKey);
   });
 
-  it("attaches the managed Cua Driver beside the portal unless the session is portal-only", () => {
+  it("attaches the managed Cua Driver beside the portal, and keeps only browser tabs in portal-only mode", () => {
     const session = makeMcpSession(ThreadId.make("thread-claude-mcp-cua"), {
       cuaDriver: { command: "/resources/cua-driver", args: ["mcp"], environment: [] },
     });
@@ -1103,10 +1103,15 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       mcpSession: {
         ...session,
         tools: { servers: [], disabledSkills: [], fingerprint: "only", portalOnly: true },
+        browserTabs: { command: "chrome-mcp", args: [], env: {}, browserName: "Chrome" },
       },
       readOnlySandbox: true,
     });
-    assert.deepEqual(strict.mcpServers, T3_MCP_SERVERS);
+    assert.deepEqual(strict.mcpServers, {
+      ...T3_MCP_SERVERS,
+      "chrome-devtools": { type: "stdio", command: "chrome-mcp", args: [], env: {} },
+    });
+    assert.equal(strict.browserTabs, "Chrome");
     assert.deepEqual(strict.allowedTools, normal.allowedTools);
     const policy = ClaudeAdapter.claudeRuntimeQueryPolicyForRuntimePolicy(
       CLAUDE_TEST_RUNTIME_POLICY,
@@ -1122,7 +1127,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
   });
 
   it.effect.each([false, true])(
-    "passes only the portal and skill switches to a portal-only turn (managed MCP %s)",
+    "passes only the portal, browser tabs and skill switches to a portal-only turn (managed MCP %s)",
     (managed) =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -1147,11 +1152,16 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
               disabledSkills: ["grill-me"],
               fingerprint: "a",
             },
+            browserTabs: { command: "chrome-mcp", args: [], env: {}, browserName: "Chrome" },
           }),
         );
         yield* h.startTurn("Hello.");
         const options = h.claude.latestOptions();
-        assert.deepEqual(Object.keys(options?.mcpServers ?? {}), ["t3code-gmacko"]);
+        assert.deepEqual(Object.keys(options?.mcpServers ?? {}), [
+          "t3code-gmacko",
+          "chrome-devtools",
+        ]);
+        assert.include(JSON.stringify(options?.systemPrompt), "<browser_tabs>");
         assert.equal(options?.strictMcpConfig, managed ? undefined : true);
         assert.equal(options?.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
         assert.isUndefined(options?.extraArgs?.["mcp-config"]);

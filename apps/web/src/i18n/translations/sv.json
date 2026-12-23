@@ -9414,7 +9414,7 @@
   "6674e30c55f8fabe": "En separat portal på en dator har företräde framför den delade inloggningen även när portalen är avstängd.",
   "ab1b16856e63684c": "Aktivera Gmacko Portal MCP",
   "5446c1cb8c11dbe9": "Bara lokala T3-verktyg är tillgängliga. Anslut portalen för att använda molnverktyg eller stäng av inställningen för att återställa övriga servrar.",
-  "1aa432dfc3bd9a6f": "Agenterna använder en enda MCP-server, t3code-gmacko. Övriga servrar och inloggningsuppgifter finns kvar.",
+  "aee06bea38c6b717": "Agenterna använder t3code-gmacko och, när det är på, Agent browser tabs. Övriga servrar och inloggningsuppgifter finns kvar.",
   "48d0ba283375380e": "Den separata inloggningen tas bort. En länkad dator använder den delade portalen om den är ansluten.",
   "db9498b0dca22f38": "Öppna portalen",
   "111a44209dc6e701": "Ta bort",

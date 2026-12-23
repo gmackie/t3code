@@ -582,8 +582,11 @@ export const layerWithOptions = (
         config: McpProviderSessionConfig,
       ) {
         const { cuaDriver: _cua, browserTabs: _tabs, ...rest } = config;
-        if (config.tools?.portalOnly) return yield* mcpSessions.set(rest);
-        const cua = Option.isSome(cuaDriver) ? yield* cuaDriver.value.acquire : Option.none();
+        // Portal-only mode pauses the computer connection but keeps the user's browser tabs.
+        const cua =
+          Option.isSome(cuaDriver) && !config.tools?.portalOnly
+            ? yield* cuaDriver.value.acquire
+            : Option.none();
         const tabs = Option.isSome(browserTabs)
           ? yield* browserTabs.value.server
           : Option.none<BrowserTabs.BrowserTabsMcpServer>();

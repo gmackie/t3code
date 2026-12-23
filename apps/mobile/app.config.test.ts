@@ -6,7 +6,19 @@ import assetLinks from "../web/public/.well-known/assetlinks.json";
 
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
-  loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT, SENTRY_DSN: process.env.SENTRY_DSN }),
+  loadRepoEnv: () => ({
+    APP_VARIANT: process.env.APP_VARIANT,
+    SENTRY_DSN: process.env.SENTRY_DSN,
+    ...(process.env.APP_VARIANT === "proof"
+      ? {
+          EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_live_local",
+          T3CODE_MOBILE_VERSION: "9.8.7",
+          T3CODE_OIDC_ISSUER: "https://id.example.com",
+          T3CODE_PROOF_BUILD_NUMBER: "42",
+          T3CODE_RELAY_URL: "https://relay.example.com",
+        }
+      : {}),
+  }),
 }));
 
 afterEach(() => {
@@ -21,7 +33,7 @@ async function loadConfig(variant: string | undefined) {
 
 it.each(["prod"])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
   await expect(loadConfig(value)).rejects.toThrow(
-    "APP_VARIANT must be development, preview, production, or gmacko.",
+    "APP_VARIANT must be development, preview, production, gmacko, or proof.",
   );
 });
 
@@ -65,3 +77,30 @@ it.each([
     expect(config.extra?.sentry).toEqual({ dsn: expected });
   },
 );
+
+it("keeps local accounts, relays, telemetry and updates out of Runway proof builds", async () => {
+  vi.stubEnv("SENTRY_DSN", CUSTOM_SENTRY_DSN);
+  vi.stubEnv("T3CODE_RELAY_URL", "https://relay.example.com");
+  vi.stubEnv("EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY", "pk_live_local");
+  const config = await loadConfig("proof");
+  expect(config).toMatchObject({
+    version: "9.8.7",
+    ios: {
+      bundleIdentifier: "com.gmacko.t3code.proof",
+      buildNumber: "42",
+      associatedDomains: [],
+    },
+    android: { package: "com.gmacko.t3code.proof", versionCode: 42, intentFilters: [] },
+    extra: {
+      relay: { url: null },
+      oidc: { issuer: null },
+      clerk: { publishableKey: null },
+      sentry: { dsn: null },
+    },
+  });
+  // Runway rejects a binary that carries an update URL, even with updates off.
+  expect(config.updates).toEqual({ enabled: false, checkAutomatically: "NEVER" });
+  expect(process.env.SENTRY_DSN).toBeUndefined();
+  expect(process.env.T3CODE_RELAY_URL).toBeUndefined();
+  expect(process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY).toBeUndefined();
+});

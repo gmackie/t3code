@@ -2,6 +2,8 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { agentTools } from "../mcp/resolveAgentTools.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
+import * as BrowserTabs from "../mcp/BrowserTabs.ts";
+import * as CuaDriver from "../cua/CuaDriver.ts";
 import * as GmackoPortalRelay from "../mcp/GmackoPortalRelay.ts";
 import * as McpPortal from "../mcp/McpPortal.ts";
 import * as NodeURL from "node:url";
@@ -2595,6 +2597,20 @@ it.live(
         forgetThread: () => Effect.void,
         revokeCredential: () => Effect.void,
       });
+      const localServersLayer = Layer.mergeAll(
+        Layer.mock(CuaDriver.CuaDriver)({
+          acquire: Effect.succeedSome({ command: "cua-driver", args: ["mcp"], environment: [] }),
+        }),
+        Layer.mock(BrowserTabs.BrowserTabs)({
+          server: Effect.succeedSome({
+            name: "chrome-devtools" as const,
+            command: "chrome-devtools-mcp",
+            args: ["--autoConnect"],
+            env: {},
+            browserName: "Chrome",
+          }),
+        }),
+      );
 
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
@@ -2621,6 +2637,13 @@ it.live(
         assert.isDefined(captured);
         assert.deepEqual(captured!.tools?.servers, []);
         assert.isTrue(captured!.tools?.portalOnly);
+        assert.isUndefined(captured!.cuaDriver);
+        assert.deepEqual(captured!.browserTabs, {
+          command: "chrome-devtools-mcp",
+          args: ["--autoConnect"],
+          env: {},
+          browserName: "Chrome",
+        });
         assert.notInclude(JSON.stringify(captured), "portal-secret");
         const token = captured!.authorizationHeader.replace(/^Bearer\s+/, "");
         const scope = yield* registry.resolve(token);
@@ -2667,7 +2690,9 @@ it.live(
       }).pipe(
         Effect.provide(
           layerTest({ state, idleTimeoutMs: 60_000, mcpConfigs, serverSettingsLayer }).pipe(
-            Layer.provideMerge(Layer.mergeAll(serverSettingsLayer, portalLayer, gatewayLayer)),
+            Layer.provideMerge(
+              Layer.mergeAll(serverSettingsLayer, portalLayer, gatewayLayer, localServersLayer),
+            ),
           ),
         ),
       );

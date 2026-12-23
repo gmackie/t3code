@@ -55,7 +55,7 @@ export function parseMcpToolExposureMode(
  * receive skill switches and the config fingerprint, without upstream credentials.
  */
 export interface McpProviderSessionTools {
-  /** Suppress provider-native and auxiliary MCP servers for this session. */
+  /** Suppress provider-native MCP servers and the Cua Driver for this session; browser tabs stay. */
   readonly portalOnly?: boolean;
   /** Empty for portal sessions. Kept for compatibility with older session resolvers. */
   readonly servers: ReadonlyArray<ResolvedMcpServer>;

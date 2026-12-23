@@ -6941,7 +6941,7 @@
   "65336b23a9d27c0b": "Configurer un portail distinct",
   "583495c7c1217493": "Utiliser uniquement le portail et les outils T3 locaux",
   "5446c1cb8c11dbe9": "Seuls les outils T3 locaux sont disponibles. Connectez le portail pour utiliser les outils cloud ou désactivez cette option pour rétablir les autres serveurs.",
-  "1aa432dfc3bd9a6f": "Les agents utilisent un seul serveur MCP, t3code-gmacko. Les autres serveurs et les identifiants restent enregistrés.",
+  "aee06bea38c6b717": "Les agents utilisent t3code-gmacko, ainsi qu’Agent browser tabs s’il est activé. Les autres serveurs et les identifiants restent enregistrés.",
   "d7b13a988c1ac761": "URL du portail",
   "fea4ee4eb903e920": "Saisissez une origine HTTPS ou son point de terminaison /mcp, sans identifiants ni paramètres de requête.",
   "b42dc812ac4bb612": "ID client OAuth (facultatif)",
