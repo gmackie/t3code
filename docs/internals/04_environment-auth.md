@@ -187,6 +187,8 @@ addresses.
 - **Rollback and `relay_call_status` share one switch,** `RollbackEnabled`. It is code, not a
   setting, and it is off. A lost rollback has no operation ID, so T3 can find it only by the ID of
   its own signature. It saves that ID before sending any write.
+- **The version a rollback restores comes through the Portal,** which could show a false one. T3
+  shows a person both IDs and never calls them checked. The decision is made in Gmacko.
 - **A refusal reported by the Portal settles nothing for a write.** The Portal could still deliver a
   copy until the signature expires. Only a read may report it as refused.
 - **Only `enroll` is ever resent.** Its exact message is saved before it is sent, since the

@@ -211,6 +211,63 @@ describe("Relay release tracker", () => {
     );
   });
 
+  it("shows a rollback as being checked until Verify confirms it, then what it restored", async () => {
+    const rollback: GmackoReleaseView = {
+      ...release("6"),
+      operationId: `operation:relay-${"6".repeat(64)}:rollback:1`,
+      leg: "rollback",
+      decision: "pending",
+    };
+    let current = rollback;
+    const { tracker } = tracked(() => found(current));
+    const shown = () => {
+      const ui = releasePresentation(tracker.snapshot(), mFallback);
+      return [ui.notice, ...ui.rows.flat()].join("\n");
+    };
+    await tracker.lookup(rollback.operationId);
+    expect(shown()).toContain("Verify is still checking");
+    expect(shown()).toContain("Still being checked");
+    // A later read at the same revision has a new time and may add a field. Neither is a conflict.
+    current = { ...rollback, observedAt: 2, compatible: true };
+    await tracker.refresh();
+    expect(tracker.snapshot().phase).toBe("ready");
+    expect(shown()).toContain("The older version can be restored");
+    expect(shown()).not.toContain("still checking");
+    const ids = { deploymentId: "deployment-1", versionId: "version-1" };
+    current = { ...current, ...ids, revision: 3, decision: "approved", execution: "healthy" };
+    await tracker.refresh();
+    expect(shown()).toContain("Version ID, as the Portal reported it\nversion-1");
+    current = { ...current, versionId: "version-2" };
+    await tracker.refresh();
+    expect(tracker.snapshot().phase).toBe("stale");
+  });
+
+  it("warns that T3 can't check a rollback's IDs before a person confirms them", () => {
+    const { confirm } = releasePresentation(
+      {
+        phase: "confirm",
+        confirmation: {
+          id: "one",
+          tool: "relay_rollback_request",
+          effect: "destructive",
+          values: [
+            { name: "deploymentId", value: "deployment-1" },
+            { name: "versionId", value: "version-1" },
+          ],
+          operationId: null,
+          mergeSha: null,
+          machineId: "machine-1",
+          target: "gmacko-relay · staging",
+          revision: "f".repeat(64),
+          expiresAt: 1,
+        },
+      },
+      mFallback,
+    );
+    expect(confirm!.rows.flat()).toEqual(expect.arrayContaining(["deployment-1", "version-1"]));
+    expect(confirm!.note).toContain("can't check which version these IDs name");
+  });
+
   it("drops an older revision and copies a review ID only while a fresh read still returns it", async () => {
     const view = release("2");
     const reviewRequestId = `rwc_${"3".repeat(64)}`;

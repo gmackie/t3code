@@ -11,6 +11,7 @@ import {
   type GmackoRelayCallStatus,
   type GmackoReleaseCallInput,
   type GmackoReleaseInput,
+  type GmackoReleaseView,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -29,7 +30,7 @@ import { decodeProtectedHeader, importJWK, jwtVerify } from "jose";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-// Gatekeeper's published values, mono 2a3eed978a80a76c29418d6e302cd8baf8cbaae9.
+// Gatekeeper's published values, mono a8048198caa28359638833c4fce27781f41f6572.
 import vectors from "./fixtures/relay-signing-vectors.json" with { type: "json" };
 import * as MachineKeys from "./MachineKeys.ts";
 import * as MachineKeyStore from "./MachineKeyStore.ts";
@@ -89,6 +90,7 @@ function portal(publicKey: () => string, now: () => number) {
     mergeSha,
     failure: undefined as "refused" | "unknown" | undefined,
     call: {} as Partial<GmackoRelayCallStatus>,
+    release: {} as Partial<Record<keyof GmackoReleaseView, unknown>>,
   };
   const used = new Set<unknown>();
   const verify = async (
@@ -119,7 +121,7 @@ function portal(publicKey: () => string, now: () => number) {
       clientId: `${form}-client`,
       grantId: `${form}-grant`,
       requestDigest:
-        tool === "relay_call_status"
+        tool === "relay_call_status" || tool === "relay_release_status"
           ? sha256(
               relayRequestText({
                 form,
@@ -208,6 +210,7 @@ function portal(publicKey: () => string, now: () => number) {
         execution: state.execution,
         delivery: "pending",
         ...(tool === "relay_release_plan" ? args : {}),
+        ...state.release,
       },
     });
   };
@@ -443,6 +446,44 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
         nothingRequested: false,
       });
       expect(yield* t3.confirm(rollback)).toMatchObject({ action: "confirm" });
+    }),
+  );
+
+  it.effect("accepts a version to restore only where the contract allows one", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup();
+      const ids = { deploymentId: "deployment-1", versionId: "version-1" };
+      const read = (leg: "upload" | "promote" | "rollback", fields: typeof t3.state.release) => {
+        const id = `operation:relay-${"3".repeat(64)}:${leg}:1`;
+        t3.state.release = { operationId: id, leg, ...fields };
+        return {
+          action: "read",
+          call: {
+            connection: "runway",
+            tool: "relay_release_status",
+            arguments: { operationId: id },
+          },
+        } as const;
+      };
+      for (const [leg, fields] of [
+        ["promote", { execution: "healthy", ...ids }],
+        ["promote", { execution: "healthy" }],
+        ["rollback", { execution: "healthy", compatible: true, ...ids }],
+        ["rollback", { compatible: true }],
+        ["rollback", {}],
+      ] as const) {
+        expect(yield* t3.run(read(leg, fields))).toMatchObject({ release: { leg, ...fields } });
+      }
+      for (const [leg, fields] of [
+        ["promote", { execution: "healthy", deploymentId: "deployment-1" }],
+        ["promote", { execution: "healthy", versionId: "version-1" }],
+        ["promote", { execution: "pending", ...ids }],
+        ["upload", { execution: "healthy", ...ids }],
+        ["promote", { compatible: true }],
+        ["rollback", { compatible: false }],
+      ] as const) {
+        expect(yield* t3.reason(read(leg, fields))).toBe("portalUnavailable");
+      }
     }),
   );
 

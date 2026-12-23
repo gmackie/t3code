@@ -143,6 +143,11 @@ const callRunway = Effect.fn("McpPortal.callRunway")(function* (
     `target: ${target}`,
     `machine: ${machineId}`,
     `policy revision: ${revision}`,
+    ...(tool === "relay_rollback_request"
+      ? [
+          "T3 Code can't check which version these IDs name, and they could be false. The rollback itself is decided in Gmacko.",
+        ]
+      : []),
   ].join("\n");
   const answer = yield* McpClientInput.askApproval({
     key: "relay-write",

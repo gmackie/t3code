@@ -67,11 +67,20 @@ export const GmackoReleaseView = Schema.Struct({
   execution: Schema.Literals(["planned", "pending", "unknown", "failed", "healthy"]),
   delivery: Schema.Literals(["pending", "confirmed", "unknown"]),
   reviewRequestId: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^rwc_[0-9a-f]{64}$/))),
+  /** With `versionId`, a version a person can ask to restore. The Portal could show false ones. */
+  deploymentId: Schema.optionalKey(retainedId),
+  versionId: Schema.optionalKey(retainedId),
+  /** Verify confirmed the older version can be restored. Until then it is still being checked. */
+  compatible: Schema.optionalKey(Schema.Literal(true)),
 }).check(
   Schema.makeFilter(
     (view) =>
       view.operationId.endsWith(`:${view.leg}:1`) &&
-      (view.reviewRequestId === undefined || view.decision === "pending"),
+      (view.reviewRequestId === undefined || view.decision === "pending") &&
+      (view.deploymentId === undefined) === (view.versionId === undefined) &&
+      (view.deploymentId === undefined ||
+        (view.leg !== "upload" && view.execution === "healthy")) &&
+      (view.compatible === undefined || view.leg === "rollback"),
   ),
 );
 export type GmackoReleaseView = typeof GmackoReleaseView.Type;

@@ -12,7 +12,13 @@ import { mFallback, msg, type M } from "gt-i18n";
 import { relayEnrollmentProblem } from "./relayEnrollment.ts";
 
 const isCall = Schema.is(GmackoReleaseInput);
-const sameView = Schema.toEquivalence(GmackoReleaseView);
+const equalViews = Schema.toEquivalence(GmackoReleaseView);
+/**
+ * Whether two replies at one revision agree. Each read has its own time, and only a status reply
+ * carries the optional fields, so a field that one of them lacks is not a conflict.
+ */
+const sameView = (one: GmackoReleaseView, other: GmackoReleaseView) =>
+  equalViews({ ...one, ...other, observedAt: 1 }, { ...other, ...one, observedAt: 1 });
 
 type Snapshot = {
   readonly phase:
@@ -178,6 +184,9 @@ const labels = {
 export function releasePresentation(state: Snapshot, m: M) {
   const { view, confirmation } = state;
   const review = view?.reviewRequestId !== undefined;
+  const ended =
+    view?.decision === "denied" || view?.decision === "expired" || view?.execution === "failed";
+  const checking = view?.leg === "rollback" && !view.compatible && !ended;
   return {
     title: m(msg("Relay release")),
     target: "gmackie/t3code · custom-local · gmacko-relay · staging",
@@ -200,9 +209,15 @@ export function releasePresentation(state: Snapshot, m: M) {
                   "Runway reports that nothing was requested. Look up the merge SHA again to send a new request.",
                 ),
               )
-            : view?.decision === "pending" && !review
-              ? m(msg("Review handoff on hold. Check status later."))
-              : null,
+            : checking
+              ? m(
+                  msg(
+                    "Verify is still checking that the older version can be restored. Check status later.",
+                  ),
+                )
+              : view?.decision === "pending" && !review
+                ? m(msg("Review handoff on hold. Check status later."))
+                : null,
     rows: view
       ? ([
           [m(msg("Decision")), m(labels[view.decision])],
@@ -212,6 +227,24 @@ export function releasePresentation(state: Snapshot, m: M) {
             view.delivery === "pending" ? m(msg("Awaiting receipts")) : m(labels[view.delivery]),
           ],
           [m(msg("Release step")), m(labels[view.leg])],
+          ...(view.leg === "rollback"
+            ? [
+                [
+                  m(msg("Rollback check, as the Portal reported it")),
+                  view.compatible
+                    ? m(msg("The older version can be restored"))
+                    : checking
+                      ? m(msg("Still being checked"))
+                      : m(msg("Not confirmed")),
+                ] as const,
+              ]
+            : []),
+          ...(view.deploymentId !== undefined && view.versionId !== undefined
+            ? [
+                [m(msg("Deployment ID, as the Portal reported it")), view.deploymentId] as const,
+                [m(msg("Version ID, as the Portal reported it")), view.versionId] as const,
+              ]
+            : []),
           [m(msg("Merge SHA")), view.mergeSha],
           [m(msg("Plan digest")), view.planDigest],
           [m(msg("Revision")), String(view.revision)],
@@ -240,11 +273,18 @@ export function releasePresentation(state: Snapshot, m: M) {
           DateTime.toDateUtc(DateTime.makeUnsafe(confirmation.expiresAt)).toLocaleTimeString(),
         ],
       ] as ReadonlyArray<readonly [string, string]>,
-      note: m(
-        msg(
-          "T3 Code can't check that the plan digest belongs to this merge. The release itself is decided in Gmacko.",
-        ),
-      ),
+      note:
+        confirmation.tool === "relay_rollback_request"
+          ? m(
+              msg(
+                "T3 Code can't check which version these IDs name, and they could be false. The rollback itself is decided in Gmacko.",
+              ),
+            )
+          : m(
+              msg(
+                "T3 Code can't check that the plan digest belongs to this merge. The release itself is decided in Gmacko.",
+              ),
+            ),
       send: m(msg("Send request")),
       cancel: m(msg("Cancel")),
     },
