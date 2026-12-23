@@ -16,7 +16,7 @@ export interface RelaySite {
 
 const { relay_release_plan, relay_release_status } = gmackoReleaseTools;
 
-export const RELAY_SITES = {
+const RELAY_SITES = {
   staging: {
     stage: "staging",
     service: /^https:\/\/[a-z0-9][a-z0-9-]{0,50}-stg\.gmac\.io$/,
