@@ -66,6 +66,11 @@ import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 import { renderHtml } from "../DesktopHtml.ts";
 import connectingTemplate from "./connecting.html?raw";
 
+declare const __T3CODE_BUILD_OIDC_ISSUER__: string | undefined;
+
+const desktopOidcIssuer =
+  typeof __T3CODE_BUILD_OIDC_ISSUER__ === "undefined" ? undefined : __T3CODE_BUILD_OIDC_ISSUER__;
+
 const WINDOWS_TITLEBAR_HEIGHT = 40;
 
 class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyError>()(
@@ -1335,6 +1340,7 @@ export const make = Effect.gen(function* () {
         desktopOrigin: getDesktopOrigin(environment.isDevelopment),
         mainWebContentsId: window.webContents.id,
         clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
+        oidcIssuer: desktopOidcIssuer,
         devServerOrigin: Option.getOrUndefined(
           Option.map(environment.devServerUrl, (url) => url.origin),
         ),

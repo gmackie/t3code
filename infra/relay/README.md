@@ -120,8 +120,9 @@ for upload. Runway must validate the eligible merge independently. Local Git ref
 alone cannot prove provenance.
 
 The [relay package workflow](../../.forgejo/workflows/gmacko-relay-package.yml) runs the same
-build on a CI runner when a merge touches the relay, and keeps the files for 90 days. Start it
-by hand on `custom-local` for any other merge. It is a build to compare against, not the
+build and the relay release tests on CI runners after every merge, and keeps the files for 90
+days. Start it by hand on `custom-local` after the nightly upstream sync. Its `submit` job
+stays off until the owner sets the `RELAY_SOURCE_URL` repository variable. It is a build to compare against, not the
 protected source that Runway and Verify read from.
 
 The build fails if `worker.js` is over 3,500,000 bytes, because the Cloudflare MCP server
@@ -144,6 +145,21 @@ transfer only Runway through Llavero may upload versions and change traffic. Req
 clearance for each operation, staging first. Verify the serving deployment and 100% traffic
 before and after fresh `GET /health` samples. Both the version UUID in `x-runway-version`
 and a successful DB result are necessary. A missing header leaves version identity unknown.
+
+### Request telemetry
+
+Off by default. The relay reports to Dataflare and KVWN only when these are bound to the Worker:
+
+| Binding                      | Value                                                       |
+| ---------------------------- | ----------------------------------------------------------- |
+| `RELAY_DATAFLARE_TRACES_URL` | `https://<dataflare>/otlp/v1/traces`                        |
+| `RELAY_DATAFLARE_KEY`        | Secret. Server key for the Dataflare `gmacko-relay` project |
+| `RELAY_KVWN_DSN`             | Secret. DSN of a KVWN service in the `gmacko-relay` app     |
+
+Dataflare gets one span per request with its method, declared route, status, duration and Worker
+version. KVWN gets an event for each 500, crash or relay deadline. Neither gets real paths, query
+strings, headers, bodies, error messages or user, device and environment IDs. Exports run after
+the response and stop after three seconds. Queue and cron failures are not reported.
 
 ### Legacy admission and recovery
 
