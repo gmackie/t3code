@@ -253,14 +253,18 @@ const make = Effect.gen(function* () {
   ) {
     if (!isRefusal(reply)) return yield* fail("portalUnavailable");
     // The enrollment endpoint names a wrong clock or an ended enrollment.
-    yield* enrollment.act({ action: "refresh" });
+    const state = yield* enrollment.act({ action: "refresh" });
     yield* enrollment.grant;
     // Signing in again makes new grants, and the enrollment still names the old ones.
     const ids = yield* portal.enrollmentIds;
+    if (ids.signInGrantId !== grant.signInGrantId || ids.portalGrantId !== grant.portalGrantId) {
+      return yield* fail("signInChanged");
+    }
+    // Only the ID a person saved can show that Runway was connected again. The refusal itself looks
+    // the same as for a disconnected Runway or a removed tool.
+    const saved = state?.runwayGrantId ?? null;
     return yield* fail(
-      ids.signInGrantId === grant.signInGrantId && ids.portalGrantId === grant.portalGrantId
-        ? "refused"
-        : "signInChanged",
+      saved !== null && saved !== grant.directGrantId ? "runwayChanged" : "callRefused",
     );
   });
 

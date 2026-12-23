@@ -82,6 +82,7 @@ function portal(publicKey: () => string, now: () => number) {
   const sent: { readonly tool: string; readonly assertions: readonly [string, string] }[] = [];
   const state = {
     signInGrantId: "sign-in-grant",
+    runwayGrantId: "runway-grant",
     execution: "planned",
     ahead: 0,
     lose: false,
@@ -264,7 +265,15 @@ const setup = Effect.fnUntraced(function* (
         keys,
         Layer.succeed(RelayEnrollment.RelayEnrollment, {
           get: Effect.succeed(null),
-          act: () => Effect.succeed(null),
+          act: () =>
+            Effect.sync(() => ({
+              machineId: "machine",
+              request: null,
+              access: null,
+              runwayGrantId: runway.state.runwayGrantId,
+              writesOff: null,
+              checkedAt: null,
+            })),
           grant: Effect.succeed({
             kid: key.kid,
             machineId: "machine",
@@ -375,11 +384,17 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
     }),
   );
 
-  it.effect("says when a new Portal sign-in is why calls are refused", () =>
+  it.effect("says why calls are refused only when this machine can tell", () =>
     Effect.gen(function* () {
       const t3 = yield* setup();
       t3.state.failure = "refused";
-      expect(yield* t3.reason({ action: "read", call: plan })).toBe("refused");
+      expect(yield* t3.reason({ action: "read", call: plan })).toBe("callRefused");
+      // A person saved the ID Runway made when it was connected again.
+      t3.state.runwayGrantId = "newer-grant";
+      expect(yield* t3.reason({ action: "read", call: plan })).toBe("runwayChanged");
+      t3.state.failure = "unknown";
+      expect(yield* t3.reason({ action: "read", call: plan })).toBe("portalUnavailable");
+      t3.state.failure = "refused";
       t3.state.signInGrantId = "newer-grant";
       expect(yield* t3.reason({ action: "read", call: plan })).toBe("signInChanged");
     }),

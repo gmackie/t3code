@@ -5333,6 +5333,8 @@
   "9671b1d2c985dc99": "Adicione primeiro os dois IDs da página do Runway.",
   "b73d625e1f60c70d": "Estes IDs não correspondem ao Runway para o qual esta máquina foi configurada. Copie os dois de novo da página do Runway.",
   "ed19695e8b87a7b0": "Alguém entrou no Portal de novo, então este acesso não funciona mais. Revogue-o e solicite acesso de novo.",
+  "305f5965675c3321": "O ID do Runway mudou depois que este acesso foi aprovado, então ele não funciona mais. Revogue-o e solicite acesso de novo.",
+  "5760a70421fdccaf": "O relay recusou isto e não disse o motivo. Se alguém conectou o Runway de novo, este acesso não funciona mais. Salve os novos IDs do Runway em “Acesso ao relay”, revogue o acesso e solicite-o de novo. Caso contrário, fale com um administrador.",
   "5ea818ba56072ee7": "Inicie primeiro uma sessão de relay nesta máquina.",
   "6829a8bc03719d66": "O acesso desta máquina não inclui essa ação.",
   "e32e51ceb9504b72": "Busque primeiro o SHA do merge nesta máquina.",

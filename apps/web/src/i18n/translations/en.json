@@ -507,6 +507,8 @@
   "9671b1d2c985dc99": "Add the two IDs from Runway's page first.",
   "b73d625e1f60c70d": "These IDs don't match the Runway this machine was set up for. Copy both from Runway's page again.",
   "ed19695e8b87a7b0": "Someone signed in to the Portal again, so this access no longer works. Revoke it, then ask for access again.",
+  "305f5965675c3321": "Runway's ID changed after this access was approved, so this access no longer works. Revoke it, then ask for access again.",
+  "5760a70421fdccaf": "The relay refused this and didn't say why. If someone connected Runway again, this access no longer works. Save Runway's new IDs in Relay access, revoke the access, then ask for it again. Otherwise, ask an administrator.",
   "5ea818ba56072ee7": "Start a relay session on this machine first.",
   "6829a8bc03719d66": "This machine's access doesn't include that action.",
   "e32e51ceb9504b72": "Look up the merge SHA on this machine first.",

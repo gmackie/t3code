@@ -552,6 +552,8 @@
   "9671b1d2c985dc99": "Najpierw dodaj dwa identyfikatory ze strony Runway.",
   "b73d625e1f60c70d": "Te identyfikatory nie pasują do Runway, dla którego skonfigurowano ten komputer. Skopiuj oba ponownie ze strony Runway.",
   "ed19695e8b87a7b0": "Ktoś ponownie zalogował się do Portalu, więc ten dostęp już nie działa. Cofnij go, a potem ponownie poproś o dostęp.",
+  "305f5965675c3321": "Identyfikator Runway zmienił się po zatwierdzeniu tego dostępu, więc ten dostęp już nie działa. Cofnij go, a potem ponownie poproś o dostęp.",
+  "5760a70421fdccaf": "Przekaźnik odmówił i nie podał powodu. Jeśli ktoś ponownie połączył Runway, ten dostęp już nie działa. Zapisz nowe identyfikatory Runway w sekcji „Dostęp do przekaźnika”, cofnij dostęp, a potem ponownie o niego poproś. W przeciwnym razie zwróć się do administratora.",
   "5ea818ba56072ee7": "Najpierw rozpocznij sesję przekaźnika na tym komputerze.",
   "6829a8bc03719d66": "Dostęp tego komputera nie obejmuje tej czynności.",
   "e32e51ceb9504b72": "Najpierw wyszukaj SHA scalenia na tym komputerze.",

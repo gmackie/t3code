@@ -85,6 +85,8 @@ export const RelayEnrollmentFailure = Schema.Literals([
   "noRunwayGrant",
   "runwayMismatch",
   "signInChanged",
+  "runwayChanged",
+  "callRefused",
   "noSession",
   "notAllowed",
   "planFirst",

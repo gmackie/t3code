@@ -5366,6 +5366,8 @@
   "9671b1d2c985dc99": "Ajoutez d’abord les deux identifiants de la page Runway.",
   "b73d625e1f60c70d": "Ces identifiants ne correspondent pas au Runway pour lequel cette machine a été configurée. Copiez-les de nouveau depuis la page Runway.",
   "ed19695e8b87a7b0": "Quelqu’un s’est reconnecté au Portail, cet accès ne fonctionne donc plus. Révoquez-le, puis demandez de nouveau l’accès.",
+  "305f5965675c3321": "L’identifiant de Runway a changé après l’approbation de cet accès, qui ne fonctionne donc plus. Révoquez-le, puis demandez de nouveau l’accès.",
+  "5760a70421fdccaf": "Le relais a refusé sans dire pourquoi. Si quelqu’un a reconnecté Runway, cet accès ne fonctionne plus. Enregistrez les nouveaux identifiants de Runway dans « Accès au relais », révoquez l’accès, puis demandez-le de nouveau. Sinon, contactez un administrateur.",
   "5ea818ba56072ee7": "Démarrez d’abord une session de relais sur cette machine.",
   "6829a8bc03719d66": "L’accès de cette machine n’inclut pas cette action.",
   "e32e51ceb9504b72": "Recherchez d’abord le SHA de fusion sur cette machine.",

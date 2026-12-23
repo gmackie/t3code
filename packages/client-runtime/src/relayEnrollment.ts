@@ -66,6 +66,12 @@ const problems: Record<RelayEnrollmentFailure, string> = {
   signInChanged: msg(
     "Someone signed in to the Portal again, so this access no longer works. Revoke it, then ask for access again.",
   ),
+  runwayChanged: msg(
+    "Runway's ID changed after this access was approved, so this access no longer works. Revoke it, then ask for access again.",
+  ),
+  callRefused: msg(
+    "The relay refused this and didn't say why. If someone connected Runway again, this access no longer works. Save Runway's new IDs in Relay access, revoke the access, then ask for it again. Otherwise, ask an administrator.",
+  ),
   noSession: msg("Start a relay session on this machine first."),
   notAllowed: msg("This machine's access doesn't include that action."),
   planFirst: msg("Look up the merge SHA on this machine first."),

@@ -538,6 +538,8 @@
   "9671b1d2c985dc99": "Füge zuerst die beiden IDs von der Runway-Seite hinzu.",
   "b73d625e1f60c70d": "Diese IDs passen nicht zu dem Runway, für das dieser Rechner eingerichtet wurde. Kopiere beide erneut von der Runway-Seite.",
   "ed19695e8b87a7b0": "Jemand hat sich erneut beim Portal angemeldet, daher funktioniert dieser Zugriff nicht mehr. Widerrufe ihn und fordere dann erneut Zugriff an.",
+  "305f5965675c3321": "Die Runway-ID hat sich geändert, nachdem dieser Zugriff genehmigt wurde, daher funktioniert er nicht mehr. Widerrufe ihn und fordere dann erneut Zugriff an.",
+  "5760a70421fdccaf": "Das Relay hat dies ohne Angabe von Gründen abgelehnt. Falls jemand Runway erneut verbunden hat, funktioniert dieser Zugriff nicht mehr. Speichere die neuen Runway-IDs unter „Relay-Zugriff“, widerrufe den Zugriff und fordere ihn dann erneut an. Wende dich andernfalls an einen Administrator.",
   "5ea818ba56072ee7": "Starte zuerst eine Relay-Sitzung auf diesem Rechner.",
   "6829a8bc03719d66": "Der Zugriff dieses Rechners umfasst diese Aktion nicht.",
   "e32e51ceb9504b72": "Suche zuerst auf diesem Rechner nach der Merge-SHA.",

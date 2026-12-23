@@ -106,6 +106,10 @@ const RELAY_FAILURES: Partial<Record<RelayEnrollmentFailure | "pinned", string>>
   noSession: "This machine has no open relay session. A person starts one in Settings.",
   signInChanged:
     "Someone signed in to the Portal again, so this machine needs a new approval. A person does that in Settings.",
+  runwayChanged:
+    "Runway was connected again after this machine was approved, so it needs a new approval. A person does that in Settings.",
+  callRefused:
+    "The relay refused this call and didn't say why. If someone connected Runway again, this machine needs Runway's new IDs and a new approval. A person does that in Settings. Do not repeat the call.",
   writesOff:
     "Relay writes are off on this machine, because another program could copy its key. Only relay_release_plan and relay_release_status work.",
   notAllowed: "This machine's relay access does not include that tool.",

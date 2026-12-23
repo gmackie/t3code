@@ -528,6 +528,8 @@
   "9671b1d2c985dc99": "Lägg först till de två ID:na från Runways sida.",
   "b73d625e1f60c70d": "De här ID:na stämmer inte med det Runway som datorn konfigurerades för. Kopiera båda från Runways sida igen.",
   "ed19695e8b87a7b0": "Någon har loggat in på Portalen igen, så den här åtkomsten fungerar inte längre. Återkalla den och begär sedan åtkomst igen.",
+  "305f5965675c3321": "Runways ID ändrades efter att den här åtkomsten godkändes, så den fungerar inte längre. Återkalla den och begär sedan åtkomst igen.",
+  "5760a70421fdccaf": "Reläet nekade detta utan att säga varför. Om någon har anslutit Runway igen fungerar den här åtkomsten inte längre. Spara Runways nya ID:n under ”Reläåtkomst”, återkalla åtkomsten och begär den sedan igen. Kontakta annars en administratör.",
   "5ea818ba56072ee7": "Starta först en reläsession på den här datorn.",
   "6829a8bc03719d66": "Den här datorns åtkomst omfattar inte den åtgärden.",
   "e32e51ceb9504b72": "Slå först upp merge-SHA på den här datorn.",
