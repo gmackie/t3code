@@ -50,13 +50,19 @@ with `orchestration:read` and `orchestration:operate` scopes. Preserve that cred
 subject on rotation: native admission lookup is scoped to the authenticated subject.
 Bob capability negotiation requires durable SubmitExecution and FindExecution.
 
-The terminal receipt worker records the original run's immutable root checkpoint,
+An execution stays open while its thread awaits background work, a subagent, an
+answerable question or a continuation after a T3 restart, and settles on the run that
+finishes the work. A Claude Monitor counts as awaited until it ends or is stopped.
+Other commands count only when the agent marks them with `t3_background_wait`.
+
+The terminal receipt worker records that run's immutable root checkpoint,
 preserves a Git bundle in `bob-evidence/<SHA256(requestId)>.bundle`, and sends the
 same durable outbox payload until Bob acknowledges its event and sequence. The
 `sourceSnapshot` commit is a checkpoint commit, not a PR head; `treeDigest` is SHA256 of
 `git-tree:<Git tree object ID>`. For a succeeded run, the worker first publishes the
 worktree once per request: it commits leftover changes on the admitted branch (never
 `.env*`, `*.pem`, or `*.key`), pushes it to `origin`, and opens or reuses a pull request
+(new ones start as `WIP:`, so ForgeGraph cannot merge them before a person marks them ready)
 through the same forge login the Git panel uses (`fj`/`tea` for Forgejo, `gh` for GitHub).
 The result is `publishedHead`, or `publishSkippedReason` when nothing was pushed. The
 environment host therefore needs push access to `origin` and a forge CLI login. Missing checkpoints remain unreconciled rather than

@@ -10,6 +10,7 @@ import {
   BobCoordinationError,
   type RecordExecutionReceiptInput,
 } from "@t3tools/contracts/bobCoordination";
+import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -24,6 +25,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import * as Bob from "./BobCoordination.ts";
 import * as ExecutionPublish from "./ExecutionPublish.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { runOutcome } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerConfig from "../config.ts";
@@ -125,8 +127,11 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
   });
   const capture = Effect.fn("ExecutionReceipts.capture")(function* (row: Row) {
     const admission = yield* decodeAdmissionJson(row.admission_json);
-    const projection = yield* threads.getThreadRecords(ThreadId.make(admission.thread.threadId), [
+    const threadId = ThreadId.make(admission.thread.threadId);
+    const projection = yield* threads.getThreadRecords(threadId, [
       "runs",
+      "subagents",
+      "providerThreads",
       "checkpoints",
       "checkpointScopes",
       "runtimeRequests",
@@ -135,12 +140,16 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
     // execution is still open while that question can be answered: the answer starts
     // a follow-up run in this thread, which then carries the outcome.
     if (projection.runtimeRequests.some(awaitsAnswer)) return;
-    const admitted = projection.runs.find((run) => run.id === row.run_id);
-    if (!admitted) return;
-    const run = projection.runs.reduce(
-      (latest, run) => (run.ordinal > latest.ordinal ? run : latest),
-      admitted,
+    if (!projection.runs.some((run) => run.id === row.run_id)) return;
+    // An agent can also end its run to wait for background work that wakes it again. Bob
+    // closes the item on the first receipt, so hold it like a delegated task's result.
+    const { state, resultRun: run } = delegatedTaskProgress(
+      { ...projection, messages: [] },
+      { unsettled: true },
     );
+    if (state !== "result_available" || run === undefined) return;
+    // A T3 restart ends that background work before the run that continues it exists.
+    if (yield* threads.delegatedTaskResultPending(threadId)) return;
     if (!run.completedAt || !["completed", "failed", "cancelled"].includes(run.status)) return;
     const checkpoint = projection.checkpoints.find(
       (checkpoint) =>
@@ -150,8 +159,13 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
           (scope) => scope.id === checkpoint.scopeId && scope.kind === "root_run",
         ),
     );
+    // Awaited work that was lost and not continued left the run unfinished.
     const outcome =
-      run.status === "completed" ? "succeeded" : run.status === "failed" ? "failed" : "cancelled";
+      run.status === "cancelled"
+        ? "cancelled"
+        : runOutcome(run) === "completed"
+          ? "succeeded"
+          : "failed";
     // Never substitute the current working tree for the immutable terminal checkpoint,
     // and never claim success without one. A run that failed or was cancelled before
     // any checkpoint existed (e.g. workspace preparation failed) reports the request's
