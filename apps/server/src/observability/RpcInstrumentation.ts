@@ -98,6 +98,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.agentToolsGmackoPortal]: "server",
   [WS_METHODS.relayEnrollmentGet]: "server",
   [WS_METHODS.relayEnrollmentAct]: "server",
+  [WS_METHODS.agentToolsGmackoRelease]: "server",
   [WS_METHODS.agentToolsOAuthStatus]: "server",
   [WS_METHODS.agentToolsOAuthSignIn]: "server",
   [WS_METHODS.agentToolsOAuthSignOut]: "server",

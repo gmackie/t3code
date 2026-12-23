@@ -18,6 +18,7 @@ import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { ProvidersSection, RoutesSection, ServerUpdateSection } from "./EnvironmentSections.tsx";
 import { ConnectionEnvironmentRow, setEnvironmentPinned } from "./EnvironmentRows.tsx";
 import { RelayAccessSection } from "./RelayAccessSection.tsx";
+import { GmackoReleaseSection } from "./GmackoRelease.tsx";
 
 /** apps/mobile's environment detail page: connection, routes, T3 Code updates and providers. */
 export function EnvironmentScreen() {
@@ -93,6 +94,7 @@ export function EnvironmentScreen() {
         <ProvidersSection environmentId={environmentId} />
       ) : null}
       {connected && !outdated ? <RelayAccessSection environmentId={environmentId} /> : null}
+      {connected && !outdated ? <GmackoReleaseSection environmentId={environmentId} /> : null}
     </SettingsPage>
   );
 }

@@ -2104,6 +2104,10 @@ export function createServerEnvironmentAtoms<R, E>(
       onSettled: ({ environmentId }, registry) =>
         Effect.sync(() => registry.refresh(relayEnrollment({ environmentId, input: {} }))),
     }),
+    gmackoRelease: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-tools:gmacko-release",
+      tag: WS_METHODS.agentToolsGmackoRelease,
+    }),
     gmackoPortal: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:agent-tools:gmacko-portal",
       tag: WS_METHODS.agentToolsGmackoPortal,

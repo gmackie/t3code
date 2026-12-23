@@ -8,6 +8,7 @@ import {
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import { BobOperationInput, BobConnectionState, BobCoordinationError } from "./bobCoordination.ts";
 import { AgentMcpServers } from "./agentTools.ts";
+import { GmackoReleaseInput, GmackoReleaseResult } from "./gmackoRelease.ts";
 import {
   RelayEnrollmentAction,
   RelayEnrollmentError,
@@ -856,6 +857,7 @@ export const WS_METHODS = {
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
+  agentToolsGmackoRelease: "agentTools.gmackoRelease",
   agentToolsGmackoPortal: "agentTools.gmackoPortal",
   relayEnrollmentGet: "relayEnrollment.get",
   relayEnrollmentAct: "relayEnrollment.act",
@@ -1433,6 +1435,12 @@ const WsRelayEnrollmentActRpc = Rpc.make(WS_METHODS.relayEnrollmentAct, {
   payload: RelayEnrollmentAction,
   success: RelayEnrollmentState,
   error: Schema.Union([RelayEnrollmentError, EnvironmentAuthorizationError]),
+});
+
+const WsAgentToolsGmackoReleaseRpc = Rpc.make(WS_METHODS.agentToolsGmackoRelease, {
+  payload: GmackoReleaseInput,
+  success: GmackoReleaseResult,
+  error: Schema.Union([McpOAuthError, EnvironmentAuthorizationError]),
 });
 
 const WsAgentToolsGmackoPortalRpc = Rpc.make(WS_METHODS.agentToolsGmackoPortal, {
@@ -3447,6 +3455,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
+  WsAgentToolsGmackoReleaseRpc,
   WsAgentToolsGmackoPortalRpc,
   WsRelayEnrollmentGetRpc,
   WsRelayEnrollmentActRpc,

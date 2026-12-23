@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { gmackoPortalConfig, gmackoPortalConnection, gmackoPortalOrigin } from "./gmackoPortal.ts";
+import type {
+  GmackoReleaseInput,
+  GmackoReleaseResult,
+  GmackoReleaseView,
+} from "@t3tools/contracts";
+
+import {
+  createReleaseTracker,
+  gmackoPortalConfig,
+  gmackoPortalConnection,
+  gmackoPortalOrigin,
+} from "./gmackoPortal.ts";
 
 describe("Gmacko Portal MCP", () => {
   it("accepts the console origin or the canonical MCP endpoint and never stores URL credentials", () => {
@@ -97,5 +108,70 @@ describe("Gmacko Portal MCP", () => {
         transport: { type: "stdio", command: "gmacko", args: [], env: [] },
       }),
     ).toBeNull();
+  });
+});
+
+describe("Relay release tracker", () => {
+  const release = (digit: string): GmackoReleaseView => ({
+    operationId: `operation:relay-${digit.repeat(64)}:upload:1`,
+    planDigest: `sha256:${digit.repeat(64)}`,
+    mergeSha: digit.repeat(40),
+    stage: "staging",
+    leg: "upload",
+    revision: 2,
+    observedAt: 1,
+    decision: "none",
+    execution: "planned",
+    delivery: "pending",
+  });
+  const tracked = (reply: (input: GmackoReleaseInput) => GmackoReleaseResult | null) => {
+    const sent: string[] = [];
+    const tracker = createReleaseTracker(async (input) => {
+      sent.push(input.tool);
+      return reply(input);
+    });
+    return { sent, tracker };
+  };
+
+  it("submits once when the reply is lost, then only reads that operation, even after reopening", async () => {
+    const view = release("1");
+    const reply = (input: GmackoReleaseInput) =>
+      input.tool === "relay_release_request" ? null : { release: view, canRequest: true };
+    const first = tracked(reply);
+    await first.tracker.lookup(view.mergeSha);
+    await Promise.all([first.tracker.request(), first.tracker.request()]);
+    expect(first.tracker.snapshot()).toEqual({ phase: "unknown", operationId: view.operationId });
+    await first.tracker.refresh();
+    await first.tracker.request();
+    expect(first.sent).toEqual([
+      "relay_release_plan",
+      "relay_release_request",
+      "relay_release_status",
+    ]);
+
+    const reopened = tracked(reply);
+    await reopened.tracker.lookup(view.mergeSha);
+    expect(reopened.tracker.snapshot().phase).toBe("ready");
+    await reopened.tracker.request();
+    expect(reopened.sent).toEqual(["relay_release_plan"]);
+  });
+
+  it("drops an older revision and copies a review ID only while a fresh read still returns it", async () => {
+    const view = release("2");
+    const reviewRequestId = `rwc_${"3".repeat(64)}`;
+    const pending = { ...view, decision: "pending", reviewRequestId } as const;
+    let current: GmackoReleaseView = pending;
+    const { tracker } = tracked(() => ({ release: current, canRequest: false }));
+    const copied: string[] = [];
+    tracker.subscribe(() => {});
+    await tracker.lookup(view.operationId);
+    await tracker.copyReviewId((id) => copied.push(id));
+    expect(copied).toEqual([reviewRequestId]);
+    current = { ...view, revision: 3, decision: "denied" };
+    await tracker.copyReviewId((id) => copied.push(id));
+    expect(copied).toEqual([reviewRequestId]);
+    current = pending;
+    await tracker.refresh();
+    expect(tracker.snapshot()).toEqual({ phase: "stale", operationId: view.operationId });
   });
 });

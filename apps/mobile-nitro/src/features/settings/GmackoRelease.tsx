@@ -1,0 +1,83 @@
+import { useAtomValue } from "@effect/atom-react";
+import { createReleaseTracker, releasePresentation } from "@t3tools/client-runtime/gmacko-portal";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { useState, useSyncExternalStore } from "react";
+
+import { useMessages } from "../../i18n/messages.ts";
+import { copyText } from "../../platform/native.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { serverEnvironment } from "../../state/server.ts";
+import { GroupedSection } from "../../ui/Grouped.tsx";
+import { ActionRow, FieldRow, TextBlock } from "./controls.tsx";
+
+export function GmackoReleaseSection(props: { readonly environmentId: EnvironmentId }) {
+  const allowed = useAtomValue(serverEnvironment.gmackoRelease.permissionAtom(props.environmentId));
+  return allowed ? (
+    <ReleaseSection key={props.environmentId} environmentId={props.environmentId} />
+  ) : null;
+}
+
+function ReleaseSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const m = useMessages();
+  const [text, setText] = useState("");
+  const [tracker] = useState(() =>
+    createReleaseTracker(async (input) => {
+      const result = await runAtomCommand(
+        appAtomRegistry,
+        serverEnvironment.gmackoRelease,
+        { environmentId, input },
+        { reportFailure: false },
+      );
+      return result._tag === "Success" ? result.value : null;
+    }),
+  );
+  const state = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
+  const ui = releasePresentation(state, m);
+  return (
+    <GroupedSection title={ui.title} footer={ui.target}>
+      {state.operationId === undefined ? (
+        <FieldRow placeholder={ui.input} defaultValue="" onChange={setText} />
+      ) : (
+        <TextBlock title={ui.operation} lines={[state.operationId]} />
+      )}
+      {state.operationId === undefined ? (
+        <ActionRow
+          icon="magnifyingglass"
+          title={ui.lookup}
+          busy={ui.busy}
+          disabled={text.trim() === ""}
+          onPress={() => void tracker.lookup(text)}
+        />
+      ) : null}
+      {ui.notice === null ? null : <TextBlock lines={[ui.notice]} />}
+      {ui.rows.map(([label, value]) => (
+        <TextBlock key={label} title={label} lines={[value]} />
+      ))}
+      {ui.handoff === null ? null : <TextBlock lines={[ui.handoff]} />}
+      {ui.handoff === null ? null : (
+        <ActionRow
+          icon="doc.on.doc"
+          title={ui.copy}
+          disabled={ui.busy}
+          onPress={() => void tracker.copyReviewId(copyText)}
+        />
+      )}
+      {state.operationId === undefined ? null : (
+        <ActionRow
+          icon="arrow.clockwise"
+          title={ui.refresh}
+          busy={ui.busy}
+          onPress={() => void tracker.refresh()}
+        />
+      )}
+      {ui.canRequest ? (
+        <ActionRow
+          icon="checkmark.circle"
+          title={ui.request}
+          onPress={() => void tracker.request()}
+        />
+      ) : null}
+    </GroupedSection>
+  );
+}

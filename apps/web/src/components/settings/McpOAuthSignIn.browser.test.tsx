@@ -30,6 +30,7 @@ vi.mock("../../state/environments", () => ({
   useEnvironmentHttpBaseUrl: () => "https://t3.example",
   usePrimaryEnvironmentId: () => null,
   usePrimaryEnvironment: () => null,
+  useEnvironment: () => null,
 }));
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: () => true,
@@ -52,6 +53,7 @@ vi.mock("../../state/server", () => ({
     mcpOAuthSignOut: rpc.signOut,
     mcpOAuthStatus: rpc.status,
     gmackoPortal: rpc.portal,
+    gmackoRelease: rpc.portal,
     updateSettings: rpc.save,
   },
 }));
