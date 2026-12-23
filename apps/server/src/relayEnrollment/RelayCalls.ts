@@ -22,12 +22,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as MachineKeys from "./MachineKeys.ts";
 import * as RelayEnrollment from "./RelayEnrollment.ts";
 import * as RelayPortal from "./RelayPortal.ts";
-import {
-  RELAY_AUDIENCE,
-  relayCallIdText,
-  type RelayForm,
-  relayRequestText,
-} from "./relayRequest.ts";
+import { relayCallIdText, type RelayForm, relayRequestText } from "./relayRequest.ts";
 
 const BACKDATE_SECONDS = 5;
 const LIFETIME_SECONDS = 30;
@@ -159,10 +154,12 @@ const make = Effect.gen(function* () {
       return yield* fail("rollbackOff");
     }
     const grant = yield* enrollment.grant;
+    if (grant.site.tools[tool] === undefined) return yield* fail("notAllowed");
     yield* requireWriteKey(grant.kid, tool);
     if (!grant.tools.includes(tool)) return yield* fail("notAllowed");
     // A new sign-in to the Portal is another grant, and Gatekeeper would refuse the call.
-    if ((yield* portal.clientId) !== grant.signInClientId) return yield* fail("ownPortal");
+    if ((yield* portal.clientId(grant.site.portalOrigin)) !== grant.signInClientId)
+      return yield* fail("ownPortal");
     return grant;
   });
 
@@ -185,15 +182,17 @@ const make = Effect.gen(function* () {
       grantId: string,
     ) {
       const text = relayRequestText({
+        site: grant.site,
         form,
         person: grant.person,
         revision: grant.revision,
         call: input,
       });
+      if (text === undefined) return yield* fail("notAllowed");
       return yield* keys.sign(grant.kid, "relay-call+jwt", {
         iss: grant.machineId,
         sub: grant.person,
-        aud: RELAY_AUDIENCE,
+        aud: grant.site.audience,
         iat: issuedAt,
         exp: expiresAt,
         jti,
@@ -224,6 +223,7 @@ const make = Effect.gen(function* () {
     }) => Effect.Effect<void, RelayEnrollmentError>,
   ) {
     return yield* portal.call(
+      grant.site.portalOrigin,
       { connection: input.connection, tool: input.tool, arguments: input.arguments },
       sign(grant, input).pipe(
         Effect.tap(({ callId, expiresAt }) => beforeSending({ callId, expiresAt })),
@@ -238,12 +238,17 @@ const make = Effect.gen(function* () {
     return observedAt <= now + (LIFETIME_SECONDS - BACKDATE_SECONDS) * 1000;
   });
   const releaseIn = Effect.fn("RelayCalls.releaseIn")(function* (
+    grant: RelayEnrollment.RelayGrant,
     input: GmackoReleaseInput,
     reply: RelayPortal.RelayPortalReply,
   ) {
     if (reply.isError) return undefined;
     const view = Option.getOrUndefined(decodeView(reply.structuredContent));
-    return view && answers(input, view) && (yield* isFresh(view.observedAt)) ? view : undefined;
+    return view?.stage === grant.site.stage &&
+      answers(input, view) &&
+      (yield* isFresh(view.observedAt))
+      ? view
+      : undefined;
   });
 
   /** Why a read got no answer. The Portal never says, so ask the places that do. */
@@ -256,7 +261,7 @@ const make = Effect.gen(function* () {
     const state = yield* enrollment.act({ action: "refresh" });
     yield* enrollment.grant;
     // Signing in again makes new grants, and the enrollment still names the old ones.
-    const ids = yield* portal.enrollmentIds;
+    const ids = yield* portal.enrollmentIds(grant.site.portalOrigin);
     if (ids.signInGrantId !== grant.signInGrantId || ids.portalGrantId !== grant.portalGrantId) {
       return yield* fail("signInChanged");
     }
@@ -294,8 +299,11 @@ const make = Effect.gen(function* () {
     if (gmackoReleaseTools[input.tool].effect !== "read") return yield* fail("confirmAgain");
     if (input.tool === "relay_call_status") return yield* readCall(input);
     const grant = yield* allowed(input.tool);
+    if (input.tool === "relay_release_plan" && input.arguments.stage !== grant.site.stage) {
+      return yield* fail("notAllowed");
+    }
     const reply = yield* send(grant, input, () => Effect.void);
-    const release = yield* releaseIn(input, reply);
+    const release = yield* releaseIn(grant, input, reply);
     if (release === undefined) return yield* explain(grant, reply);
     if (input.tool === "relay_release_plan") {
       plans.delete(release.planDigest);
@@ -328,6 +336,7 @@ const make = Effect.gen(function* () {
         release.execution === "planned" &&
         release.delivery === "pending" &&
         grant.tools.includes("relay_release_request") &&
+        grant.site.tools.relay_release_request !== undefined &&
         (yield* keys.isHardwareBound(grant.kid)),
     } satisfies GmackoReleaseCallResult;
   });
@@ -365,7 +374,7 @@ const make = Effect.gen(function* () {
       operationId,
       mergeSha: plan?.mergeSha ?? null,
       machineId: grant.machineId,
-      target: "gmacko-relay · staging",
+      target: `gmacko-relay · ${grant.site.stage}`,
       revision: grant.revision,
       expiresAt: now + CONFIRM_WITHIN_MS,
     };
@@ -397,7 +406,7 @@ const make = Effect.gen(function* () {
       Effect.catch((error) => (recorded ? Effect.undefined : Effect.fail(error))),
     );
     if (recorded === undefined) return yield* fail("unavailable");
-    const release = reply && (yield* releaseIn(input, reply));
+    const release = reply && (yield* releaseIn(grant, input, reply));
     // A refusal is only the Portal's word: it could still deliver a copy until the signature ends.
     if (release === undefined) {
       return { kind: "unknown", operationId, callId: recorded } satisfies GmackoReleaseCallResult;
@@ -415,6 +424,14 @@ const make = Effect.gen(function* () {
   return RelayCalls.of({
     run: Effect.fn("RelayCalls.run")(function* (input) {
       if (input.action === "confirm") return yield* confirm(input.id);
+      if (input.action === "lookup") {
+        const { site } = yield* enrollment.grant;
+        return yield* read({
+          connection: "runway",
+          tool: "relay_release_plan",
+          arguments: { mergeSha: input.mergeSha, stage: site.stage },
+        });
+      }
       // Checked here for every route, so a missing, extra or malformed value is never signed.
       const call = yield* decodeCall(input.call).pipe(Effect.mapError(() => fail("notAllowed")));
       return yield* input.action === "read" ? read(call) : prepare(call);

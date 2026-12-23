@@ -10,8 +10,6 @@ import * as Schema from "effect/Schema";
 import * as McpRemoteAuth from "../mcp/McpRemoteAuth.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
-/** The staging Portal. Its production address answers no relay request. */
-const PORTAL_ORIGIN = "https://relay-portal-stg.gmac.io";
 const TIMEOUT = "15 seconds";
 
 const Identifier = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/));
@@ -45,14 +43,15 @@ export class RelayPortal extends Context.Service<
   RelayPortal,
   {
     /** The client this machine registered for its own Portal sign-in. */
-    readonly clientId: Effect.Effect<string, RelayEnrollmentError>;
+    readonly clientId: (origin: string) => Effect.Effect<string, RelayEnrollmentError>;
     /** The IDs to enroll with, only when they belong to this machine's own sign-in. */
-    readonly enrollmentIds: Effect.Effect<EnrollmentIds, RelayEnrollmentError>;
+    readonly enrollmentIds: (origin: string) => Effect.Effect<EnrollmentIds, RelayEnrollmentError>;
     /**
      * Sends one relay call. `sign` runs once the connection is open, right before the request that
      * carries its result. A failure after that is "offline": the call may still have arrived.
      */
     readonly call: (
+      origin: string,
       input: Readonly<Record<string, unknown>>,
       sign: Effect.Effect<RelayAssertions, RelayEnrollmentError>,
     ) => Effect.Effect<RelayPortalReply, RelayEnrollmentError>;
@@ -81,13 +80,14 @@ const make = Effect.gen(function* () {
   const auth = yield* McpRemoteAuth.McpRemoteAuth;
   const fetch = yield* FetchHttpClient.Fetch;
 
-  const signIn = Effect.gen(function* () {
+  // Untraced: a span would keep the access token this returns.
+  const signIn = Effect.fnUntraced(function* (origin: string) {
     const { mcpServers } = yield* settings.getSettings.pipe(Effect.mapError(() => fail("storage")));
     const config = mcpServers[GMACKO_SERVER];
     const portal = gmackoPortalConnection(config);
     if (
       !portal?.enabled ||
-      portal.origin !== PORTAL_ORIGIN ||
+      portal.origin !== origin ||
       config?.transport.type !== "http" ||
       config.transport.auth === undefined
     ) {
@@ -108,11 +108,11 @@ const make = Effect.gen(function* () {
     return { accessToken: credential.accessToken, clientId: credential.clientId };
   });
 
-  const enrollmentIds = Effect.gen(function* () {
-    const { accessToken, clientId } = yield* signIn;
+  const enrollmentIds = Effect.fn("RelayPortal.enrollmentIds")(function* (origin: string) {
+    const { accessToken, clientId } = yield* signIn(origin);
     const { status, body } = yield* Effect.tryPromise({
       try: async (signal) => {
-        const response = await fetch(`${PORTAL_ORIGIN}/relay/enrollment-ids`, {
+        const response = await fetch(`${origin}/relay/enrollment-ids`, {
           headers: { authorization: `Bearer ${accessToken}` },
           redirect: "error",
           signal,
@@ -134,15 +134,16 @@ const make = Effect.gen(function* () {
     // The shared relay could get an answer here too. Its IDs must never enroll a machine.
     if (ids.signInClientId !== clientId) return yield* fail("ownPortal");
     return ids;
-  }).pipe(Effect.withSpan("RelayPortal.enrollmentIds"));
+  });
 
   // Not the shared MCP pool: it adds headers to a whole connection and resends after a 401. This
   // connection serves one call, and its signatures leave with that request or not at all.
   const call = Effect.fn("RelayPortal.call")(function* (
+    origin: string,
     input: Readonly<Record<string, unknown>>,
     sign: Effect.Effect<RelayAssertions, RelayEnrollmentError>,
   ) {
-    const { accessToken } = yield* signIn;
+    const { accessToken } = yield* signIn(origin);
     let assertions: RelayAssertions | undefined;
     const send: typeof globalThis.fetch = async (url, init) => {
       if (init?.method === "GET") return new Response(null, { status: 405 });
@@ -163,7 +164,7 @@ const make = Effect.gen(function* () {
           const sdk = await loadSdk();
           return {
             client: new sdk.Client({ name: "t3-code", version: "1.0.0" }),
-            transport: new sdk.StreamableHTTPClientTransport(new URL(`${PORTAL_ORIGIN}/mcp`), {
+            transport: new sdk.StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
               fetch: send,
             }),
           };
@@ -208,7 +209,9 @@ const make = Effect.gen(function* () {
   });
 
   return RelayPortal.of({
-    clientId: signIn.pipe(Effect.map(({ clientId }) => clientId)),
+    clientId: Effect.fn("RelayPortal.clientId")(function* (origin) {
+      return (yield* signIn(origin)).clientId;
+    }),
     enrollmentIds,
     call,
   });

@@ -111,10 +111,11 @@ function ReleaseRows({ environmentId }: { readonly environmentId: EnvironmentId 
           {ui.rows.map(([label, value]) => (
             <ListRowLayout key={label} label={label} description={value} />
           ))}
-          {ui.handoff ? (
+          {ui.review ? (
             <>
+              <ListRowLayout label={ui.review.label} description={ui.review.id} />
               <AppText textRole="footnote" className="px-4 py-2 text-foreground-muted">
-                {ui.handoff}
+                {ui.review.help}
               </AppText>
               <ListActionRow
                 icon="doc.on.doc"

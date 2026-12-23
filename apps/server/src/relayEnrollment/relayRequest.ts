@@ -1,9 +1,8 @@
-import { type GmackoReleaseInput, gmackoReleaseTools } from "@t3tools/contracts";
+import type { GmackoReleaseInput } from "@t3tools/contracts";
+
+import type { RelaySite } from "./relaySites.ts";
 
 type Tool = GmackoReleaseInput["tool"];
-
-const TARGET = "worker:gmacko-relay:staging";
-export const RELAY_AUDIENCE = "https://gatekeeper-relay-stg.gmac.io/mcp";
 
 /** Who checks a signature: Gatekeeper for the Portal's call, or for Runway's own. */
 export type RelayForm = "portal" | "runway";
@@ -11,22 +10,25 @@ export type RelayForm = "portal" | "runway";
 /**
  * The exact bytes Gatekeeper rebuilds for one relay call, from T3's own pinned tools. Key order is
  * part of the contract, and arguments follow the pinned order whatever order the caller used.
- * Without a tool it is the permission to list them.
+ * Without a tool it is the permission to list them. A tool the installation lacks has no bytes.
  */
 export function relayRequestText(input: {
+  readonly site: RelaySite;
   readonly form: RelayForm;
   readonly person: string;
   readonly revision: string;
   readonly call?: { readonly tool: Tool; readonly arguments: Readonly<Record<string, unknown>> };
-}): string {
-  const { call, form, person, revision } = input;
+}): string | undefined {
+  const { call, form, person, revision, site } = input;
   const subject = { type: "identity", id: person };
-  const resource = { type: "gatekeeper-resource", id: TARGET };
+  const resource = { type: "gatekeeper-resource", id: site.target };
   if (call === undefined) {
     const body = { subject, resource, context: { gatewayRevision: revision } };
     return `/relay/v1/tools/list\n${JSON.stringify(body)}`;
   }
-  const { effect, properties } = gmackoReleaseTools[call.tool];
+  const tool = site.tools[call.tool];
+  if (tool === undefined) return undefined;
+  const { effect, properties } = tool;
   const body = {
     subject,
     action: { name: `runway.${call.tool.replaceAll("_", ".")}` },

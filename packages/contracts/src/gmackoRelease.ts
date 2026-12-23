@@ -13,7 +13,8 @@ const operationId = Schema.String.check(Schema.isPattern(operation));
 const planDigest = Schema.String.check(Schema.isPattern(digest));
 const retainedId = Schema.String.check(Schema.isPattern(retained));
 const callId = Schema.String.check(Schema.isPattern(callIdPattern));
-const stage = Schema.Literal("staging");
+const stages = ["staging", "production"] as const;
+const stage = Schema.Literals(stages);
 
 function call<const Name extends string, Fields extends Schema.Struct.Fields>(
   name: Name,
@@ -40,7 +41,7 @@ const field = (pattern: RegExp) => ({ type: "string", pattern: pattern.source })
 export const gmackoReleaseTools = {
   relay_release_plan: {
     effect: "read",
-    properties: { mergeSha: field(merge), stage: { type: "string", const: "staging" } },
+    properties: { mergeSha: field(merge), stage: { type: "string", enum: stages } },
   },
   relay_release_status: { effect: "read", properties: { operationId: field(operation) } },
   relay_release_request: {
@@ -117,6 +118,8 @@ export const GmackoRelayConfirmation = Schema.Struct({
 export type GmackoRelayConfirmation = typeof GmackoRelayConfirmation.Type;
 
 export const GmackoReleaseCallInput = Schema.Union([
+  /** Reads the plan for a merge, in the stage this machine is enrolled for. */
+  Schema.Struct({ action: Schema.Literal("lookup"), mergeSha }),
   Schema.Struct({ action: Schema.Literal("read"), call: GmackoReleaseInput }),
   Schema.Struct({ action: Schema.Literal("prepare"), call: GmackoReleaseInput }),
   Schema.Struct({ action: Schema.Literal("confirm"), id: Schema.String }),

@@ -37,9 +37,17 @@ import * as MachineKeyStore from "./MachineKeyStore.ts";
 import * as RelayCalls from "./RelayCalls.ts";
 import * as RelayEnrollment from "./RelayEnrollment.ts";
 import * as RelayPortal from "./RelayPortal.ts";
+import { type RelaySite, relaySite } from "./relaySites.ts";
 import { signedIn } from "./testing/signedIn.ts";
 import { relayCallIdText, relayRequestText } from "./relayRequest.ts";
 
+const staging = relaySite({ origin: "https://relay-dummy-stg.gmac.io", tools: [] })!;
+const production = relaySite({
+  stage: "production",
+  origin: "https://relay-access.gmac.io",
+  portalOrigin: "https://relay-dummy.gmac.io",
+  tools: [],
+})!;
 const NOW = 1_800_000_000_000;
 const planDigest = `sha256:${"c".repeat(64)}`;
 const operationId = `operation:relay-${"1".repeat(64)}:upload:1`;
@@ -60,7 +68,9 @@ const request = callOf("relay_release_request");
 
 it("builds the exact bytes in Gatekeeper's test vectors, whatever order the caller used", () => {
   const { person, gatewayRevision: revision, list, calls } = vectors;
-  expect(relayRequestText({ form: "portal", person, revision })).toBe(`${list.path}\n${list.body}`);
+  expect(relayRequestText({ site: staging, form: "portal", person, revision })).toBe(
+    `${list.path}\n${list.body}`,
+  );
   expect(calls).toHaveLength(6);
   const { kid, jti, callId } = vectors.callId;
   expect(sha256(relayCallIdText(kid, jti))).toBe(callId);
@@ -70,15 +80,15 @@ it("builds the exact bytes in Gatekeeper's test vectors, whatever order the call
       arguments: Object.fromEntries(Object.entries(vector.arguments).toReversed()),
     };
     for (const form of ["portal", "runway"] as const) {
-      const text = relayRequestText({ form, person, revision, call });
+      const text = relayRequestText({ site: staging, form, person, revision, call })!;
       expect(text).toBe(`${vector[form].path}\n${vector[form].body}`);
       expect(sha256(text)).toBe(vector[form].requestDigest);
     }
   }
 });
 
-/** The staging Portal, which sees exactly one request carry signatures. */
-function portal(publicKey: () => string, now: () => number) {
+/** The Portal, which sees exactly one request carry signatures. */
+function portal(site: RelaySite, publicKey: () => string, now: () => number) {
   const sent: { readonly tool: string; readonly assertions: readonly [string, string] }[] = [];
   const state = {
     signInGrantId: "sign-in-grant",
@@ -116,27 +126,30 @@ function portal(publicKey: () => string, now: () => number) {
     expect(claims).toEqual({
       iss: "machine",
       sub: vectors.person,
-      aud: "https://gatekeeper-relay-stg.gmac.io/mcp",
+      aud: site.audience,
       agentId: "agent",
       sessionId: "session",
       clientId: `${form}-client`,
       grantId: `${form}-grant`,
       requestDigest:
-        tool === "relay_call_status" || tool === "relay_release_status"
+        site.stage === "production" ||
+        tool === "relay_call_status" ||
+        tool === "relay_release_status"
           ? sha256(
               relayRequestText({
+                site,
                 form,
                 person: vectors.person,
                 revision: vectors.gatewayRevision,
-                call: { tool, arguments: args },
-              }),
+                call: { tool: tool as GmackoReleaseInput["tool"], arguments: args },
+              })!,
             )
           : vectors.calls.find((call) => call.tool === tool)![form].requestDigest,
     });
   };
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const incoming = new Request(input, init);
-    if (incoming.url === "https://relay-portal-stg.gmac.io/relay/enrollment-ids") {
+    if (incoming.url === `${site.portalOrigin}/relay/enrollment-ids`) {
       return Response.json({
         signInClientId: "own-client",
         signInGrantId: state.signInGrantId,
@@ -144,7 +157,7 @@ function portal(publicKey: () => string, now: () => number) {
         gatewayGrantId: "gateway-grant",
       });
     }
-    expect(incoming.url).toBe("https://relay-portal-stg.gmac.io/mcp");
+    expect(incoming.url).toBe(`${site.portalOrigin}/mcp`);
     expect(incoming.redirect).toBe("error");
     expect(incoming.headers.get("authorization")).toBe("Bearer portal-token");
     if (state.down) throw new TypeError("offline");
@@ -203,7 +216,7 @@ function portal(publicKey: () => string, now: () => number) {
         operationId,
         planDigest,
         mergeSha: state.mergeSha,
-        stage: "staging",
+        stage: site.stage,
         leg: "upload",
         revision: 1,
         observedAt: now() + state.ahead,
@@ -224,12 +237,15 @@ const setup = Effect.fnUntraced(function* (
     readonly signInClientId?: string;
     readonly copyableKey?: boolean;
     readonly rollback?: boolean;
+    readonly site?: RelaySite;
   } = {},
 ) {
   const clock = yield* Clock.Clock;
   yield* TestClock.setTime(NOW);
   let publicKey = "";
+  const site = options.site ?? staging;
   const runway = portal(
+    site,
     () => publicKey,
     () => clock.currentTimeMillisUnsafe(),
   );
@@ -254,7 +270,7 @@ const setup = Effect.fnUntraced(function* (
     ),
   ).pipe(Layer.provide(software));
   const key = yield* MachineKeys.MachineKeys.pipe(
-    Effect.flatMap((service) => service.create),
+    Effect.flatMap((service) => service.create(site.stage)),
     Effect.provide(keys),
   );
   publicKey = key.publicKey;
@@ -275,6 +291,7 @@ const setup = Effect.fnUntraced(function* (
               checkedAt: null,
             })),
           grant: Effect.succeed({
+            site,
             kid: key.kid,
             machineId: "machine",
             sessionId: "session",
@@ -296,7 +313,7 @@ const setup = Effect.fnUntraced(function* (
               enabled: true,
               transport: {
                 type: "http",
-                url: "https://relay-portal-stg.gmac.io/mcp",
+                url: `${site.portalOrigin}/mcp`,
                 headers: [],
                 auth: { type: "oauth", scopes: ["portal:read", "portal:call"] },
               },
@@ -514,6 +531,37 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
         "relay_release_plan",
         "relay_release_status",
       ]);
+    }),
+  );
+
+  it.effect("can't make a production write, with a protected key and every tool approved", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup({ site: production, rollback: true });
+      expect(yield* t3.run({ action: "lookup", mergeSha })).toMatchObject({
+        release: { stage: "production" },
+        canRequest: false,
+      });
+      yield* t3.run({ action: "read", call: status });
+      const reads = ["relay_release_plan", "relay_release_status"];
+      expect(t3.sent.map(({ tool }) => tool)).toEqual(reads);
+      for (const { tool } of vectors.calls) {
+        if (reads.includes(tool)) continue;
+        const call = callOf(tool);
+        for (const action of ["prepare", "read"] as const) {
+          expect(["notAllowed", "confirmAgain"]).toContain(yield* t3.reason({ action, call }));
+        }
+        const { person, gatewayRevision: revision } = vectors;
+        for (const form of ["portal", "runway"] as const) {
+          expect(relayRequestText({ site: production, form, person, revision, call })).toBe(
+            undefined,
+          );
+        }
+      }
+      // A call or a reply for the other stage.
+      expect(yield* t3.reason({ action: "read", call: plan })).toBe("notAllowed");
+      expect(t3.sent.map(({ tool }) => tool)).toEqual(reads);
+      t3.state.release = { stage: "staging" };
+      expect(yield* t3.reason({ action: "lookup", mergeSha })).toBe("portalUnavailable");
     }),
   );
 

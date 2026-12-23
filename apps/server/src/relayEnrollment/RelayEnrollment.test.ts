@@ -57,6 +57,13 @@ const profile = {
   days: 30,
 };
 
+const production = {
+  ...profile,
+  stage: "production",
+  origin: "https://relay-access.gmac.io",
+  portalOrigin: "https://relay-dummy.gmac.io",
+};
+
 const portalIds = {
   signInClientId: "own-client",
   signInGrantId: "sign-in-grant",
@@ -84,18 +91,26 @@ const codeOf = (message: string) => {
   return `${text.slice(0, 4)}-${text.slice(4)}`;
 };
 
-const ownPortalServer = {
-  enabled: true,
-  transport: {
-    type: "http",
-    url: "https://relay-portal-stg.gmac.io/mcp",
-    headers: [],
-    auth: { type: "oauth", scopes: ["portal:read", "portal:call"] },
-  },
-} as const;
+const ownPortalServer = (origin = "https://relay-portal-stg.gmac.io") =>
+  ({
+    enabled: true,
+    transport: {
+      type: "http",
+      url: `${origin}/mcp`,
+      headers: [],
+      auth: { type: "oauth", scopes: ["portal:read", "portal:call"] },
+    },
+  }) as const;
 
 /** Gatekeeper's machine endpoint, from its contract at mono a8048198caa28359638833c4fce27781f41f6572. */
-function gatekeeper(now: () => number) {
+function gatekeeper(
+  now: () => number,
+  {
+    origin = profile.origin,
+    portalOrigin = "https://relay-portal-stg.gmac.io",
+    stage: enrolledStage = "staging",
+  }: { origin?: string; portalOrigin?: string; stage?: string },
+) {
   const rows = new Map<string, Row>();
   const used = new Set<unknown>();
   const messages: string[] = [];
@@ -134,7 +149,7 @@ function gatekeeper(now: () => number) {
       },
     );
     const { iss, aud, iat, exp, jti, stage, op, ...extra } = payload;
-    expect([iss, aud, stage]).toEqual(["machine", `${origin}/machine/v1`, "staging"]);
+    expect([iss, aud, stage]).toEqual(["machine", `${origin}/machine/v1`, enrolledStage]);
     expect(exp! - iat!).toBe(op === "enroll" ? 600 : 30);
     if (iat! * 1000 > now()) return refused(403, "time");
     if (op === "enroll") {
@@ -153,7 +168,7 @@ function gatekeeper(now: () => number) {
       expect(rest).toEqual({ ...claims, ...portalIds, sub: subjectId, publicKey });
       expect(kid).toBe(
         NodeCrypto.createHash("sha256")
-          .update(`relay-machine/v2\nstaging\nEdDSA\n${publicKey}`)
+          .update(`relay-machine/v2\n${enrolledStage}\nEdDSA\n${publicKey}`)
           .digest("hex"),
       );
       if (row && (row.status !== "pending" || row.message !== message)) return refused(409);
@@ -198,7 +213,7 @@ function gatekeeper(now: () => number) {
   };
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
-    if (request.url === "https://relay-portal-stg.gmac.io/relay/enrollment-ids") {
+    if (request.url === `${portalOrigin}/relay/enrollment-ids`) {
       expect(request.headers.get("authorization")).toBe("Bearer portal-token");
       return state.ids();
     }
@@ -226,7 +241,9 @@ const setup = Effect.fnUntraced(function* (
 ) {
   const clock = yield* Clock.Clock;
   yield* TestClock.setTime(1_800_000_000_000);
-  const server = gatekeeper(() => clock.currentTimeMillisUnsafe());
+  const names: { origin?: string; portalOrigin?: string; stage?: string } =
+    config === "" ? {} : JSON.parse(config);
+  const server = gatekeeper(() => clock.currentTimeMillisUnsafe(), names);
   const keys = new Map<string, Redacted.Redacted<string>>();
   // Every private key ever made, including ones the service has since deleted.
   const made: string[] = [];
@@ -241,7 +258,9 @@ const setup = Effect.fnUntraced(function* (
       Layer.provide(RelayPortal.layer),
       Layer.provide([
         ServerSettings.layerTest(
-          options.ownPortal !== false ? { mcpServers: { gmacko: ownPortalServer } } : {},
+          options.ownPortal !== false
+            ? { mcpServers: { gmacko: ownPortalServer(names.portalOrigin) } }
+            : {},
         ),
         signedIn,
         MachineKeys.layer.pipe(
@@ -295,6 +314,13 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
   it.effect.each([
     ["unset", ""],
     ["a production address", JSON.stringify({ ...profile, origin: "https://relay-dummy.gmac.io" })],
+    ["a production write", JSON.stringify({ ...production, tools: ["relay_release_request"] })],
+    ["no production Portal", JSON.stringify({ ...production, portalOrigin: undefined })],
+    [
+      "a staging Portal for production",
+      JSON.stringify({ ...production, portalOrigin: "https://relay-portal-stg.gmac.io" }),
+    ],
+    ["a staging address for production", JSON.stringify({ ...production, origin })],
     ["another domain", JSON.stringify({ ...profile, origin: "https://relay-stg.example.com" })],
     ["no policy revision", JSON.stringify({ ...profile, revision: undefined })],
     ["one client for both checks", JSON.stringify({ ...profile, directClientId: "portal-client" })],
@@ -304,6 +330,19 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayEnrollmen
       expect(yield* t3.get).toBeNull();
       expect(yield* t3.reason("request")).toBe("off");
       expect([t3.made.length, t3.messages.length]).toEqual([0, 0]);
+    }),
+  );
+
+  it.effect("enrolls for production with its own key, for reading only", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup(JSON.stringify(production));
+      yield* t3.act("request");
+      t3.approve();
+      expect(yield* t3.act("refresh")).toMatchObject({
+        access: { status: "active" },
+        writesOff: "production",
+      });
+      expect(yield* t3.act("openSession")).toMatchObject({ access: { status: "active" } });
     }),
   );
 
@@ -650,7 +689,7 @@ it("names a key by its algorithm, as Gatekeeper's test vectors do", () => {
   ] as const) {
     expect(
       NodeCrypto.createHash("sha256")
-        .update(MachineKeys.machineKeyIdInput(algorithm, publicKey))
+        .update(MachineKeys.machineKeyIdInput("staging", algorithm, publicKey))
         .digest("hex"),
     ).toBe(kid);
   }

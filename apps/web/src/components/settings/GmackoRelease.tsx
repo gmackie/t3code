@@ -35,7 +35,7 @@ export function GmackoRelease({ environmentId }: { readonly environmentId: Envir
   return (
     <SettingsRow
       title={title}
-      description={gt`Inspect a staging plan or follow a Runway operation.`}
+      description={gt`Inspect a release plan or follow a Runway operation.`}
       control={
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger
@@ -149,9 +149,11 @@ function ReleaseDialog({
               ))}
             </dl>
           ) : null}
-          {ui.handoff ? (
+          {ui.review ? (
             <div className="space-y-2 rounded-lg bg-muted p-3">
-              <p>{ui.handoff}</p>
+              <p className="text-muted-foreground">{ui.review.label}</p>
+              <code className="block select-text break-all text-xs">{ui.review.id}</code>
+              <p>{ui.review.help}</p>
               <Button
                 size="sm"
                 variant="secondary"

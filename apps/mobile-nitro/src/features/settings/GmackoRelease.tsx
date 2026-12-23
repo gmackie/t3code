@@ -71,8 +71,10 @@ function ReleaseSection({ environmentId }: { readonly environmentId: Environment
       {ui.rows.map(([label, value]) => (
         <TextBlock key={label} title={label} lines={[value]} />
       ))}
-      {ui.handoff === null ? null : <TextBlock lines={[ui.handoff]} />}
-      {ui.handoff === null ? null : (
+      {ui.review === null ? null : (
+        <TextBlock title={ui.review.label} lines={[ui.review.id, ui.review.help]} />
+      )}
+      {ui.review === null ? null : (
         <ActionRow
           icon="doc.on.doc"
           title={ui.copy}

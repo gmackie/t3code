@@ -138,9 +138,13 @@ model.
 
 [RelayEnrollment](../../apps/server/src/relayEnrollment/RelayEnrollment.ts) is the machine's side of
 Gatekeeper's relay enrollment. The machine asks with its own key; a person approves in Gatekeeper.
-It is off unless `T3CODE_RELAY_ENROLLMENT` holds a reviewed profile, and it accepts only staging
-addresses.
+It is off unless `T3CODE_RELAY_ENROLLMENT` holds a reviewed profile, which names staging (the
+default) or production.
 
+- **Production can only be read.** Each installation is one row in
+  [relaySites](../../apps/server/src/relayEnrollment/relaySites.ts), with its addresses and the
+  calls T3 can build for it. Production's row has no write, so there is nothing to sign, whatever the
+  key, setting or approval. Don't replace this with a check that a better key could pass.
 - **The private key lives only in the operating system's credential store.** There is no file
   fallback, because a file in the secrets folder is readable by every program running as the user
   and copied by backups. Linux uses Secret Service through `secret-tool` and never

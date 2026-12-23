@@ -143,7 +143,7 @@ describe("Relay release tracker", () => {
     const view = release("1");
     let answer: GmackoReleaseCallResult | Error = new Error("socket closed");
     const { sent, tracker } = tracked((input) =>
-      input.action === "read"
+      input.action === "lookup"
         ? found(view, true)
         : input.action === "confirm"
           ? answer
@@ -169,7 +169,7 @@ describe("Relay release tracker", () => {
     await tracker.confirm();
     await tracker.lookup(view.mergeSha);
     await tracker.request();
-    expect(sent).toEqual(["read", "prepare"]);
+    expect(sent).toEqual(["lookup", "prepare"]);
     const shown = releasePresentation(tracker.snapshot(), mFallback).confirm!.rows.flat();
     for (const value of ["relay_release_request", view.planDigest, "upload", "machine-1"]) {
       expect(shown).toContain(value);
@@ -184,7 +184,7 @@ describe("Relay release tracker", () => {
     await Promise.all([tracker.confirm(), tracker.confirm()]);
     expect(tracker.snapshot().phase).toBe("unknown");
     await tracker.confirm();
-    expect(sent).toEqual(["read", "prepare", "confirm"]);
+    expect(sent).toEqual(["lookup", "prepare", "confirm"]);
 
     // The machine's own explanation means it sent nothing.
     answer = new RelayEnrollmentError({ reason: "confirmAgain" });
@@ -277,6 +277,10 @@ describe("Relay release tracker", () => {
     const copied: string[] = [];
     tracker.subscribe(() => {});
     await tracker.lookup(view.operationId);
+    expect(releasePresentation(tracker.snapshot(), mFallback).review).toMatchObject({
+      id: reviewRequestId,
+      help: expect.stringContaining("Gmacko Staging"),
+    });
     await tracker.copyReviewId((id) => copied.push(id));
     expect(copied).toEqual([reviewRequestId]);
     current = { ...view, revision: 3, decision: "denied" };

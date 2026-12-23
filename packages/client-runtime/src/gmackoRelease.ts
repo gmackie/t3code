@@ -1,8 +1,8 @@
 import {
   type GmackoRelayConfirmation,
-  type GmackoReleaseCallInput,
+  GmackoReleaseCallInput,
   type GmackoReleaseCallResult,
-  GmackoReleaseInput,
+  type GmackoReleaseInput,
   GmackoReleaseView,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -11,7 +11,7 @@ import { mFallback, msg, type M } from "gt-i18n";
 
 import { relayEnrollmentProblem } from "./relayEnrollment.ts";
 
-const isCall = Schema.is(GmackoReleaseInput);
+const isInput = Schema.is(GmackoReleaseCallInput);
 const equalViews = Schema.toEquivalence(GmackoReleaseView);
 /**
  * Whether two replies at one revision agree. Each read has its own time, and only a status reply
@@ -40,16 +40,19 @@ type Snapshot = {
 
 type Reply = { readonly value: GmackoReleaseCallResult } | { readonly error: unknown };
 
-function read(value: string): GmackoReleaseInput | null {
-  const id = value.trim();
-  const call = id.startsWith("operation:")
-    ? { connection: "runway", tool: "relay_release_status", arguments: { operationId: id } }
-    : {
-        connection: "runway",
-        tool: "relay_release_plan",
-        arguments: { mergeSha: id, stage: "staging" },
-      };
-  return isCall(call) ? call : null;
+function read(id: string): GmackoReleaseCallInput | null {
+  // The machine knows which stage it is enrolled for.
+  const input = id.startsWith("operation:")
+    ? {
+        action: "read",
+        call: {
+          connection: "runway",
+          tool: "relay_release_status",
+          arguments: { operationId: id },
+        },
+      }
+    : { action: "lookup", mergeSha: id };
+  return isInput(input) ? input : null;
 }
 
 // One tracker per mounted environment. The machine remembers which writes were sent, so a lost
@@ -111,12 +114,10 @@ export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Pr
     });
   }
   const lookup = async (text: string) => {
-    const call = read(text);
-    if (!call) return publish({ phase: "invalid" });
-    await run(
-      { action: "read", call },
-      call.tool === "relay_release_status" ? call.arguments.operationId : undefined,
-    );
+    const id = text.trim();
+    const input = read(id);
+    if (!input) return publish({ phase: "invalid" });
+    await run(input, input.action === "read" ? id : undefined);
   };
   const refresh = () => lookup(state.operationId ?? "");
   return {
@@ -189,7 +190,9 @@ export function releasePresentation(state: Snapshot, m: M) {
   const checking = view?.leg === "rollback" && !view.compatible && !ended;
   return {
     title: m(msg("Relay release")),
-    target: "gmackie/t3code · custom-local · gmacko-relay · staging",
+    target: ["gmackie/t3code · custom-local · gmacko-relay", ...(view ? [view.stage] : [])].join(
+      " · ",
+    ),
     input: m(msg("Merge SHA or operation ID")),
     lookup: m(msg("Look up release")),
     refresh: m(msg("Check status")),
@@ -289,12 +292,14 @@ export function releasePresentation(state: Snapshot, m: M) {
       cancel: m(msg("Cancel")),
     },
     operation: m(msg("Operation ID")),
-    handoff: review
-      ? m(
-          msg(
-            "In Gmacko Staging, open Approvals → Review a Runway release. Paste the ID and choose View with passkey. If the reply was lost, the same reviewer must use Check decision with passkey for that ID.",
+    review: view?.reviewRequestId
+      ? {
+          label: m(msg("Review request ID")),
+          id: view.reviewRequestId,
+          help: m(
+            msg("Paste this ID into Gmacko Staging, under Approvals → Review a Runway release."),
           ),
-        )
+        }
       : null,
   };
 }

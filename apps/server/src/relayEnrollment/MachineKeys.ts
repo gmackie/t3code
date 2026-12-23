@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
 import * as MachineKeyStore from "./MachineKeyStore.ts";
+import type { RelayStage } from "./relaySites.ts";
 
 export type MachineKeyAlgorithm = "EdDSA" | "ES256";
 
@@ -20,8 +21,11 @@ export interface MachineKey {
 }
 
 /** Names the stage and the algorithm, so a key can't be presented as another kind or elsewhere. */
-export const machineKeyIdInput = (algorithm: MachineKeyAlgorithm, publicKey: string) =>
-  `relay-machine/v2\nstaging\n${algorithm}\n${publicKey}`;
+export const machineKeyIdInput = (
+  stage: RelayStage,
+  algorithm: MachineKeyAlgorithm,
+  publicKey: string,
+) => `relay-machine/v2\n${stage}\n${algorithm}\n${publicKey}`;
 
 /**
  * Makes this machine's keys and signs with them. It never returns a private key: a Secure Enclave
@@ -34,7 +38,7 @@ export class MachineKeys extends Context.Service<
     readonly createsHardwareBound: boolean;
     /** The same for one existing key, which may predate a move to such hardware. */
     readonly isHardwareBound: (kid: string) => Effect.Effect<boolean, RelayEnrollmentError>;
-    readonly create: Effect.Effect<MachineKey, RelayEnrollmentError>;
+    readonly create: (stage: RelayStage) => Effect.Effect<MachineKey, RelayEnrollmentError>;
     /**
      * A compact JWS whose header is exactly the key's algorithm, `typ` and `kid`. Redacted, because
      * spans keep what a function returns and a signature is a credential until it expires.
@@ -55,7 +59,7 @@ const makeEd25519 = Effect.gen(function* () {
   const signature = yield* Signature.Signature;
   const digest = yield* Digest.Digest;
 
-  const create = Effect.gen(function* () {
+  const create = Effect.fn("MachineKeys.create")(function* (stage: RelayStage) {
     const { privateKey, publicKey } = yield* Jwk.generateKeyPair({ algorithm: "EdDSA" }).pipe(
       Effect.flatMap((pair) =>
         Jwk.importPrivate(pair.privateKey, "EdDSA").pipe(
@@ -68,11 +72,14 @@ const makeEd25519 = Effect.gen(function* () {
     );
     if (publicKey.kty !== "OKP") return yield* fail("unavailable");
     const kid = yield* digest
-      .digestHex(Digest.sha256, new TextEncoder().encode(machineKeyIdInput("EdDSA", publicKey.x)))
+      .digestHex(
+        Digest.sha256,
+        new TextEncoder().encode(machineKeyIdInput(stage, "EdDSA", publicKey.x)),
+      )
       .pipe(Effect.mapError(() => fail("unavailable")));
     yield* store.set(kid, privateKey);
     return { kid, algorithm: "EdDSA", publicKey: publicKey.x } satisfies MachineKey;
-  }).pipe(Effect.withSpan("MachineKeys.create"));
+  });
 
   const sign = Effect.fn("MachineKeys.sign")(function* (
     kid: string,

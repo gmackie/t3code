@@ -210,7 +210,7 @@ it.effect(
       const runway = { connection: "runway", tool: "relay_release_status", arguments: {} };
       expect(
         (yield* Effect.flip(portal.call(scope, "gmacko.portal_call", runway, false))).message,
-      ).toContain("own connection to the staging Portal");
+      ).toContain("own connection to the relay's Portal");
       duringList = () => {
         allowRelay = false;
       };

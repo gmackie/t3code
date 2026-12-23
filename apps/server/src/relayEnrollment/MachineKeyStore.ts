@@ -8,7 +8,7 @@ import * as Redacted from "effect/Redacted";
 
 import * as ProcessRunner from "../processRunner.ts";
 
-const SERVICE = "T3 Code relay machine key (staging)";
+const SERVICE = "T3 Code relay machine key";
 // Unlocking a store can wait on a person at the machine's own screen.
 const TIMEOUT = "1 minute";
 

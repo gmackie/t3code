@@ -30,6 +30,7 @@ const keyMissing = msg(
   "This machine's key is missing from secure storage. If it was only lost, replace it here. The old key works until someone approves the new one. If it may have been stolen, ask an administrator to revoke it on Gatekeeper's approval page first, then ask for access.",
 );
 const writesOff = {
+  production: msg("Off. T3 Code can only read production releases."),
   secureEnclave: msg(
     "Off. This machine's key isn't in the Secure Enclave, so another program could copy it. T3 Code allows read tools only.",
   ),
@@ -54,7 +55,7 @@ const problems: Record<RelayEnrollmentFailure, string> = {
   tooEarly: msg("This access can't be renewed yet."),
   notActive: msg("This machine has no active access."),
   ownPortal: msg(
-    "This machine needs its own connection to the staging Portal. The shared portal can't carry this machine's signature.",
+    "This machine needs its own connection to the relay's Portal. The shared portal can't carry this machine's signature.",
   ),
   portalSignIn: msg("Sign in to this machine's own Portal connection, then try again."),
   portalConsent: msg("Connect the Portal to Gatekeeper first, then try again."),
@@ -70,7 +71,7 @@ const problems: Record<RelayEnrollmentFailure, string> = {
     "Runway's ID changed after this access was approved, so this access no longer works. Revoke it, then ask for access again.",
   ),
   callRefused: msg(
-    "The relay refused this and didn't say why. If someone connected Runway again, this access no longer works. Save Runway's new IDs in Relay access, revoke the access, then ask for it again. Otherwise, ask an administrator.",
+    "The relay refused this and didn't say why. The release may not exist. If someone connected Runway again, this access no longer works. Save Runway's new IDs in Relay access, revoke the access, then ask for it again. Otherwise, ask an administrator.",
   ),
   noSession: msg("Start a relay session on this machine first."),
   notAllowed: msg("This machine's access doesn't include that action."),

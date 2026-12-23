@@ -24,8 +24,8 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as MachineKeys from "./MachineKeys.ts";
 import * as RelayPortal from "./RelayPortal.ts";
+import { type RelaySite, relaySite } from "./relaySites.ts";
 
-const STAGE = "staging";
 const TYP = "relay-machine+jwt";
 const SESSION_HOURS = 12;
 // Gatekeeper refuses a message from its future, so each is dated a little early.
@@ -49,9 +49,10 @@ const READ_TOOLS: ReadonlySet<string> = new Set(["relay_release_plan", "relay_re
 const Identifier = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/));
 /** The reviewed values a machine enrolls with. T3 ships none, so enrollment is off until they are set. */
 const Profile = Schema.Struct({
-  origin: Schema.String.check(
-    Schema.isPattern(/^https:\/\/[a-z0-9][a-z0-9-]{0,50}-stg\.gmac\.io$/),
-  ),
+  /** Production must be named. Its addresses and tools are checked against that one installation. */
+  stage: Schema.optionalKey(Schema.Literals(["staging", "production"])),
+  origin: Schema.String,
+  portalOrigin: Schema.optionalKey(Schema.String),
   subjectId: Schema.String.check(Schema.isPattern(/^principal:[^:\s]{1,256}:sub:[^:\s]{1,256}$/)),
   agentId: Identifier,
   workspaceId: Identifier,
@@ -65,7 +66,10 @@ const Profile = Schema.Struct({
   tools: Schema.Array(Identifier).check(Schema.isMinLength(1)),
   days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 })),
 }).check(
-  Schema.makeFilter(({ portalClientId, directClientId }) => portalClientId !== directClientId),
+  Schema.makeFilter(
+    (profile) =>
+      profile.portalClientId !== profile.directClientId && relaySite(profile) !== undefined,
+  ),
 );
 const decodeProfile = Schema.decodeEffect(Schema.fromJsonString(Profile));
 
@@ -156,6 +160,7 @@ function confirmationCode(digestHex: string): string {
 
 /** Everything needed to sign a relay call, except the key. For the server only. */
 export interface RelayGrant {
+  readonly site: RelaySite;
   readonly kid: string;
   readonly machineId: string;
   readonly sessionId: string;
@@ -206,7 +211,8 @@ const make = Effect.gen(function* () {
       }),
     ),
   );
-  if (profile === undefined) {
+  const site = profile && relaySite(profile);
+  if (profile === undefined || site === undefined) {
     return RelayEnrollment.of({
       get: Effect.succeed(null),
       act: Effect.fn("RelayEnrollment.act")(() => Effect.fail(fail("off"))),
@@ -273,7 +279,7 @@ const make = Effect.gen(function* () {
       iat: issuedAt,
       exp: expiresAt,
       jti,
-      stage: STAGE,
+      stage: site.stage,
       op,
       ...claims,
     });
@@ -459,9 +465,9 @@ const make = Effect.gen(function* () {
     if (state.runway?.directClientId !== profile.directClientId)
       return yield* fail("noRunwayGrant");
     const { directGrantId } = state.runway;
-    const ids = yield* portal.enrollmentIds;
+    const ids = yield* portal.enrollmentIds(site.portalOrigin);
     // The key and the message are both stored before anything is sent, so a crash can lose neither.
-    const { kid, publicKey } = yield* keys.create;
+    const { kid, publicKey } = yield* keys.create(site.stage);
     const saved = yield* Effect.gen(function* () {
       const { message: signed, expiresAt } = yield* sign(
         kid,
@@ -642,11 +648,14 @@ const make = Effect.gen(function* () {
         keyMissing: access.keyMissing,
       },
       runwayGrantId: runway?.directGrantId ?? null,
-      writesOff: keys.createsHardwareBound
-        ? null
-        : platform === "darwin"
-          ? "secureEnclave"
-          : "platform",
+      writesOff:
+        site.stage === "production"
+          ? "production"
+          : keys.createsHardwareBound
+            ? null
+            : platform === "darwin"
+              ? "secureEnclave"
+              : "platform",
       checkedAt,
     } satisfies RelayEnrollmentState;
   });
@@ -660,6 +669,7 @@ const make = Effect.gen(function* () {
     }
     return {
       ...access.identity,
+      site,
       kid: access.kid,
       machineId,
       sessionId: session.id,
