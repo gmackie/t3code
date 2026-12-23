@@ -199,6 +199,23 @@ needed to decrypt existing grants. Nathan redirects to `/v1/portal/callback` on 
 Verify with a test account that a newly linked host discovers the same cloud tools and that
 unlinking it removes access while the original host keeps working.
 
+#### Sign in to a staging relay
+
+Only the mobile app can start this sign-in, and it accepts production alone. For the staging relay,
+run this on a Mac with Chrome as the default browser. It has no option for an address, so it can't
+reach production, and it never prints or saves a token.
+
+```sh
+node scripts/gmacko-relay-staging-sign-in.ts connect --client-id "$OIDC_AUDIENCE"
+```
+
+1. Sign in to staging Nathan as the test person.
+2. On the Portal page, untick `portal:call` and allow the rest.
+3. Copy the address of the "Return to T3 Code" link and paste it into the terminal within 2 minutes.
+
+`status` and `disconnect` take the same option and sign in again first. The relay's
+`OIDC_ALLOWED_SUBJECT` must be the test person's Nathan ID, so that nobody else can use it.
+
 ### Deployment CI
 
 The relay is versioned separately from client releases. `.github/workflows/deploy-relay.yml` deploys
