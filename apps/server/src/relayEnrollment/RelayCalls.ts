@@ -179,7 +179,9 @@ const make = Effect.gen(function* () {
       ? undefined
       : Option.getOrUndefined(decodeView(reply.structuredContent));
     const now = yield* Clock.currentTimeMillis;
-    return view && answers(input, view) && view.observedAt <= now ? view : undefined;
+    // This machine may run as slow as a signature allows, so a fresh reply can look early.
+    const latest = now + (LIFETIME_SECONDS - BACKDATE_SECONDS) * 1000;
+    return view && answers(input, view) && view.observedAt <= latest ? view : undefined;
   });
 
   const read = Effect.fn("RelayCalls.read")(function* (input: GmackoReleaseInput) {

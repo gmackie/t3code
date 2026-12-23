@@ -70,7 +70,7 @@ it("builds the exact bytes in Gatekeeper's test vectors, whatever order the call
 /** The staging Portal, which sees exactly one request carry signatures. */
 function portal(publicKey: () => string, now: () => number) {
   const sent: { readonly tool: string; readonly assertions: readonly [string, string] }[] = [];
-  const state = { lose: false, down: false, decision: "none", mergeSha, isError: false };
+  const state = { ahead: 0, lose: false, down: false, decision: "none", mergeSha, isError: false };
   const used = new Set<unknown>();
   const verify = async (assertion: string, form: "portal" | "runway", tool: string) => {
     expect(assertion.length).toBeLessThanOrEqual(4096);
@@ -127,7 +127,10 @@ function portal(publicKey: () => string, now: () => number) {
     await verify(assertions[1]!, "runway", tool);
     sent.push({ tool, assertions: [assertions[0]!, assertions[1]!] });
     if (state.lose) throw new TypeError("connection lost");
-    if (state.isError) return reply({ content: [], isError: true });
+    if (state.isError) {
+      // The Portal names no operation when the reply to a request is lost (mono 6cd07744c).
+      return reply({ content: [], isError: true, structuredContent: { outcome: "unknown" } });
+    }
     return reply({
       content: [],
       structuredContent: {
@@ -137,7 +140,7 @@ function portal(publicKey: () => string, now: () => number) {
         stage: "staging",
         leg: "upload",
         revision: 1,
-        observedAt: now(),
+        observedAt: now() + state.ahead,
         decision: state.decision,
         execution: "planned",
         delivery: "pending",
@@ -350,10 +353,21 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
         yield* again.confirm(callOf("relay_release_reconcile"));
         // A refusal the Portal reports is only its word, so the write stays unknown.
         t3.state.isError = true;
-        expect(
-          yield* again.run(yield* again.confirm(callOf("relay_release_reconcile"))),
-        ).toMatchObject({ kind: "unknown" });
+        expect(yield* again.run(yield* again.confirm(callOf("relay_release_reconcile")))).toEqual({
+          kind: "unknown",
+          operationId,
+        });
       }),
+  );
+
+  it.effect("accepts a reply that looks early only within the clock drift a signature allows", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup();
+      t3.state.ahead = 20_000;
+      expect(yield* t3.run({ action: "read", call: plan })).toMatchObject({ kind: "release" });
+      t3.state.ahead = 60_000;
+      expect(yield* t3.reason({ action: "read", call: plan })).toBe("refused");
+    }),
   );
 
   it.effect("refuses to sign once the machine's own Portal sign-in is another client", () =>
