@@ -188,10 +188,10 @@ export const layerNotFoundRoute = HttpRouter.add(
   HttpServerResponse.empty({ status: 404 }),
 );
 
-export const layerDocsRedirectRoute = HttpRouter.add(
+export const layerRootRedirectRoute = HttpRouter.add(
   "GET",
   "/",
-  HttpServerResponse.redirect("/docs"),
+  HttpServerResponse.redirect("/openapi.json"),
 );
 
 export const layerOauthCallbackRoute = HttpRouter.add(

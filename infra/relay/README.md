@@ -100,6 +100,9 @@ branch, use `--fixture` on both commands. Its distinct manifest schema must neve
 for upload. Runway must validate the eligible merge independently. Local Git references
 alone cannot prove provenance.
 
+The build fails if `worker.js` is over 3,500,000 bytes, because the Cloudflare MCP server
+rejects requests over 4,194,304 bytes. Find what grew before raising the limit.
+
 Only `worker.js` is an upload part. Compare its name, type, byte length and digest with
 independent provider readback. Reject extra or missing parts. `configuration.json` records the
 portable minimum. Each environment also needs a protected, complete installation baseline
