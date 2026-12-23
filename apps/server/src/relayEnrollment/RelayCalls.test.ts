@@ -1,3 +1,5 @@
+import "./testing/noNetwork.ts";
+
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- checks T3's digests with another implementation.
 import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
