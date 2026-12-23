@@ -7,7 +7,11 @@ import * as NodeUtil from "node:util";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { type GmackoReleaseCallInput, type GmackoReleaseInput } from "@t3tools/contracts";
+import {
+  type GmackoRelayCallStatus,
+  type GmackoReleaseCallInput,
+  type GmackoReleaseInput,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -25,7 +29,7 @@ import { decodeProtectedHeader, importJWK, jwtVerify } from "jose";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-// Gatekeeper's published values, mono 9fb39628d1ec909b2359832776ed62bc9ce9cedb.
+// Gatekeeper's published values, mono 2a3eed978a80a76c29418d6e302cd8baf8cbaae9.
 import vectors from "./fixtures/relay-signing-vectors.json" with { type: "json" };
 import * as MachineKeys from "./MachineKeys.ts";
 import * as MachineKeyStore from "./MachineKeyStore.ts";
@@ -33,11 +37,12 @@ import * as RelayCalls from "./RelayCalls.ts";
 import * as RelayEnrollment from "./RelayEnrollment.ts";
 import * as RelayPortal from "./RelayPortal.ts";
 import { signedIn } from "./testing/signedIn.ts";
-import { relayRequestText } from "./relayRequest.ts";
+import { relayCallIdText, relayRequestText } from "./relayRequest.ts";
 
 const NOW = 1_800_000_000_000;
 const planDigest = `sha256:${"c".repeat(64)}`;
 const operationId = `operation:relay-${"1".repeat(64)}:upload:1`;
+const rollbackId = `operation:relay-${"2".repeat(64)}:rollback:1` as const;
 const mergeSha = "a".repeat(40);
 const sha256 = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
 const callOf = (tool: string) => {
@@ -55,7 +60,9 @@ const request = callOf("relay_release_request");
 it("builds the exact bytes in Gatekeeper's test vectors, whatever order the caller used", () => {
   const { person, gatewayRevision: revision, list, calls } = vectors;
   expect(relayRequestText({ form: "portal", person, revision })).toBe(`${list.path}\n${list.body}`);
-  expect(calls).toHaveLength(5);
+  expect(calls).toHaveLength(6);
+  const { kid, jti, callId } = vectors.callId;
+  expect(sha256(relayCallIdText(kid, jti))).toBe(callId);
   for (const vector of calls) {
     const call = {
       tool: vector.tool as GmackoReleaseInput["tool"],
@@ -80,10 +87,16 @@ function portal(publicKey: () => string, now: () => number) {
     down: false,
     decision: "none",
     mergeSha,
-    isError: false,
+    failure: undefined as "refused" | "unknown" | undefined,
+    call: {} as Partial<GmackoRelayCallStatus>,
   };
   const used = new Set<unknown>();
-  const verify = async (assertion: string, form: "portal" | "runway", tool: string) => {
+  const verify = async (
+    assertion: string,
+    form: "portal" | "runway",
+    tool: string,
+    args: Record<string, unknown>,
+  ) => {
     expect(assertion.length).toBeLessThanOrEqual(4096);
     const header = decodeProtectedHeader(assertion);
     expect(Object.keys(header).toSorted()).toEqual(["alg", "kid", "typ"]);
@@ -105,7 +118,17 @@ function portal(publicKey: () => string, now: () => number) {
       sessionId: "session",
       clientId: `${form}-client`,
       grantId: `${form}-grant`,
-      requestDigest: vectors.calls.find((call) => call.tool === tool)![form].requestDigest,
+      requestDigest:
+        tool === "relay_call_status"
+          ? sha256(
+              relayRequestText({
+                form,
+                person: vectors.person,
+                revision: vectors.gatewayRevision,
+                call: { tool, arguments: args },
+              }),
+            )
+          : vectors.calls.find((call) => call.tool === tool)![form].requestDigest,
     });
   };
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -125,7 +148,10 @@ function portal(publicKey: () => string, now: () => number) {
     const message = (await incoming.json()) as {
       id?: number;
       method: string;
-      params: { protocolVersion: string; arguments: { tool: string; arguments: object } };
+      params: {
+        protocolVersion: string;
+        arguments: { tool: string; arguments: Record<string, unknown> };
+      };
     };
     const assertions = ["relay-machine-assertion", "relay-runway-assertion"].map((name) =>
       incoming.headers.get(name),
@@ -142,13 +168,31 @@ function portal(publicKey: () => string, now: () => number) {
           });
     }
     const { tool, arguments: args } = message.params.arguments;
-    await verify(assertions[0]!, "portal", tool);
-    await verify(assertions[1]!, "runway", tool);
+    await verify(assertions[0]!, "portal", tool, args);
+    await verify(assertions[1]!, "runway", tool, args);
     sent.push({ tool, assertions: [assertions[0]!, assertions[1]!] });
     if (state.lose) throw new TypeError("connection lost");
-    if (state.isError) {
-      // The Portal names no operation when the reply to a request is lost (mono 6cd07744c).
-      return reply({ content: [], isError: true, structuredContent: { outcome: "unknown" } });
+    if (state.failure) {
+      return reply({
+        content: [{ type: "text", text: "Relay unavailable" }],
+        isError: true,
+        structuredContent: { outcome: state.failure },
+      });
+    }
+    if (tool === "relay_call_status") {
+      return reply({
+        content: [],
+        structuredContent: {
+          ...args,
+          outcome: "not-recorded",
+          operationId: null,
+          observedAt: now() + state.ahead,
+          ...state.call,
+        },
+      });
+    }
+    if (tool === "relay_rollback_request") {
+      return reply({ content: [], structuredContent: { operationId: rollbackId } });
     }
     return reply({
       content: [],
@@ -172,7 +216,11 @@ function portal(publicKey: () => string, now: () => number) {
 
 // Untraced: a span would record the returned signatures, which the leak test searches spans for.
 const setup = Effect.fnUntraced(function* (
-  options: { readonly signInClientId?: string; readonly copyableKey?: boolean } = {},
+  options: {
+    readonly signInClientId?: string;
+    readonly copyableKey?: boolean;
+    readonly rollback?: boolean;
+  } = {},
 ) {
   const clock = yield* Clock.Clock;
   yield* TestClock.setTime(NOW);
@@ -251,6 +299,7 @@ const setup = Effect.fnUntraced(function* (
       ]),
     ),
   ).pipe(
+    Effect.provideService(RelayEnrollment.RollbackEnabled, options.rollback === true),
     Effect.flatMap((context) => RelayCalls.RelayCalls.pipe(Effect.provide(context))),
     Effect.map(({ run }) => ({
       run,
@@ -267,7 +316,7 @@ const setup = Effect.fnUntraced(function* (
       }),
     })),
   );
-  return { ...runway, ...(yield* start), restart: start, directory };
+  return { ...runway, ...(yield* start), restart: start, directory, kid: key.kid };
 });
 
 it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (it) => {
@@ -317,16 +366,83 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
       expect(yield* t3.reason({ action: "prepare", call: callOf("relay_rollback_request") })).toBe(
         "rollbackOff",
       );
+      expect(yield* t3.reason({ action: "read", call: callOf("relay_call_status") })).toBe(
+        "rollbackOff",
+      );
     }),
   );
 
   it.effect("says when a new Portal sign-in is why calls are refused", () =>
     Effect.gen(function* () {
       const t3 = yield* setup();
-      t3.state.isError = true;
+      t3.state.failure = "refused";
       expect(yield* t3.reason({ action: "read", call: plan })).toBe("refused");
       t3.state.signInGrantId = "newer-grant";
       expect(yield* t3.reason({ action: "read", call: plan })).toBe("signInChanged");
+    }),
+  );
+
+  it.effect("finds a lost rollback by its own signature, once rollback is switched on", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup({ rollback: true });
+      const rollback = callOf("relay_rollback_request");
+      const lose = Effect.fnUntraced(function* () {
+        const click = yield* t3.confirm(rollback);
+        t3.state.lose = true;
+        const lost = yield* t3.run(click);
+        t3.state.lose = false;
+        expect(lost).toMatchObject({ kind: "unknown", operationId: null });
+        expect(yield* t3.reason({ action: "prepare", call: rollback })).toBe("alreadySent");
+        const callId = lost.kind === "unknown" ? lost.callId : "";
+        return {
+          connection: "runway",
+          tool: "relay_call_status",
+          arguments: { callId },
+        } satisfies GmackoReleaseInput;
+      });
+
+      // Not recorded yet means little: the Portal could still deliver it.
+      const first = yield* lose();
+      expect(yield* t3.run({ action: "read", call: first })).toMatchObject({
+        call: { outcome: "not-recorded" },
+        nothingRequested: false,
+      });
+      expect(yield* t3.reason({ action: "prepare", call: rollback })).toBe("alreadySent");
+      yield* TestClock.adjust("1 minute");
+      expect(yield* t3.run({ action: "read", call: first })).toMatchObject({
+        nothingRequested: true,
+      });
+
+      const second = yield* lose();
+      yield* TestClock.adjust("1 minute");
+      t3.state.call = { outcome: "failed" };
+      expect(yield* t3.run({ action: "read", call: second })).toMatchObject({
+        nothingRequested: true,
+      });
+
+      const third = yield* lose();
+      yield* TestClock.adjust("1 minute");
+      // Runway saved it but hasn't named the operation, so it stays blocked.
+      t3.state.call = { outcome: "recorded" };
+      expect(yield* t3.run({ action: "read", call: third })).toMatchObject({
+        nothingRequested: false,
+      });
+      expect(yield* t3.reason({ action: "prepare", call: rollback })).toBe("alreadySent");
+      // Another call's answer, and an operation that isn't a rollback, are not answers.
+      for (const call of [
+        { callId: "e".repeat(64) },
+        { outcome: "recorded", operationId },
+        { outcome: "failed", operationId: rollbackId },
+      ] as const) {
+        t3.state.call = call;
+        expect(yield* t3.reason({ action: "read", call: third })).toBe("portalUnavailable");
+      }
+      t3.state.call = { outcome: "recorded", operationId: rollbackId };
+      expect(yield* t3.run({ action: "read", call: third })).toMatchObject({
+        call: { operationId: rollbackId },
+        nothingRequested: false,
+      });
+      expect(yield* t3.confirm(rollback)).toMatchObject({ action: "confirm" });
     }),
   );
 
@@ -349,7 +465,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
     Effect.gen(function* () {
       const t3 = yield* setup();
       yield* t3.run({ action: "read", call: plan });
-      expect(vectors.refusals).toHaveLength(12);
+      expect(vectors.refusals).toHaveLength(13);
       const turnedAway: string[] = [];
       for (const { reason, body } of vectors.refusals) {
         // Ask for the same tool and values. T3 supplies everything else itself.
@@ -368,6 +484,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
         "an extra argument",
         "a missing argument",
         "a plan digest without its prefix",
+        "a call ID in capitals",
       ]);
       expect(t3.sent).toHaveLength(1 + 9);
     }),
@@ -381,7 +498,16 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
         yield* t3.run({ action: "read", call: plan });
         const [first, second] = [yield* t3.confirm(request), yield* t3.confirm(request)];
         t3.state.lose = true;
-        expect(yield* t3.run(first)).toEqual({ kind: "unknown", operationId });
+        const lost = yield* t3.run(first);
+        // The saved ID is the hash of the one Runway signature that was sent.
+        const { jti } = JSON.parse(
+          Buffer.from(t3.sent.at(-1)!.assertions[1].split(".")[1]!, "base64url").toString(),
+        );
+        expect(lost).toEqual({
+          kind: "unknown",
+          operationId,
+          callId: sha256(JSON.stringify([t3.kid, jti])),
+        });
         expect(yield* t3.reason(second)).toBe("alreadySent");
         t3.state.lose = false;
 
@@ -420,12 +546,17 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
         expect(yield* again.reason(click)).toBe("portalUnavailable");
         t3.state.down = false;
         yield* again.confirm(callOf("relay_release_reconcile"));
-        // A refusal the Portal reports is only its word, so the write stays unknown.
-        t3.state.isError = true;
-        expect(yield* again.run(yield* again.confirm(callOf("relay_release_reconcile")))).toEqual({
+        // A refusal the Portal reports is only its word, so the write stays unknown and blocked.
+        t3.state.failure = "refused";
+        const reconcile = callOf("relay_release_reconcile");
+        expect(yield* again.run(yield* again.confirm(reconcile))).toMatchObject({
           kind: "unknown",
           operationId,
         });
+        expect(yield* again.reason({ action: "prepare", call: reconcile })).toBe("alreadySent");
+        // For a read, an unconfirmed answer is not a refusal.
+        t3.state.failure = "unknown";
+        expect(yield* again.reason({ action: "read", call: status })).toBe("portalUnavailable");
       }),
   );
 
@@ -435,7 +566,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
       t3.state.ahead = 20_000;
       expect(yield* t3.run({ action: "read", call: plan })).toMatchObject({ kind: "release" });
       t3.state.ahead = 60_000;
-      expect(yield* t3.reason({ action: "read", call: plan })).toBe("refused");
+      expect(yield* t3.reason({ action: "read", call: plan })).toBe("portalUnavailable");
     }),
   );
 

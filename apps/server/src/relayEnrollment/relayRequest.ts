@@ -42,3 +42,6 @@ export function relayRequestText(input: {
   };
   return `/access/v1/evaluation\n${JSON.stringify(body)}`;
 }
+
+/** What `relay_call_status` finds a call by, before hashing: its key and its Runway signature's ID. */
+export const relayCallIdText = (kid: string, jti: string) => JSON.stringify([kid, jti]);

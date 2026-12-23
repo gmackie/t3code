@@ -34,6 +34,15 @@ const CALL_SECONDS = 30;
 const REQUEST_SECONDS = 600;
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
+/**
+ * One switch for rollback requests and for looking up a lost one. It is not a setting: neither is
+ * ever on without the other, and both stay off until the owner turns them on in a release.
+ */
+export const RollbackEnabled = Context.Reference<boolean>("t3/relayEnrollment/RollbackEnabled", {
+  defaultValue: () => false,
+});
+const ROLLBACK_TOOLS = ["relay_rollback_request", "relay_call_status"];
+
 // An allowlist, so a tool this version doesn't know counts as a write.
 const READ_TOOLS: ReadonlySet<string> = new Set(["relay_release_plan", "relay_release_status"]);
 
@@ -213,6 +222,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const platform = yield* HostProcess.Platform;
   const machineId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity).getEnvironmentId;
+  const rollbackEnabled = yield* RollbackEnabled;
   const oneAtATime = yield* Semaphore.make(1);
   const audience = `${profile.origin}/machine/v1`;
   // One record per address, so changing it never overwrites keys another one still knows.
@@ -441,6 +451,10 @@ const make = Effect.gen(function* () {
       return yield* fail("writesOff");
     }
     const { subjectId, agentId, workspaceId, projectId, accountId, tools, days } = profile;
+    const rollbackTools = ROLLBACK_TOOLS.filter((tool) => tools.includes(tool)).length;
+    if (rollbackTools > 0 && !(rollbackEnabled && rollbackTools === ROLLBACK_TOOLS.length)) {
+      return yield* fail("rollbackOff");
+    }
     // Without Runway's grant Gatekeeper would approve access that can't complete a call.
     if (state.runway?.directClientId !== profile.directClientId)
       return yield* fail("noRunwayGrant");

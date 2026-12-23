@@ -184,6 +184,11 @@ addresses.
   later than the write's signature expired, with no decision and nothing started. Runway saves a
   request only while its signature is valid by Runway's clock, so this machine's clock must never
   decide it.
+- **Rollback and `relay_call_status` share one switch,** `RollbackEnabled`. It is code, not a
+  setting, and it is off. A lost rollback has no operation ID, so T3 can find it only by the ID of
+  its own signature. It saves that ID before sending any write.
+- **A refusal reported by the Portal settles nothing for a write.** The Portal could still deliver a
+  copy until the signature expires. Only a read may report it as refused.
 - **Only `enroll` is ever resent.** Its exact message is saved before it is sent, since the
   confirmation code is a digest of it. Every other retry signs a new message.
 

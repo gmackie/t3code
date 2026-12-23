@@ -110,10 +110,11 @@ const RELAY_FAILURES: Partial<Record<RelayEnrollmentFailure | "pinned", string>>
     "Relay writes are off on this machine, because another program could copy its key. Only relay_release_plan and relay_release_status work.",
   notAllowed: "This machine's relay access does not include that tool.",
   planFirst: "Read the plan with relay_release_plan on this machine first.",
-  rollbackOff: "Rollback requests are turned off in T3 Code.",
+  rollbackOff: "Rollback requests and relay_call_status are turned off in T3 Code.",
   alreadySent:
     "This write was already sent and its reply was lost. Its outcome is unknown. Do not send it again. Use relay_release_status.",
   offline: "The Portal did not answer. Try the read again.",
+  portalUnavailable: "The Portal could not confirm an answer. Try the read again.",
 };
 const relayFailure = (reason: RelayEnrollmentFailure | "pinned") =>
   new McpSchema.InvalidParams({
@@ -137,7 +138,7 @@ const callRunway = Effect.fn("McpPortal.callRunway")(function* (
     prepared.confirmation;
   const shown = [
     ...values.map(({ name, value }) => `${name}: ${value}`),
-    `operation: ${operationId}`,
+    ...(operationId === null ? [] : [`operation: ${operationId}`]),
     ...(mergeSha === null ? [] : [`merge SHA, as the Portal reported it: ${mergeSha}`]),
     `target: ${target}`,
     `machine: ${machineId}`,

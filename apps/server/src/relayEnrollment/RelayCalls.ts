@@ -3,6 +3,7 @@ import {
   type GmackoReleaseCallInput,
   type GmackoReleaseCallResult,
   GmackoReleaseInput,
+  GmackoRelayCallStatus,
   GmackoReleaseView,
   gmackoReleaseTools,
   RelayEnrollmentError,
@@ -21,7 +22,12 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as MachineKeys from "./MachineKeys.ts";
 import * as RelayEnrollment from "./RelayEnrollment.ts";
 import * as RelayPortal from "./RelayPortal.ts";
-import { RELAY_AUDIENCE, type RelayForm, relayRequestText } from "./relayRequest.ts";
+import {
+  RELAY_AUDIENCE,
+  relayCallIdText,
+  type RelayForm,
+  relayRequestText,
+} from "./relayRequest.ts";
 
 const BACKDATE_SECONDS = 5;
 const LIFETIME_SECONDS = 30;
@@ -35,8 +41,12 @@ type Tool = GmackoReleaseInput["tool"];
 const SentWrites = Schema.fromJsonString(
   Schema.Array(
     Schema.Struct({
-      operationId: Schema.String,
+      /** Names the one Runway signature this write was sent with, for `relay_call_status`. */
+      callId: Schema.String,
       tool: Schema.String,
+      /** What must not be asked for again while this is unanswered. */
+      target: Schema.String,
+      operationId: Schema.NullOr(Schema.String),
       /** When its Runway signature expires. Runway saves nothing for it after that. */
       expiresAt: Schema.Int,
     }),
@@ -46,6 +56,21 @@ const decodeSent = Schema.decodeEffect(SentWrites);
 const encodeSent = Schema.encodeEffect(SentWrites);
 // Runway's contract is closed: a field it does not define fails the call instead of being dropped.
 const decodeView = Schema.decodeUnknownOption(GmackoReleaseView, { onExcessProperty: "error" });
+
+const decodeCallStatus = Schema.decodeUnknownOption(GmackoRelayCallStatus, {
+  onExcessProperty: "error",
+});
+/** The Portal's one exact shape for a refusal. Every other failure means unknown. */
+const isRefusal = (reply: RelayPortal.RelayPortalReply) =>
+  reply.isError && Option.isSome(decodeRefusal(reply.structuredContent));
+const decodeRefusal = Schema.decodeUnknownOption(
+  Schema.Struct({ outcome: Schema.Literal("refused") }),
+  { onExcessProperty: "error" },
+);
+const targetOf = (input: GmackoReleaseInput, operationId: string | null) =>
+  input.tool === "relay_rollback_request"
+    ? `rollback:${input.arguments.deploymentId}:${input.arguments.versionId}`
+    : (operationId ?? "");
 
 const decodeCall = Schema.decodeUnknownEffect(GmackoReleaseInput, { onExcessProperty: "error" });
 
@@ -62,6 +87,8 @@ function answers(input: GmackoReleaseInput, view: GmackoReleaseView) {
     case "relay_release_reconcile":
     case "relay_release_status":
       return view.operationId === input.arguments.operationId;
+    case "relay_call_status":
+      return false;
   }
 }
 
@@ -89,6 +116,7 @@ const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
+  const rollbackEnabled = yield* RelayEnrollment.RollbackEnabled;
   const oneWriteAtATime = yield* Semaphore.make(1);
   const plans = new Map<string, GmackoReleaseView>();
   const waiting = new Map<
@@ -114,8 +142,8 @@ const make = Effect.gen(function* () {
     Effect.mapError(() => fail("storage")),
     Effect.uninterruptible,
   );
-  const forget = (operationId: string) =>
-    changeSent((sent) => sent.filter((write) => write.operationId !== operationId));
+  const forget = (callId: string) =>
+    changeSent((sent) => sent.filter((write) => write.callId !== callId));
 
   // The owner's rule: a key that another program could copy signs reads only.
   const requireWriteKey = Effect.fn("RelayCalls.requireWriteKey")(function* (
@@ -127,6 +155,9 @@ const make = Effect.gen(function* () {
   });
 
   const allowed = Effect.fn("RelayCalls.allowed")(function* (tool: Tool) {
+    if (!rollbackEnabled && (tool === "relay_rollback_request" || tool === "relay_call_status")) {
+      return yield* fail("rollbackOff");
+    }
     const grant = yield* enrollment.grant;
     yield* requireWriteKey(grant.kid, tool);
     if (!grant.tools.includes(tool)) return yield* fail("notAllowed");
@@ -143,7 +174,16 @@ const make = Effect.gen(function* () {
     yield* requireWriteKey(grant.kid, input.tool);
     const issuedAt = Math.floor((yield* Clock.currentTimeMillis) / 1000) - BACKDATE_SECONDS;
     const expiresAt = issuedAt + LIFETIME_SECONDS;
-    const one = Effect.fnUntraced(function* (form: RelayForm, clientId: string, grantId: string) {
+    const sha256 = (text: string) =>
+      digest
+        .digestHex(Digest.sha256, new TextEncoder().encode(text))
+        .pipe(Effect.mapError(() => fail("unavailable")));
+    const one = Effect.fnUntraced(function* (
+      form: RelayForm,
+      jti: string,
+      clientId: string,
+      grantId: string,
+    ) {
       const text = relayRequestText({
         form,
         person: grant.person,
@@ -156,20 +196,20 @@ const make = Effect.gen(function* () {
         aud: RELAY_AUDIENCE,
         iat: issuedAt,
         exp: expiresAt,
-        jti: yield* uuid,
+        jti,
         agentId: grant.agentId,
         sessionId: grant.sessionId,
         clientId,
         grantId,
-        requestDigest: yield* digest
-          .digestHex(Digest.sha256, new TextEncoder().encode(text))
-          .pipe(Effect.mapError(() => fail("unavailable"))),
+        requestDigest: yield* sha256(text),
       });
     });
+    const runwayId = yield* uuid;
     return {
+      callId: yield* sha256(relayCallIdText(grant.kid, runwayId)),
       assertions: {
-        portal: yield* one("portal", grant.portalClientId, grant.portalGrantId),
-        runway: yield* one("runway", grant.directClientId, grant.directGrantId),
+        portal: yield* one("portal", yield* uuid, grant.portalClientId, grant.portalGrantId),
+        runway: yield* one("runway", runwayId, grant.directClientId, grant.directGrantId),
       },
       expiresAt: expiresAt * 1000,
     };
@@ -178,41 +218,81 @@ const make = Effect.gen(function* () {
   const send = Effect.fn("RelayCalls.send")(function* (
     grant: RelayEnrollment.RelayGrant,
     input: GmackoReleaseInput,
-    beforeSending: (expiresAt: number) => Effect.Effect<void, RelayEnrollmentError>,
+    beforeSending: (sent: {
+      readonly callId: string;
+      readonly expiresAt: number;
+    }) => Effect.Effect<void, RelayEnrollmentError>,
   ) {
-    const reply = yield* portal.call(
+    return yield* portal.call(
       { connection: input.connection, tool: input.tool, arguments: input.arguments },
       sign(grant, input).pipe(
-        Effect.tap(({ expiresAt }) => beforeSending(expiresAt)),
+        Effect.tap(({ callId, expiresAt }) => beforeSending({ callId, expiresAt })),
         Effect.map(({ assertions }) => assertions),
       ),
     );
-    const view = reply.isError
-      ? undefined
-      : Option.getOrUndefined(decodeView(reply.structuredContent));
+  });
+
+  // This machine may run as slow as a signature allows, so a fresh reply can look early.
+  const isFresh = Effect.fn("RelayCalls.isFresh")(function* (observedAt: number) {
     const now = yield* Clock.currentTimeMillis;
-    // This machine may run as slow as a signature allows, so a fresh reply can look early.
-    const latest = now + (LIFETIME_SECONDS - BACKDATE_SECONDS) * 1000;
-    return view && answers(input, view) && view.observedAt <= latest ? view : undefined;
+    return observedAt <= now + (LIFETIME_SECONDS - BACKDATE_SECONDS) * 1000;
+  });
+  const releaseIn = Effect.fn("RelayCalls.releaseIn")(function* (
+    input: GmackoReleaseInput,
+    reply: RelayPortal.RelayPortalReply,
+  ) {
+    if (reply.isError) return undefined;
+    const view = Option.getOrUndefined(decodeView(reply.structuredContent));
+    return view && answers(input, view) && (yield* isFresh(view.observedAt)) ? view : undefined;
+  });
+
+  /** Why a read got no answer. The Portal never says, so ask the places that do. */
+  const explain = Effect.fn("RelayCalls.explain")(function* (
+    grant: RelayEnrollment.RelayGrant,
+    reply: RelayPortal.RelayPortalReply,
+  ) {
+    if (!isRefusal(reply)) return yield* fail("portalUnavailable");
+    // The enrollment endpoint names a wrong clock or an ended enrollment.
+    yield* enrollment.act({ action: "refresh" });
+    yield* enrollment.grant;
+    // Signing in again makes new grants, and the enrollment still names the old ones.
+    const ids = yield* portal.enrollmentIds;
+    return yield* fail(
+      ids.signInGrantId === grant.signInGrantId && ids.portalGrantId === grant.portalGrantId
+        ? "refused"
+        : "signInChanged",
+    );
+  });
+
+  const readCall = Effect.fn("RelayCalls.readCall")(function* (
+    input: Extract<GmackoReleaseInput, { tool: "relay_call_status" }>,
+  ) {
+    const grant = yield* allowed(input.tool);
+    const reply = yield* send(grant, input, () => Effect.void);
+    const call = reply.isError
+      ? undefined
+      : Option.getOrUndefined(decodeCallStatus(reply.structuredContent));
+    if (!call || call.callId !== input.arguments.callId || !(yield* isFresh(call.observedAt))) {
+      return yield* explain(grant, reply);
+    }
+    const sent = (yield* loadSent).find((write) => write.callId === call.callId);
+    // The same rule as for a release, by Runway's clock only.
+    const nothingRequested =
+      sent !== undefined && call.observedAt > sent.expiresAt && call.outcome !== "recorded";
+    // Once it names an operation, that operation's own status takes over.
+    if (sent !== undefined && (nothingRequested || call.operationId !== null)) {
+      yield* forget(call.callId);
+    }
+    return { kind: "call", call, nothingRequested } satisfies GmackoReleaseCallResult;
   });
 
   const read = Effect.fn("RelayCalls.read")(function* (input: GmackoReleaseInput) {
     if (gmackoReleaseTools[input.tool].effect !== "read") return yield* fail("confirmAgain");
+    if (input.tool === "relay_call_status") return yield* readCall(input);
     const grant = yield* allowed(input.tool);
-    const release = yield* send(grant, input, () => Effect.void);
-    if (release === undefined) {
-      // Gatekeeper never explains a refused relay call. The enrollment endpoint names a wrong
-      // clock or an ended enrollment.
-      yield* enrollment.act({ action: "refresh" });
-      yield* enrollment.grant;
-      // Signing in again makes new grants, and the enrollment still names the old ones.
-      const ids = yield* portal.enrollmentIds;
-      return yield* fail(
-        ids.signInGrantId === grant.signInGrantId && ids.portalGrantId === grant.portalGrantId
-          ? "refused"
-          : "signInChanged",
-      );
-    }
+    const reply = yield* send(grant, input, () => Effect.void);
+    const release = yield* releaseIn(input, reply);
+    if (release === undefined) return yield* explain(grant, reply);
     if (input.tool === "relay_release_plan") {
       plans.delete(release.planDigest);
       plans.set(release.planDigest, release);
@@ -230,7 +310,7 @@ const make = Effect.gen(function* () {
       release.decision === "none" &&
       release.execution === "planned";
     const settled = nothingRequested || (requested ? release.decision !== "none" : final);
-    if (sent !== undefined && settled) yield* forget(release.operationId);
+    if (sent !== undefined && settled) yield* forget(sent.callId);
     const unanswered = sent !== undefined && !settled;
     return {
       kind: "release",
@@ -251,8 +331,6 @@ const make = Effect.gen(function* () {
   const prepare = Effect.fn("RelayCalls.prepare")(function* (input: GmackoReleaseInput) {
     const { effect } = gmackoReleaseTools[input.tool];
     if (effect === "read") return yield* fail("confirmAgain");
-    // A lost rollback reply can't be looked up yet, so none is sent.
-    if (input.tool === "relay_rollback_request") return yield* fail("rollbackOff");
     const grant = yield* allowed(input.tool);
     const known =
       input.tool === "relay_release_request" ? plans.get(input.arguments.planDigest) : undefined;
@@ -261,9 +339,14 @@ const make = Effect.gen(function* () {
         ? known
         : undefined;
     const operationId =
-      input.tool === "relay_release_reconcile" ? input.arguments.operationId : plan?.operationId;
-    if (operationId === undefined) return yield* fail("planFirst");
-    if ((yield* loadSent).some((write) => write.operationId === operationId)) {
+      input.tool === "relay_release_reconcile"
+        ? input.arguments.operationId
+        : (plan?.operationId ?? null);
+    if (operationId === null && input.tool !== "relay_rollback_request") {
+      return yield* fail("planFirst");
+    }
+    const target = targetOf(input, operationId);
+    if ((yield* loadSent).some((write) => write.target === target)) {
       return yield* fail("alreadySent");
     }
     const now = yield* Clock.currentTimeMillis;
@@ -296,22 +379,26 @@ const make = Effect.gen(function* () {
     const { operationId } = confirmation;
     const grant = yield* allowed(input.tool);
     if (grant.revision !== confirmation.revision) return yield* fail("confirmAgain");
-    if ((yield* loadSent).some((write) => write.operationId === operationId)) {
+    const target = targetOf(input, operationId);
+    if ((yield* loadSent).some((write) => write.target === target)) {
       return yield* fail("alreadySent");
     }
-    let recorded = false;
-    const release = yield* send(grant, input, (expiresAt) =>
-      changeSent((sent) => [...sent, { operationId, tool: input.tool, expiresAt }]).pipe(
-        Effect.tap(() => Effect.sync(() => (recorded = true))),
+    let recorded: string | undefined;
+    const reply = yield* send(grant, input, (sent) =>
+      changeSent((writes) => [...writes, { ...sent, tool: input.tool, target, operationId }]).pipe(
+        Effect.tap(() => Effect.sync(() => (recorded = sent.callId))),
       ),
     ).pipe(
       // Once recorded it may have been sent, whatever failed afterwards.
       Effect.catch((error) => (recorded ? Effect.undefined : Effect.fail(error))),
     );
+    if (recorded === undefined) return yield* fail("unavailable");
+    const release = reply && (yield* releaseIn(input, reply));
+    // A refusal is only the Portal's word: it could still deliver a copy until the signature ends.
     if (release === undefined) {
-      return { kind: "unknown", operationId } satisfies GmackoReleaseCallResult;
+      return { kind: "unknown", operationId, callId: recorded } satisfies GmackoReleaseCallResult;
     }
-    yield* forget(operationId);
+    yield* forget(recorded);
     return {
       kind: "release",
       release,

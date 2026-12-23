@@ -69,8 +69,8 @@ export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Pr
       return publish({ phase: lost ? "unknown" : "failed", error: reply.error, ...known });
     }
     const { value } = reply;
-    if (value.kind === "unknown") {
-      return publish({ phase: "unknown", operationId: value.operationId });
+    if (value.kind === "unknown" || value.kind === "call") {
+      return publish({ phase: "unknown", ...known });
     }
     if (value.kind === "confirm") {
       return publish({ phase: "confirm", ...known, confirmation: value.confirmation });
@@ -135,7 +135,10 @@ export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Pr
     confirm: async () => {
       const { confirmation } = state;
       if (confirmation) {
-        await run({ action: "confirm", id: confirmation.id }, confirmation.operationId);
+        await run(
+          { action: "confirm", id: confirmation.id },
+          confirmation.operationId ?? undefined,
+        );
       }
     },
     async copyReviewId(copy: (id: string) => void) {
@@ -223,7 +226,9 @@ export function releasePresentation(state: Snapshot, m: M) {
       rows: [
         [m(msg("Tool")), confirmation.tool],
         ...confirmation.values.map(({ name, value }) => [name, value] as const),
-        [m(msg("Operation ID")), confirmation.operationId],
+        ...(confirmation.operationId === null
+          ? []
+          : [[m(msg("Operation ID")), confirmation.operationId] as const]),
         ...(confirmation.mergeSha === null
           ? []
           : [[m(msg("Merge SHA, as the Portal reported it")), confirmation.mergeSha] as const]),

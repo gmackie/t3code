@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt } from "./baseSchemas.ts";
 
+const callIdPattern = /^[0-9a-f]{64}$/;
 const merge = /^[0-9a-f]{40}$/;
 const operation = /^operation:relay-[0-9a-f]{64}:(upload|promote|rollback):1$/;
 const digest = /^sha256:[0-9a-f]{64}$/;
@@ -11,6 +12,7 @@ const mergeSha = Schema.String.check(Schema.isPattern(merge));
 const operationId = Schema.String.check(Schema.isPattern(operation));
 const planDigest = Schema.String.check(Schema.isPattern(digest));
 const retainedId = Schema.String.check(Schema.isPattern(retained));
+const callId = Schema.String.check(Schema.isPattern(callIdPattern));
 const stage = Schema.Literal("staging");
 
 function call<const Name extends string, Fields extends Schema.Struct.Fields>(
@@ -30,6 +32,7 @@ export const GmackoReleaseInput = Schema.Union([
   call("relay_release_request", { planDigest, leg: Schema.Literals(["upload", "promote"]) }),
   call("relay_release_reconcile", { operationId }),
   call("relay_rollback_request", { deploymentId: retainedId, versionId: retainedId }),
+  call("relay_call_status", { callId }),
 ]);
 export type GmackoReleaseInput = typeof GmackoReleaseInput.Type;
 
@@ -49,6 +52,7 @@ export const gmackoReleaseTools = {
     effect: "destructive",
     properties: { deploymentId: field(retained), versionId: field(retained) },
   },
+  relay_call_status: { effect: "read", properties: { callId: field(callIdPattern) } },
 } as const satisfies Record<GmackoReleaseInput["tool"], { effect: string; properties: object }>;
 
 export const GmackoReleaseView = Schema.Struct({
@@ -72,13 +76,28 @@ export const GmackoReleaseView = Schema.Struct({
 );
 export type GmackoReleaseView = typeof GmackoReleaseView.Type;
 
+/** What became of one signed call. The only way to find a rollback whose reply was lost. */
+export const GmackoRelayCallStatus = Schema.Struct({
+  callId,
+  outcome: Schema.Literals(["not-recorded", "recorded", "failed"]),
+  operationId: Schema.NullOr(operationId),
+  observedAt: Schema.Int.check(Schema.isGreaterThan(0)),
+}).check(
+  Schema.makeFilter(
+    ({ outcome, operationId: id }) =>
+      id === null || (outcome === "recorded" && id.endsWith(":rollback:1")),
+  ),
+);
+export type GmackoRelayCallStatus = typeof GmackoRelayCallStatus.Type;
+
 /** What a person must see before a write is signed. The server sends exactly this, once. */
 export const GmackoRelayConfirmation = Schema.Struct({
   id: Schema.String,
   tool: Schema.String,
   effect: Schema.Literals(["write", "destructive"]),
   values: Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String })),
-  operationId,
+  /** `null` for a rollback: Runway names its operation only in the reply. */
+  operationId: Schema.NullOr(operationId),
   /** From the plan the Portal returned. T3 can't check that it belongs to the plan's digest. */
   mergeSha: Schema.NullOr(mergeSha),
   machineId: Schema.String,
@@ -106,6 +125,15 @@ export const GmackoReleaseCallResult = Schema.Union([
     nothingRequested: Schema.Boolean,
   }),
   Schema.Struct({ kind: Schema.Literal("confirm"), confirmation: GmackoRelayConfirmation }),
-  Schema.Struct({ kind: Schema.Literal("unknown"), operationId }),
+  Schema.Struct({
+    kind: Schema.Literal("unknown"),
+    operationId: Schema.NullOr(operationId),
+    callId,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("call"),
+    call: GmackoRelayCallStatus,
+    nothingRequested: Schema.Boolean,
+  }),
 ]);
 export type GmackoReleaseCallResult = typeof GmackoReleaseCallResult.Type;
