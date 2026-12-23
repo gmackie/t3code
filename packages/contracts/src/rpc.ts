@@ -9,6 +9,11 @@ import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import { BobOperationInput, BobConnectionState, BobCoordinationError } from "./bobCoordination.ts";
 import { AgentMcpServers } from "./agentTools.ts";
 import {
+  RelayEnrollmentAction,
+  RelayEnrollmentError,
+  RelayEnrollmentState,
+} from "./relayEnrollment.ts";
+import {
   McpAppCallToolInput,
   McpAppCallToolResult,
   McpAppOpenPanelInput,
@@ -852,6 +857,8 @@ export const WS_METHODS = {
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
   agentToolsGmackoPortal: "agentTools.gmackoPortal",
+  relayEnrollmentGet: "relayEnrollment.get",
+  relayEnrollmentAct: "relayEnrollment.act",
   agentToolsOAuthStatus: "agentTools.oauth.status",
   agentToolsOAuthSignIn: "agentTools.oauth.signIn",
   agentToolsOAuthSignOut: "agentTools.oauth.signOut",
@@ -1414,6 +1421,18 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
   }),
   success: ServerSettingsUpdateResult,
   error: Schema.Union([ServerSettingsError, McpPluginError, EnvironmentAuthorizationError]),
+});
+
+const WsRelayEnrollmentGetRpc = Rpc.make(WS_METHODS.relayEnrollmentGet, {
+  payload: Schema.Struct({}),
+  success: RelayEnrollmentState,
+  error: Schema.Union([RelayEnrollmentError, EnvironmentAuthorizationError]),
+});
+
+const WsRelayEnrollmentActRpc = Rpc.make(WS_METHODS.relayEnrollmentAct, {
+  payload: RelayEnrollmentAction,
+  success: RelayEnrollmentState,
+  error: Schema.Union([RelayEnrollmentError, EnvironmentAuthorizationError]),
 });
 
 const WsAgentToolsGmackoPortalRpc = Rpc.make(WS_METHODS.agentToolsGmackoPortal, {
@@ -3429,6 +3448,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
   WsAgentToolsGmackoPortalRpc,
+  WsRelayEnrollmentGetRpc,
+  WsRelayEnrollmentActRpc,
   WsAgentToolsOAuthStatusRpc,
   WsAgentToolsOAuthSignInRpc,
   WsAgentToolsOAuthSignOutRpc,

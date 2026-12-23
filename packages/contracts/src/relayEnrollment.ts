@@ -1,0 +1,72 @@
+import * as Schema from "effect/Schema";
+
+import { NonNegativeInt } from "./baseSchemas.ts";
+
+/** An open or refused request for relay access, as its machine last knew it. */
+export const RelayEnrollmentRequest = Schema.Struct({
+  status: Schema.Literals(["pending", "declined", "expired", "revoked"]),
+  /** False until Gatekeeper confirms it received the request. */
+  delivered: Schema.Boolean,
+  /** Computed on the machine from the exact message it sent. */
+  code: Schema.String,
+  /** False when Gatekeeper answered with another code: nobody should approve this request. */
+  codeMatches: Schema.Boolean,
+  expiresAt: NonNegativeInt,
+  renewal: Schema.Boolean,
+});
+export type RelayEnrollmentRequest = typeof RelayEnrollmentRequest.Type;
+
+export const RelayEnrollmentAccess = Schema.Struct({
+  status: Schema.Literals(["active", "expired", "revoked"]),
+  tools: Schema.Array(Schema.String),
+  validUntil: NonNegativeInt,
+  renewFrom: NonNegativeInt,
+  canRenew: Schema.Boolean,
+  sessionExpiresAt: Schema.NullOr(NonNegativeInt),
+  /** The key is gone from secure storage, so this machine can no longer use or revoke its access. */
+  keyMissing: Schema.Boolean,
+});
+export type RelayEnrollmentAccess = typeof RelayEnrollmentAccess.Type;
+
+/** `null` when this environment has no reviewed enrollment address. Never holds a key, message or session ID. */
+export const RelayEnrollmentState = Schema.NullOr(
+  Schema.Struct({
+    machineId: Schema.String,
+    request: Schema.NullOr(RelayEnrollmentRequest),
+    access: Schema.NullOr(RelayEnrollmentAccess),
+    checkedAt: Schema.NullOr(NonNegativeInt),
+  }),
+);
+export type RelayEnrollmentState = typeof RelayEnrollmentState.Type;
+
+export const RelayEnrollmentAction = Schema.Struct({
+  action: Schema.Literals(["refresh", "request", "cancel", "openSession", "endSession", "revoke"]),
+});
+export type RelayEnrollmentAction = typeof RelayEnrollmentAction.Type;
+
+export const RelayEnrollmentFailure = Schema.Literals([
+  "off",
+  "storage",
+  "keyMissing",
+  "offline",
+  "clock",
+  "refused",
+  "conflict",
+  "unavailable",
+  "tooEarly",
+  "notActive",
+]);
+export type RelayEnrollmentFailure = typeof RelayEnrollmentFailure.Type;
+
+/**
+ * Carries a reason and nothing else. The underlying failure may have touched the private key or a
+ * signed message, so it is dropped where it happens instead of travelling as a `cause`.
+ */
+export class RelayEnrollmentError extends Schema.TaggedError<RelayEnrollmentError>()(
+  "RelayEnrollmentError",
+  { reason: RelayEnrollmentFailure },
+) {
+  override get message(): string {
+    return `Relay enrollment failed: ${this.reason}.`;
+  }
+}

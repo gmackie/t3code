@@ -1,0 +1,142 @@
+import {
+  type RelayEnrollmentAction,
+  RelayEnrollmentError,
+  type RelayEnrollmentFailure,
+  type RelayEnrollmentState,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
+import { msg, type M } from "gt-i18n";
+
+type Action = RelayEnrollmentAction["action"];
+
+const requestStatus = {
+  pending: msg("Waiting for approval"),
+  declined: msg("Declined"),
+  expired: msg("Request expired"),
+  revoked: msg("Request withdrawn"),
+};
+const accessStatus = {
+  active: msg({ context: "relay access of a machine" })`Active`,
+  expired: msg({ context: "relay access of a machine" })`Expired`,
+  revoked: msg({ context: "relay access of a machine" })`Revoked`,
+};
+const keyMissing = msg(
+  "This machine's key is missing from secure storage, so it can't use or revoke its access. Ask an administrator to revoke it on the approval page, then ask for access again.",
+);
+const problems: Record<RelayEnrollmentFailure, string> = {
+  off: msg("Relay access isn't set up on this machine."),
+  storage: msg(
+    "This machine can't reach its secure storage. Unlock its system keychain and try again.",
+  ),
+  keyMissing,
+  offline: msg("This machine couldn't reach Gatekeeper. Check its connection and try again."),
+  clock: msg(
+    "This machine's clock is wrong, so Gatekeeper refused. Correct the time and try again.",
+  ),
+  refused: msg("Gatekeeper refused this action."),
+  conflict: msg("Gatekeeper can't accept this now. Cancel the request or try again later."),
+  unavailable: msg("Gatekeeper isn't available. Try again later."),
+  tooEarly: msg("This access can't be renewed yet."),
+  notActive: msg("This machine has no active access."),
+};
+const labels = {
+  refresh: msg("Check status"),
+  resend: msg("Send request again"),
+  ask: msg("Ask for access"),
+  renew: msg("Renew access"),
+  cancel: msg("Cancel request"),
+  openSession: msg("Start session"),
+  endSession: msg("End session"),
+  revoke: msg("Revoke access"),
+};
+
+const isRelayEnrollmentError = Schema.is(RelayEnrollmentError);
+
+/** `null` for any other failure, such as a server that predates relay enrollment. */
+export function relayEnrollmentProblem(error: unknown, m: M): string | null {
+  return isRelayEnrollmentError(error) ? m(problems[error.reason]) : null;
+}
+
+const time = (at: number) => DateTime.toDateUtc(DateTime.makeUnsafe(at)).toLocaleString();
+
+/** What every client shows for one machine, and the actions that apply to it now. */
+export function relayEnrollmentPresentation(state: NonNullable<RelayEnrollmentState>, m: M) {
+  const { request, access } = state;
+  const pending = request?.status === "pending" ? request : null;
+  const active = access?.status === "active" ? access : null;
+  const usable = active !== null && !active.keyMissing ? active : null;
+
+  const rows: Array<readonly [label: string, value: string]> = [
+    [m(msg("Machine")), state.machineId],
+  ];
+  if (access) {
+    rows.push([m(msg("Access")), m(accessStatus[access.status])]);
+    if (active) {
+      rows.push(
+        [m(msg("Ends")), time(active.validUntil)],
+        [m(msg("Can be renewed from")), time(active.renewFrom)],
+        [m(msg("Tools")), active.tools.join(", ")],
+        [
+          m(msg("Session")),
+          active.sessionExpiresAt === null
+            ? m(msg("None"))
+            : m(msg`Open until ${{ time: time(active.sessionExpiresAt) }}`),
+        ],
+      );
+    }
+  } else {
+    rows.push([m(msg("Access")), m(msg("None"))]);
+  }
+  if (request) {
+    rows.push([
+      request.renewal ? m(msg("Renewal")) : m(msg("Request")),
+      m(requestStatus[request.status]),
+    ]);
+  }
+
+  const actions: Array<{ readonly action: Action; readonly label: string }> = [];
+  const add = (action: Action, label: keyof typeof labels) =>
+    actions.push({ action, label: m(labels[label]) });
+  if (pending && !pending.delivered) add("request", "resend");
+  else if (pending || usable) add("refresh", "refresh");
+  if (pending) add("cancel", "cancel");
+  else if (usable === null) add("request", "ask");
+  else if (usable.canRenew) add("request", "renew");
+  if (usable) {
+    if (usable.sessionExpiresAt === null) add("openSession", "openSession");
+    else add("endSession", "endSession");
+    add("revoke", "revoke");
+  }
+
+  return {
+    title: m(msg("Relay access")),
+    rows,
+    code: pending && {
+      label: m(msg("Confirmation code")),
+      value: pending.code,
+      help: pending.delivered
+        ? m(
+            msg`Type this code on Gatekeeper's approval page before ${{ time: time(pending.expiresAt) }}.`,
+          )
+        : m(msg("Gatekeeper hasn't confirmed this request. Send it again.")),
+    },
+    warning:
+      pending && !pending.codeMatches
+        ? m(
+            msg(
+              "Gatekeeper reported a different code. Don't approve this request. Cancel it and tell an administrator.",
+            ),
+          )
+        : active?.keyMissing
+          ? m(keyMissing)
+          : null,
+    actions,
+    readOnly: m(msg("This connection can view relay access but not change it.")),
+    confirmRevoke: {
+      title: m(msg("Revoke this machine's relay access?")),
+      message: m(msg("It loses access at once. Getting it back needs a new request and approval.")),
+      confirm: m(labels.revoke),
+    },
+  };
+}

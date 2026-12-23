@@ -1,0 +1,104 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  relayEnrollmentPresentation,
+  relayEnrollmentProblem,
+} from "@t3tools/client-runtime/relay-enrollment";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, RelayEnrollmentAction } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react-native";
+import { useState } from "react";
+
+import { AppText } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
+import { ListActionRow } from "../../components/ui/ListActionRow";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { SettingsSection } from "./components/SettingsSection";
+
+/** This machine's own relay enrollment. Hidden while the machine has none configured. */
+export function RelayAccessSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const m = useMessages();
+  const query = useEnvironmentQuery(
+    serverEnvironment.relayEnrollment({ environmentId, input: {} }),
+  );
+  const allowed = useAtomValue(serverEnvironment.relayEnrollmentAct.permissionAtom(environmentId));
+  const act = useAtomCommand(serverEnvironment.relayEnrollmentAct, { reportFailure: false });
+  const [busy, setBusy] = useState<RelayEnrollmentAction["action"] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  const state = query.data;
+  const unreadable = relayEnrollmentProblem(query.failure, m);
+  if (!state) {
+    return unreadable ? (
+      <SettingsSection title={gt`Relay access`}>
+        <ListRowLayout label={unreadable} />
+      </SettingsSection>
+    ) : null;
+  }
+  const ui = relayEnrollmentPresentation(state, m);
+
+  async function run(action: RelayEnrollmentAction["action"]) {
+    if (busy) return;
+    setBusy(action);
+    setFailed(null);
+    const result = await act({ environmentId, input: { action } });
+    setBusy(null);
+    if (result._tag === "Failure") {
+      setFailed(
+        relayEnrollmentProblem(squashAtomCommandFailure(result), m) ??
+          formatEnvironmentQueryError(result.cause, m),
+      );
+    }
+  }
+
+  const problem = failed ?? ui.warning;
+  return (
+    <SettingsSection title={ui.title}>
+      {ui.code ? (
+        <ListRowLayout
+          label={ui.code.label}
+          description={ui.code.help}
+          meta={
+            <AppText selectable className="pt-1 text-2xl font-t3-bold text-foreground">
+              {ui.code.value}
+            </AppText>
+          }
+        />
+      ) : null}
+      {problem ? (
+        <AppText accessibilityRole="alert" className="px-4 py-2 text-danger-foreground">
+          {problem}
+        </AppText>
+      ) : null}
+      {ui.rows.map(([label, value]) => (
+        <ListRowLayout key={label} label={label} description={value} />
+      ))}
+      {allowed ? (
+        ui.actions.map(({ action, label }) => (
+          <ListActionRow
+            key={action}
+            label={label}
+            tone={action === "revoke" ? "danger" : "default"}
+            loading={busy === action}
+            disabled={busy !== null}
+            onPress={() => {
+              if (action !== "revoke") return void run(action);
+              Dialog.confirm({
+                title: ui.confirmRevoke.title,
+                message: ui.confirmRevoke.message,
+                confirmText: ui.confirmRevoke.confirm,
+                destructive: true,
+                onConfirm: () => void run(action),
+              });
+            }}
+          />
+        ))
+      ) : (
+        <ListRowLayout label={ui.readOnly} />
+      )}
+    </SettingsSection>
+  );
+}

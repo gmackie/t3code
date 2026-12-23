@@ -30,6 +30,7 @@ export * from "./keybindings.ts";
 export * from "./server.ts";
 export * from "./settings.ts";
 export * from "./agentTools.ts";
+export * from "./relayEnrollment.ts";
 export * from "./managedPolicy.ts";
 export * from "./agentTools.ts";
 export * from "./git.ts";

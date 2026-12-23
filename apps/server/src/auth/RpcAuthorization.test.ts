@@ -5,6 +5,8 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
+  type AuthEnvironmentScope,
+  AuthStandardClientScopes,
   DEFAULT_SERVER_SETTINGS,
   clientRpcRequiredScopes,
   ProjectId,
@@ -313,6 +315,43 @@ it.effect("reads a linked environment's thread only for a client that may read t
     expect((yield* reader[WS_METHODS.peerLinksNames]({})).links).toEqual([
       { environmentId: input.environmentId, label: "Box" },
     ]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("acts on the machine's relay enrollment only for a session that manages access", () =>
+  Effect.gen(function* () {
+    const { relayEnrollmentAct } = WS_METHODS;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof relayEnrollmentAct> =>
+          tag !== relayEnrollmentAct,
+      ),
+    );
+    const acted: string[] = [];
+    const handlers = group.toLayerHandler(relayEnrollmentAct, ({ action }) =>
+      Effect.sync(() => {
+        acted.push(action);
+        return null;
+      }),
+    );
+    const client = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+      );
+    // Everything but managing access: a viewer, and the broadest agent session.
+    const others = yield* client(
+      AuthStandardClientScopes.filter((scope) => scope !== AuthAccessWriteScope),
+    );
+    for (const action of ["request", "openSession", "revoke"] as const) {
+      expect(yield* others[relayEnrollmentAct]({ action }).pipe(Effect.flip)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthAccessWriteScope,
+      });
+    }
+    expect(acted).toEqual([]);
+    const manager = yield* client([AuthAccessWriteScope]);
+    yield* manager[relayEnrollmentAct]({ action: "request" });
+    expect(acted).toEqual(["request"]);
   }).pipe(Effect.scoped),
 );
 

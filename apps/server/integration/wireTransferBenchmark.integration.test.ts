@@ -4,6 +4,7 @@ import * as ForgeGraphSignIn from "../src/sourceControl/ForgeGraphSignIn.ts";
 import * as GmackoChangelog from "../src/gmackoChangelog/GmackoChangelog.ts";
 import * as McpPlugins from "../src/plugins/McpPlugins.ts";
 import * as McpRemoteAuth from "../src/mcp/McpRemoteAuth.ts";
+import * as RelayEnrollment from "../src/relayEnrollment/RelayEnrollment.ts";
 import * as GmackoPortalAdmin from "../src/mcp/GmackoPortalAdmin.ts";
 import * as McpClientPool from "../src/mcp/McpClientPool.ts";
 import * as PistacheSource from "../src/routing/PistacheSource.ts";
@@ -1326,6 +1327,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(GmackoChangelog.GmackoChangelog)({}),
         Layer.mock(McpPlugins.McpPlugins)({}),
         Layer.mock(McpRemoteAuth.McpRemoteAuth)({}),
+        Layer.mock(RelayEnrollment.RelayEnrollment)({}),
         GmackoPortalAdmin.layer.pipe(
           Layer.provide([ServerSettings.layerTest(), McpClientPool.layer]),
         ),

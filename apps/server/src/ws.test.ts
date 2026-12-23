@@ -173,6 +173,7 @@ import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as GmackoPortalAdmin from "./mcp/GmackoPortalAdmin.ts";
 import * as McpClientPool from "./mcp/McpClientPool.ts";
+import * as RelayEnrollment from "./relayEnrollment/RelayEnrollment.ts";
 import * as McpRemoteAuth from "./mcp/McpRemoteAuth.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
@@ -1682,6 +1683,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ProviderAuthService.ProviderAuthService)({}),
   GmackoPortalAdmin.layer.pipe(Layer.provide([ServerSettings.layerTest(), McpClientPool.layer])),
   Layer.mock(McpRemoteAuth.McpRemoteAuth)({}),
+  Layer.mock(RelayEnrollment.RelayEnrollment)({}),
   Layer.mock(ProviderInstallation.ProviderInstallation)({}),
   Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
   Layer.mock(ProviderLatestVersions.ProviderLatestVersions)({}),

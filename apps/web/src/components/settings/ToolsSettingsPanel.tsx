@@ -45,6 +45,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { GmackoPortalSettings } from "./GmackoPortalSettings";
+import { RelayAccessSettings } from "./RelayAccessSettings";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -144,6 +145,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           isManagedSettingPath(policy, "gmackoPortalOnly") ? managed : undefined
         }
       />
+      <RelayAccessSettings environmentId={environmentId} />
       {!portalOnly ? (
         <SettingsSection
           id="mcp-servers"

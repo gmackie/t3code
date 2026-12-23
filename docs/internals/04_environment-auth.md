@@ -134,6 +134,28 @@ model.
   than an MCP tool. The same route mints a code that links another environment at a chosen access
   level, and the linking side's RPC requires the caller to hold that level's scopes.
 
+### Relay machine enrollment
+
+[RelayEnrollment](../../apps/server/src/relayEnrollment/RelayEnrollment.ts) is the machine's side of
+Gatekeeper's relay enrollment. The machine asks with its own key; a person approves in Gatekeeper.
+It is off unless `T3CODE_RELAY_ENROLLMENT` holds a reviewed profile, and it accepts only staging
+addresses.
+
+- **The private key lives only in the operating system's credential store.** There is no file
+  fallback, because a file in the secrets folder is readable by every program running as the user
+  and copied by backups. Linux uses Secret Service through `secret-tool` and never
+  `@napi-rs/keyring`, which silently falls back to the kernel keyring. A reboot empties that, and a
+  machine without its key cannot revoke itself. A headless Linux host therefore cannot enroll. The
+  store does not protect the key from other code running as the same user on the same runtime: a
+  Full Access agent can read it.
+- **Failures carry a reason and no `cause`.** This departs from the
+  [error rules](./02_effect-services.md#errors) on purpose. The underlying failure may have handled
+  the key or a signed message, and causes reach logs and traces.
+- **Acting needs `access:write`, and agents get no tool.** Enrolling is a person's decision about
+  what the machine may do. Reading the state needs `access:read` and never signs or sends anything.
+- **Only `enroll` is ever resent.** Its exact message is saved before it is sent, since the
+  confirmation code is a digest of it. Every other retry signs a new message.
+
 ### Desktop frontend selection
 
 The [native picker](../../apps/desktop/src/window/DesktopFrontendPicker.ts) authorizes code and future edits to run with the desktop bridge and the existing app origin. Keep this decision outside renderer IPC, synced settings, deep links and agent tools. The desktop preference pins a canonical build folder or a development server origin and worktree public key. A URL alone cannot establish which checkout now owns a port.
