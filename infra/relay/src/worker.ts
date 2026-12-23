@@ -19,7 +19,6 @@ import * as HttpMiddleware from "effect/http/HttpMiddleware";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 
 import { RelayApi, RelayManagedEndpointProvider } from "@t3tools/contracts/relay";
 
@@ -756,8 +755,7 @@ export const layer = Api.make(
         HttpApiBuilder.layer(RelayApi, { openapiPath: "/openapi.json" }).pipe(
           Layer.provide(layerApp),
         ),
-        HttpApiScalar.layer(RelayApi, { path: "/docs" }),
-        RelayHttpApi.layerDocsRedirectRoute,
+        RelayHttpApi.layerRootRedirectRoute,
         RelayHttpApi.layerOauthCallbackRoute,
       ).pipe(
         Layer.provide([Etag.layerWeak, layerHttpPlatformNotSupported, RelayHttpApi.layerCors]),

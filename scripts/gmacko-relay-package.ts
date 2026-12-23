@@ -20,6 +20,10 @@ class PackageError extends Schema.TaggedError<PackageError>()("RelayPackageError
 }) {}
 const refuse = (message: string) => new PackageError({ message });
 
+// The Cloudflare MCP server rejects requests over 4,194,304 bytes. The rest is
+// headroom for JSON escaping and the request envelope around the module.
+const MAX_WORKER_BYTES = 3_500_000;
+
 export const configuration = {
   schema: "gmacko-relay.configuration.v1",
   ...RELAY_API_SETTINGS,
@@ -171,6 +175,10 @@ const build = Effect.fn("relay.package")(function* (options: {
   const intermediate = path.join(home, "worker.js");
   yield* exec(process.execPath, "infra/relay/scripts/bundle.ts", "--output", intermediate);
   const worker = yield* fs.readFile(intermediate);
+  if (worker.length > MAX_WORKER_BYTES)
+    return yield* refuse(
+      `Relay worker.js is ${worker.length} bytes, over the ${MAX_WORKER_BYTES} byte limit`,
+    );
   if (!options.verify) {
     const rebuilt = path.join(home, "rebuilt.js");
     yield* exec(process.execPath, "infra/relay/scripts/bundle.ts", "--output", rebuilt);
