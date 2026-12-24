@@ -78,6 +78,8 @@ import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
+import * as HistoryMirrors from "../historyMirror/HistoryMirrors.ts";
+import { accountHistoryMirror, hostHistoryMirror } from "./historyMirrorApi.ts";
 import * as LiveActivities from "../agentActivity/LiveActivities.ts";
 import * as CloudMintSigner from "../auth/CloudMintSigner.ts";
 import * as RelayConfiguration from "../Config.ts";
@@ -655,6 +657,22 @@ export const unlinkEnvironmentRecord = Effect.fn("relay.api.client.unlinkEnviron
       return false;
     }
 
+    if (cleanupLink !== null && cleanupLink !== undefined) {
+      const historyMirrors = yield* HistoryMirrors.HistoryMirrors;
+      yield* historyMirrors
+        .clear({
+          environmentId: input.environmentId,
+          environmentPublicKey: cleanupLink.environmentPublicKey,
+        })
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not clear the history mirror", {
+              environmentId: input.environmentId,
+              errorTag: error._tag,
+            }),
+          ),
+        );
+    }
     // Cleared before teardown, which can fail: a later link under another key shares this inbox.
     const endpointKey =
       deprovisionTarget && input.managedEndpointNamespace
@@ -1192,6 +1210,7 @@ export const layerClientApi = HttpApiBuilder.group(
     const random = yield* SecureRandom.SecureRandom;
     const relayTokens = yield* RelayTokens.RelayTokens;
     const linker = yield* EnvironmentLinker.EnvironmentLinker;
+    const historyMirrors = yield* HistoryMirrors.HistoryMirrors;
     const links = yield* EnvironmentLinks.EnvironmentLinks;
     const managedEndpointProvider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
     const devices = yield* Devices.Devices;
@@ -1244,6 +1263,27 @@ export const layerClientApi = HttpApiBuilder.group(
             return yield* hostRequests.reject({ userId, requestId: params.requestId });
           },
           mapErrorTags(clientHostRequestErrorCases),
+          mapRelayCommonApiErrors("not_authorized"),
+        ),
+      )
+      .handle(
+        "historyMirrorChanges",
+        Effect.fn("relay.api.client.historyMirrorChanges")(
+          function* ({ params, query }) {
+            const { userId } = yield* RelayClientPrincipal;
+            return yield* accountHistoryMirror(
+              historyMirrors,
+              links,
+              userId,
+              params.environmentId,
+              query,
+            );
+          },
+          Effect.catchTags({
+            EnvironmentLinkLookupPersistenceError: () =>
+              relayInternalErrorResponse("persistence_failed"),
+            HistoryMirrorError: () => relayInternalErrorResponse("internal_error"),
+          }),
           mapRelayCommonApiErrors("not_authorized"),
         ),
       )
@@ -1774,7 +1814,39 @@ export const layerServerApi = HttpApiBuilder.group(
 
     const portal = yield* PortalGrant;
     const links = yield* EnvironmentLinks.EnvironmentLinks;
+    const historyMirrors = yield* HistoryMirrors.HistoryMirrors;
     return activityHandlers
+      .handle(
+        "historyMirrorState",
+        Effect.fn("relay.api.server.historyMirrorState")(
+          function* ({ params }) {
+            const principal = yield* RelayEnvironmentPrincipal;
+            return yield* hostHistoryMirror(historyMirrors, principal, params.environmentId);
+          },
+          Effect.catchTags({
+            HistoryMirrorError: () => relayInternalErrorResponse("internal_error"),
+          }),
+          mapRelayCommonApiErrors("not_authorized"),
+        ),
+      )
+      .handle(
+        "publishHistoryMirror",
+        Effect.fn("relay.api.server.publishHistoryMirror")(
+          function* ({ params, payload }) {
+            const principal = yield* RelayEnvironmentPrincipal;
+            return yield* hostHistoryMirror(
+              historyMirrors,
+              principal,
+              params.environmentId,
+              payload,
+            );
+          },
+          Effect.catchTags({
+            HistoryMirrorError: () => relayInternalErrorResponse("internal_error"),
+          }),
+          mapRelayCommonApiErrors("not_authorized"),
+        ),
+      )
       .handle(
         "gmackoPortal",
         Effect.fn("relay.api.server.gmackoPortal")(

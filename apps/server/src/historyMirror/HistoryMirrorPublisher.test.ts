@@ -19,12 +19,20 @@ import * as HistoryMirrorPublisher from "./HistoryMirrorPublisher.ts";
 
 const environmentId = EnvironmentId.make("environment-1");
 
-const mirror = { batches: [] as Array<HistoryMirrorBatch>, acknowledged: 0, failing: false };
+const mirror = {
+  batches: [] as Array<HistoryMirrorBatch>,
+  acknowledged: 0,
+  backfill: null as HistoryMirrorBatch["backfill"],
+  failing: false,
+};
 
 const layerTest = HistoryMirrorPublisher.layer.pipe(
   Layer.provide(
     Layer.succeed(HistoryMirrorPublisher.HistoryMirrorSink, {
-      acknowledgedSequence: Effect.sync(() => mirror.acknowledged),
+      state: Effect.sync(() => ({
+        acknowledgedSequence: mirror.acknowledged,
+        backfill: mirror.backfill,
+      })),
       upload: (batch) =>
         Effect.suspend(() => {
           if (mirror.failing) {
@@ -34,6 +42,7 @@ const layerTest = HistoryMirrorPublisher.layer.pipe(
           }
           mirror.batches.push(batch);
           mirror.acknowledged = batch.throughSequence;
+          mirror.backfill = batch.backfill;
           return Effect.void;
         }),
     }),
@@ -125,13 +134,47 @@ it.effect("publishes changed rows once, sealed, and keeps output the host later 
       ],
     );
 
-    // Changes the mirror never saw may be gone, so it must not move past them.
+    // Events the mirror never saw were pruned, so the rows that still exist are sent again. A
+    // row of a deleted thread must not come back.
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_messages (
+        message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+      ) VALUES
+        ('message-1', 'thread-2', 'user', 0, '2026-01-01T00:00:00.000Z',
+          '2026-01-01T00:00:00.000Z', '{"id":"message-1"}'),
+        ('message-2', 'thread-1', 'user', 0, '2026-01-01T00:00:00.000Z',
+          '2026-01-01T00:00:00.000Z', '{"id":"message-2"}')`;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_threads (
+        thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+        created_at, updated_at, deleted_at, payload_json
+      ) VALUES (
+        'thread-1', 'project-1', 'Gone', 'codex', 'full-access', 'default',
+        '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '{}'
+      )`;
     yield* sql`
       INSERT INTO orchestration_v2_projection_metadata
         (projection_name, schema_version, last_sequence, updated_at)
       VALUES ('event-log-pruned-through', 1, 9, '2026-01-01T00:00:00.000Z')`;
-    const behind = yield* Effect.flip(publisher.publishPending);
-    assert.strictEqual(behind._tag, "HistoryMirrorBackfillRequiredError");
-    assert.strictEqual(mirror.acknowledged, 4);
+    yield* sql`
+      INSERT INTO orchestration_events (
+        sequence, event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
+        actor_kind, payload_json, metadata_json, application_event_version
+      ) VALUES (
+        9, 'event-9', 'thread', 'thread-2', 1, 'thread.created', '2026-01-01T00:00:00.000Z',
+        'system', '{}', '{}', 2
+      )`;
+    mirror.batches.length = 0;
+    assert.strictEqual(yield* publisher.publishPending, 9);
+    assert.deepStrictEqual(
+      mirror.batches
+        .flatMap((batch) => batch.records)
+        .map((entry) => [entry.kind, entry.id, entry.sealed === null]),
+      [
+        ["thread", "thread-1", true],
+        ["message", "message-1", false],
+      ],
+    );
+    assert.isNull(mirror.backfill);
   }).pipe(Effect.provide(layerTest)),
 );

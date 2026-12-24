@@ -15,6 +15,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { HistoryMirrorBatch, HistoryMirrorChanges, HistoryMirrorState } from "./historyMirror.ts";
 import {
   GmackoPortalConnectionChange,
   GmackoPortalConnections,
@@ -1256,6 +1257,19 @@ const RelayPortalCallbackGroup = HttpApiGroup.make("portalCallback").add(
 
 const RelayClientGroup = HttpApiGroup.make("client")
   .add(
+    HttpApiEndpoint.get(
+      "historyMirrorChanges",
+      "/v1/environments/:environmentId/history-mirror/changes",
+      {
+        params: Schema.Struct({ environmentId: EnvironmentId }),
+        query: Schema.Struct({
+          after: Schema.NumberFromString,
+          threadId: Schema.optional(ThreadId),
+        }),
+        success: HistoryMirrorChanges,
+        error: RelayAuthAndInternalErrors,
+      },
+    ).annotate(OpenApi.Summary, "Read a linked host's sealed history records"),
     HttpApiEndpoint.post("gmackoPortal", "/v1/client/gmacko-portal", {
       headers: RelayBearerRequestHeaders,
       payload: RelayPortalRequest,
@@ -1540,6 +1554,17 @@ const RelayServerGroup = HttpApiGroup.make("server")
       success: RelayMintKeyReadinessResponse,
       error: RelayAuthAndInternalErrors,
     }).annotate(OpenApi.Summary, "Report which mint keys an environment can verify"),
+    HttpApiEndpoint.get("historyMirrorState", "/v1/environments/:environmentId/history-mirror", {
+      params: Schema.Struct({ environmentId: EnvironmentId }),
+      success: HistoryMirrorState,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Read how far a host has filled its history mirror"),
+    HttpApiEndpoint.post("publishHistoryMirror", "/v1/environments/:environmentId/history-mirror", {
+      params: Schema.Struct({ environmentId: EnvironmentId }),
+      payload: HistoryMirrorBatch,
+      success: HistoryMirrorState,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Store sealed history records from a host"),
     HttpApiEndpoint.post("wakeHeldHooks", "/v1/environments/:environmentId/hooks/wake", {
       params: Schema.Struct({ environmentId: EnvironmentId }),
       success: RelayWakeHeldHooksResponse,

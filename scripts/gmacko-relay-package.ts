@@ -38,6 +38,7 @@ export const configuration = {
     RelayHyperdrive: "hyperdrive",
     RelayEdge: "service",
     HookInboxObject: "durable_object_namespace",
+    HistoryMirrorObject: "durable_object_namespace",
     RelayApnsDeliveryQueue: "queue",
     RelayFcmDeliveryQueue: "queue",
     RelayTunnelReleaseQueue: "queue",
@@ -122,7 +123,7 @@ export const configuration = {
     ref_RelayPostgresDatabase____stack__undefined__stage__prod____organization: "plain_text",
     ref_RelayPostgresDatabase____stack__undefined__stage__prod____name: "plain_text",
   },
-  durableObjectClasses: ["HookInboxObject"],
+  durableObjectClasses: ["HistoryMirrorObject", "HookInboxObject"],
   schedules: ["* * * * *", "*/5 * * * *"],
   preserve: ["bindings", "settings", "secrets", "routes", "migrations", "triggers"],
 } as const;
