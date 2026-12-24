@@ -60,7 +60,7 @@ preserves a Git bundle in `bob-evidence/<SHA256(requestId)>.bundle`, and sends t
 same durable outbox payload until Bob acknowledges its event and sequence. The
 `sourceSnapshot` commit is a checkpoint commit, not a PR head; `treeDigest` is SHA256 of
 `git-tree:<Git tree object ID>`. For a succeeded run, the worker first publishes the
-worktree once per request: it commits leftover changes on the admitted branch (never
+worktree once per request: it commits leftover changes on the admitted branch, as T3 Code where git has no identity (never
 `.env*`, `*.pem`, or `*.key`), pushes it to `origin`, and opens or reuses a pull request
 (new ones start as `WIP:`, so ForgeGraph cannot merge them before a person marks them ready)
 through the same forge login the Git panel uses (`fj`/`tea` for Forgejo, `gh` for GitHub).

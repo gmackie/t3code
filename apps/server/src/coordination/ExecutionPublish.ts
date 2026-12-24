@@ -104,6 +104,32 @@ const issueIdentifier = (branch: string): string | null =>
 const asWorkInProgress = (title: string): string =>
   /^(?:wip:|\[wip\])/i.test(title) ? title : `WIP: ${title}`;
 
+// The identity T3 checkpoints use. A host whose git has none could not commit.
+const FALLBACK_IDENTITY = [
+  ["user.name", "T3 Code"],
+  ["user.email", "t3code@users.noreply.github.com"],
+] as const;
+
+/** `git -c` options for whatever git cannot name itself; a configured identity wins. */
+const identityFallback = Effect.fnUntraced(function* (
+  git: (args: ReadonlyArray<string>) => Effect.Effect<string, ExecutionPublishError>,
+) {
+  const succeeds = (args: ReadonlyArray<string>) =>
+    git(args).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+  if (
+    (yield* succeeds(["var", "GIT_AUTHOR_IDENT"])) &&
+    (yield* succeeds(["var", "GIT_COMMITTER_IDENT"]))
+  )
+    return [];
+  const options: Array<string> = [];
+  for (const [key, value] of FALLBACK_IDENTITY)
+    if (!(yield* succeeds(["config", "--get", key]))) options.push("-c", `${key}=${value}`);
+  return options;
+});
+
 const publishExecution = Effect.fn("ExecutionPublish.publish")(function* (input: PublishInput) {
   const port = yield* ExecutionPublishPort;
   const git = (args: ReadonlyArray<string>, reason: string) => port.git(input.cwd, args, reason);
@@ -139,6 +165,7 @@ const publishExecution = Effect.fn("ExecutionPublish.publish")(function* (input:
     if (staged.length > 0)
       yield* git(
         [
+          ...(yield* identityFallback((args) => git(args, "could not read git identity"))),
           "commit",
           "--no-verify",
           "-q",
