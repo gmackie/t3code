@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import { mSource } from "gt-react";
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import { McpPluginManifest, type McpPluginEntry } from "@t3tools/contracts";
@@ -138,6 +139,48 @@ describe("buildThreadActionItems", () => {
     ]);
     expect(labels("up")).toEqual(["Actions", "Threads"]);
     expect(labels("pnpm up")).toEqual(["Threads"]);
+  });
+
+  it("labels a thread by its latest run, not only its last message", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-03-04T00:01:00.000Z"));
+    try {
+      const [item] = buildThreadActionItems({
+        threads: [
+          makeThread({
+            latestUserMessageAt: "2026-03-01T00:00:00.000Z",
+            latestRun: {
+              runId: RunId.make("run-1"),
+              status: "completed",
+              requestedAt: "2026-03-01T00:00:00.000Z",
+              startedAt: "2026-03-01T00:00:00.000Z",
+              completedAt: "2026-03-04T00:00:00.000Z",
+              assistantMessageId: null,
+            },
+          }),
+        ],
+        projectByKey: new Map(),
+        icon: null,
+        runThread: async () => undefined,
+      });
+
+      expect(item?.timestamp).toBe("1m ago");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reuses a thread's search subject across builds", () => {
+    const threads = [makeThread({ title: "Upgrade to pnpm 12" })];
+    const build = () =>
+      buildThreadActionItems({
+        threads,
+        projectByKey: new Map(),
+        icon: null,
+        runThread: async () => undefined,
+      })[0]?.threadSearch;
+
+    expect(build()).toBe(build());
   });
 
   it("hides subagent threads and delegated tasks but keeps forks", () => {
@@ -401,6 +444,7 @@ describe("buildPluginPanelActionItems", () => {
       plugins: [entry(true)],
       icon: null,
       open: (target) => opened.push(target),
+      resolve: mSource,
     });
     expect(items.map((item) => item.title)).toEqual([
       "Board: Show the board",
@@ -412,7 +456,12 @@ describe("buildPluginPanelActionItems", () => {
 
   it("leaves out disabled plugins", () => {
     expect(
-      buildPluginPanelActionItems({ plugins: [entry(false)], icon: null, open: () => undefined }),
+      buildPluginPanelActionItems({
+        plugins: [entry(false)],
+        icon: null,
+        open: () => undefined,
+        resolve: mSource,
+      }),
     ).toEqual([]);
   });
 });

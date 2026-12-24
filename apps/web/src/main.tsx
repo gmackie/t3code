@@ -1,10 +1,11 @@
+import "./i18n/initializeI18n";
 import React from "react";
 import ReactDOM from "react-dom/client";
 
 import "@fontsource-variable/inter";
 import "./index.css";
 
-import { trackKeyboardLayout } from "./keyboardLayout";
+import { trackKeyboardLayout } from "@t3tools/shared/keyboardLayout";
 import {
   hasCloudPublicConfig,
   isOidcCloudConfig,
@@ -42,7 +43,7 @@ const initialRouteLoad = router.load();
 if (isElectron) {
   // Preload the /_chat route chunk while Electron's root auth check waits on the local server.
   const chatRoute = router.routesById["/_chat"];
-  const [matchedRoutes] = router.getMatchedRoutes(router.state.location.pathname);
+  const { matchedRoutes } = router.getMatchedRoutes(router.state.location.pathname);
   if (matchedRoutes.includes(chatRoute)) {
     void router.loadRouteChunk(chatRoute)?.catch(() => undefined);
   }

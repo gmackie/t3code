@@ -1,3 +1,5 @@
+import { rawAsset } from "../rawAsset.ts";
+
 const escapeHtml = (value: string) =>
   value.replace(
     /[&<>"']/gu,
@@ -31,13 +33,10 @@ const shell = (title: string, body: string) => `<!doctype html>
   </body>
 </html>`;
 
+const template = rawAsset("auth/mcpOAuthError.raw.html");
+
 export function renderErrorPage(description: string): string {
-  return shell(
-    "Sign-in failed",
-    `<h1>This sign-in cannot continue</h1>
-    <p>${escapeHtml(description)}</p>
-    <p>Close this page and start the sign-in again from your agent.</p>`,
-  );
+  return template.replace("__description__", () => escapeHtml(description));
 }
 
 /** The page a provider's sign-in returns to when T3 signs in to an outside MCP server. */

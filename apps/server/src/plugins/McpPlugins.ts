@@ -188,7 +188,7 @@ const make = Effect.gen(function* () {
     authorize?: (current: ServerSettingsValue) => Effect.Effect<void, McpPluginError>,
   ) =>
     settings
-      .updateSettings(patch, authorize)
+      .updateSettings(patch, undefined, authorize)
       .pipe(
         Effect.mapError((error) =>
           error._tag === "McpPluginError" ? error : storageFailed(error),

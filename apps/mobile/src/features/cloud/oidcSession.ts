@@ -10,10 +10,8 @@ import Constants from "expo-constants";
 import * as ExpoCrypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 import { useSyncExternalStore } from "react";
-
-import { m } from "../../i18n/messages";
 
 import type { OidcPublicConfig } from "./publicConfig";
 
@@ -295,7 +293,8 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
     force = false,
   ): Promise<{ readonly token: string | null; readonly error: string | null }> => {
     const stored = snapshot.session;
-    if (!stored) return { token: null, error: m(msg("Not signed in to gmackonnect.")) };
+    if (!stored)
+      return { token: null, error: (await getMessages())(msg("Not signed in to gmackonnect.")) };
     if (!force && stored.expiresAtEpochMs - REFRESH_MARGIN_MS > Date.now()) {
       return { token: stored.idToken, error: null };
     }
@@ -330,7 +329,10 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
     signIn: async (): Promise<OidcSignInOutcome> => {
       const scheme = appScheme();
       if (!scheme)
-        return { status: "failed", message: m(msg("This build has no app link scheme.")) };
+        return {
+          status: "failed",
+          message: (await getMessages())(msg("This build has no app link scheme.")),
+        };
       const returnTo = `${scheme}://callback`;
       const verifier = base64UrlBytes(ExpoCrypto.getRandomBytes(32));
       const nonce = base64UrlBytes(ExpoCrypto.getRandomBytes(16));
@@ -350,7 +352,7 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
       if (result.type !== "success") return { status: "cancelled" };
       const callback = parseCallbackUrl(result.url);
       if (!callback) {
-        const message = m(msg("Sign-in returned no code."));
+        const message = (await getMessages())(msg("Sign-in returned no code."));
         updateMeta({ lastError: message });
         return { status: "failed", message };
       }
@@ -359,7 +361,7 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
         return { status: "failed", message: callback.error };
       }
       if (callback.state !== state) {
-        const message = m(msg("Sign-in state did not match. Try again."));
+        const message = (await getMessages())(msg("Sign-in state did not match. Try again."));
         updateMeta({ lastError: message });
         return { status: "failed", message };
       }
@@ -372,7 +374,7 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
         });
         const session = sessionFromTokenResponse(body, null, Date.now());
         if (!session) {
-          const message = m(msg("id.gmac.io returned no ID token."));
+          const message = (await getMessages())(msg("id.gmac.io returned no ID token."));
           updateMeta({ lastError: message });
           return { status: "failed", message };
         }
@@ -380,7 +382,8 @@ export function createOidcSessionStore(config: OidcPublicConfig) {
         publish(session, { lastError: null, lastRefreshAtEpochMs: Date.now() });
         return { status: "signed-in" };
       } catch (error) {
-        const message = error instanceof Error ? error.message : m(msg("Sign-in failed."));
+        const message =
+          error instanceof Error ? error.message : (await getMessages())(msg("Sign-in failed."));
         updateMeta({ lastError: message });
         return { status: "failed", message };
       }

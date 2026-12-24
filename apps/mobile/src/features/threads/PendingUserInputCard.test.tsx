@@ -62,6 +62,17 @@ vi.mock("../../components/ui/ControlPill", () => ({
     <button type="button" aria-label={props.accessibilityLabel} onClick={props.onPress} />
   ),
 }));
+vi.mock("../../components/ui/useControlTheme", () => ({
+  useControlTheme: () => ({ colorScheme: "light" }),
+}));
+vi.mock("../../components/ui/Chip", () => ({
+  Chip: (props: { label: string }) => <span>{props.label}</span>,
+}));
+vi.mock("../../components/ui/ListSection", () => ({
+  ListSection: ({ children }: Children) => <div>{children}</div>,
+}));
+vi.mock("../../state/server", () => ({ serverEnvironment: { configValueAtom: () => null } }));
+vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { get: () => null } }));
 vi.mock("react-native-keyboard-controller", () => ({
   useReanimatedKeyboardAnimation: () => ({ height: { value: 0 } }),
 }));

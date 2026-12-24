@@ -28,7 +28,7 @@ import {
   type McpVariableDraft,
   nextMcpVariableDraftId,
   parseMcpServerJson,
-} from "./toolsSettings.logic";
+} from "./scopedTools.logic";
 
 /**
  * Add or edit one MCP server. Pasting the JSON snippet from a vendor's docs
@@ -65,7 +65,12 @@ export function ScopedMcpServerDialog({
   const [attempted, setAttempted] = useState(false);
   const [pending, setPending] = useState(false);
   const [retryOnly, setRetryOnly] = useState(false);
-  const result = mcpServerFromDraft(draft, pending ? new Set() : takenNames, initial?.name ?? null);
+  const result = mcpServerFromDraft(
+    draft,
+    pending ? new Set() : takenNames,
+    initial?.name ?? null,
+    m,
+  );
   const error = attempted && !result.ok ? result : null;
 
   const update = (patch: Partial<McpServerDraft>) =>

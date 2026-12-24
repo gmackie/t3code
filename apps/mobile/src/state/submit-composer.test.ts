@@ -33,7 +33,7 @@ function pendingSubmission() {
   const result = submitComposer(
     threadKey,
     {
-      async flushPendingInput() {},
+      flushPendingInput: async () => true,
       focus() {},
       blur() {},
       setSelection() {},
@@ -93,7 +93,7 @@ describe("submitComposer", () => {
     const result = submitComposer(
       threadKey,
       {
-        async flushPendingInput() {},
+        flushPendingInput: async () => true,
         focus() {},
         blur() {},
         setSelection() {},
@@ -115,7 +115,7 @@ describe("submitComposer", () => {
     const result = await submitComposer(
       threadKey,
       {
-        async flushPendingInput() {},
+        flushPendingInput: async () => true,
         focus() {},
         blur() {},
         setSelection() {},

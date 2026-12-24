@@ -17,9 +17,16 @@ import {
 } from "@t3tools/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
-import { migrationManifest, reconcileMigrationLedger, runMigrations } from "./Migrations.ts";
-import BoundedShellLookups from "./Migrations/080_BoundedShellLookups.ts";
-import BobExecutionAdmission from "./Migrations/081_BobExecutionAdmission.ts";
+import {
+  BUILD_MIGRATION_HEAD,
+  checkMigrations,
+  migrationManifest,
+  reconcileMigrationLedger,
+  runMigrations,
+} from "./Migrations.ts";
+import BoundedShellLookups from "./Migrations/180_BoundedShellLookups.ts";
+import BobExecutionAdmission from "./Migrations/181_BobExecutionAdmission.ts";
+import BobExecutionPublications from "./Migrations/182_BobExecutionPublications.ts";
 import PeerLinks from "./Migrations/070_PeerLinks.ts";
 import PeerLinkFence from "./Migrations/071_PeerLinkFence.ts";
 import WaitingLinkRequestIndex from "./Migrations/072_WaitingLinkRequestIndex.ts";
@@ -46,6 +53,10 @@ const assertLedgerMatchesManifest = (throughId = Number.POSITIVE_INFINITY) =>
       migrationManifest.filter(([id]) => id <= throughId).map(([id, name]) => [id, name]),
     );
   });
+
+/** Every migration from `fromId` on that the ledger did not already record by name. */
+const manifestFrom = (fromId: number, ...recorded: ReadonlyArray<string>) =>
+  migrationManifest.filter(([id, name]) => id >= fromId && !recorded.includes(name));
 
 const threadColumns = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -127,27 +138,22 @@ describe("migration ledger reconciliation", () => {
     ),
   );
 
-  it.effect("re-keys an upstream ledger without repeating applied migrations", () =>
+  it.effect("re-keys a complete ledger without repeating applied migrations", () =>
     withFreshDatabase(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* runMigrations();
         const before = yield* readLedger;
-        yield* sql`UPDATE effect_sql_migrations SET migration_id = migration_id + 1000 WHERE migration_id IN (80, 81)`;
-        yield* sql`UPDATE effect_sql_migrations SET migration_id = -migration_id WHERE migration_id BETWEEN 82 AND 98`;
-        yield* sql`UPDATE effect_sql_migrations SET migration_id = -migration_id - 2 WHERE migration_id < 0`;
+        yield* sql`UPDATE effect_sql_migrations SET migration_id = -migration_id WHERE migration_id IN (80, 81)`;
+        yield* sql`UPDATE effect_sql_migrations SET migration_id = migration_id - 100 WHERE migration_id IN (180, 181)`;
+        yield* sql`UPDATE effect_sql_migrations SET migration_id = 100 - migration_id WHERE migration_id < 0`;
+        // Startup migrates only when the history reads as behind this build.
+        assert.isBelow((yield* checkMigrations()).latest, BUILD_MIGRATION_HEAD);
 
-        yield* runMigrations();
-
-        yield* assertLedgerMatchesManifest();
-        const after = yield* readLedger;
-        for (const row of before.filter((row) => row.migration_id >= 82)) {
-          assert.deepStrictEqual(
-            after.find((entry) => entry.name === row.name),
-            row,
-          );
-        }
         assert.deepStrictEqual(yield* runMigrations(), []);
+
+        assert.deepStrictEqual(yield* readLedger, before);
+        assert.strictEqual((yield* checkMigrations()).latest, BUILD_MIGRATION_HEAD);
       }),
     ),
   );
@@ -246,25 +252,10 @@ describe("migration ledger reconciliation", () => {
 
         const executed = yield* runMigrations();
 
-        assert.deepStrictEqual(executed, [
-          [65, "CodexUsageNativeTurnIndex"],
-          [66, "RepairClientSettlementTimestamps"],
-          [67, "WebhookDedupe"],
-          [68, "ShellStopRequestIndex"],
-          [69, "ThreadMessageSearch"],
-          [70, "PeerLinks"],
-          [71, "PeerLinkFence"],
-          [72, "WaitingLinkRequestIndex"],
-          [73, "ActiveTurnItemIndexes"],
-          [74, "ExcludeAttachmentPlaceholdersFromSearch"],
-          [75, "SubagentDeliveryState"],
-          [76, "ProjectionProjectsPinArchive"],
-          [77, "RepairBooleanSettledOverride"],
-          [78, "DropOrchestrationEventCorrelationIndex"],
-          [79, "DelegatedRecoveryIndexes"],
-          [82, "ScheduledTaskThreadMode"],
-          ...migrationManifest.filter(([id]) => id > 82),
-        ]);
+        assert.deepStrictEqual(
+          executed,
+          manifestFrom(65, "BoundedShellLookups", "BobExecutionAdmission"),
+        );
         yield* assertLedgerMatchesManifest();
         const rows = yield* readLedger;
         assert.deepStrictEqual(
@@ -296,23 +287,10 @@ describe("migration ledger reconciliation", () => {
 
         const executed = yield* runMigrations();
 
-        assert.deepStrictEqual(executed, [
-          [67, "WebhookDedupe"],
-          [68, "ShellStopRequestIndex"],
-          [69, "ThreadMessageSearch"],
-          [70, "PeerLinks"],
-          [71, "PeerLinkFence"],
-          [72, "WaitingLinkRequestIndex"],
-          [73, "ActiveTurnItemIndexes"],
-          [74, "ExcludeAttachmentPlaceholdersFromSearch"],
-          [75, "SubagentDeliveryState"],
-          [76, "ProjectionProjectsPinArchive"],
-          [77, "RepairBooleanSettledOverride"],
-          [78, "DropOrchestrationEventCorrelationIndex"],
-          [79, "DelegatedRecoveryIndexes"],
-          [82, "ScheduledTaskThreadMode"],
-          ...migrationManifest.filter(([id]) => id > 82),
-        ]);
+        assert.deepStrictEqual(
+          executed,
+          manifestFrom(67, "BoundedShellLookups", "BobExecutionAdmission"),
+        );
         yield* assertLedgerMatchesManifest();
         const columns = yield* sql<{ readonly name: string }>`
           SELECT name FROM pragma_table_info('peer_environment_links') WHERE name = 'fenced'
@@ -345,19 +323,17 @@ describe("migration ledger reconciliation", () => {
 
         const executed = yield* runMigrations();
 
-        assert.deepStrictEqual(executed, [
-          [68, "ShellStopRequestIndex"],
-          [69, "ThreadMessageSearch"],
-          [73, "ActiveTurnItemIndexes"],
-          [74, "ExcludeAttachmentPlaceholdersFromSearch"],
-          [75, "SubagentDeliveryState"],
-          [76, "ProjectionProjectsPinArchive"],
-          [77, "RepairBooleanSettledOverride"],
-          [78, "DropOrchestrationEventCorrelationIndex"],
-          [79, "DelegatedRecoveryIndexes"],
-          [82, "ScheduledTaskThreadMode"],
-          ...migrationManifest.filter(([id]) => id > 82),
-        ]);
+        assert.deepStrictEqual(
+          executed,
+          manifestFrom(
+            68,
+            "PeerLinks",
+            "PeerLinkFence",
+            "WaitingLinkRequestIndex",
+            "BoundedShellLookups",
+            "BobExecutionAdmission",
+          ),
+        );
         yield* assertLedgerMatchesManifest();
         const rows = yield* readLedger;
         assert.deepStrictEqual(
@@ -396,18 +372,17 @@ describe("migration ledger reconciliation", () => {
 
         const executed = yield* runMigrations();
 
-        assert.deepStrictEqual(executed, [
-          [69, "ThreadMessageSearch"],
-          [73, "ActiveTurnItemIndexes"],
-          [74, "ExcludeAttachmentPlaceholdersFromSearch"],
-          [75, "SubagentDeliveryState"],
-          [76, "ProjectionProjectsPinArchive"],
-          [77, "RepairBooleanSettledOverride"],
-          [78, "DropOrchestrationEventCorrelationIndex"],
-          [79, "DelegatedRecoveryIndexes"],
-          [82, "ScheduledTaskThreadMode"],
-          ...migrationManifest.filter(([id]) => id > 82),
-        ]);
+        assert.deepStrictEqual(
+          executed,
+          manifestFrom(
+            69,
+            "PeerLinks",
+            "PeerLinkFence",
+            "WaitingLinkRequestIndex",
+            "BoundedShellLookups",
+            "BobExecutionAdmission",
+          ),
+        );
         yield* assertLedgerMatchesManifest();
         const triggers = yield* sql<{ readonly name: string }>`
           SELECT name FROM sqlite_master
@@ -435,17 +410,10 @@ describe("migration ledger reconciliation", () => {
 
         const executed = yield* runMigrations();
 
-        assert.deepStrictEqual(executed, [
-          [73, "ActiveTurnItemIndexes"],
-          [74, "ExcludeAttachmentPlaceholdersFromSearch"],
-          [75, "SubagentDeliveryState"],
-          [76, "ProjectionProjectsPinArchive"],
-          [77, "RepairBooleanSettledOverride"],
-          [78, "DropOrchestrationEventCorrelationIndex"],
-          [79, "DelegatedRecoveryIndexes"],
-          [82, "ScheduledTaskThreadMode"],
-          ...migrationManifest.filter(([id]) => id > 82),
-        ]);
+        assert.deepStrictEqual(
+          executed,
+          manifestFrom(73, "BoundedShellLookups", "BobExecutionAdmission"),
+        );
         yield* assertLedgerMatchesManifest();
         const indexes = yield* sql<{ readonly name: string }>`
           SELECT name FROM sqlite_master
@@ -473,16 +441,10 @@ describe("migration ledger reconciliation", () => {
 
         const executed = yield* runMigrations();
 
-        assert.deepStrictEqual(executed, [
-          [74, "ExcludeAttachmentPlaceholdersFromSearch"],
-          [75, "SubagentDeliveryState"],
-          [76, "ProjectionProjectsPinArchive"],
-          [77, "RepairBooleanSettledOverride"],
-          [78, "DropOrchestrationEventCorrelationIndex"],
-          [79, "DelegatedRecoveryIndexes"],
-          [82, "ScheduledTaskThreadMode"],
-          ...migrationManifest.filter(([id]) => id > 82),
-        ]);
+        assert.deepStrictEqual(
+          executed,
+          manifestFrom(74, "BoundedShellLookups", "BobExecutionAdmission"),
+        );
         yield* assertLedgerMatchesManifest();
         const rows = yield* readLedger;
         assert.deepStrictEqual(
@@ -515,13 +477,10 @@ describe("migration ledger reconciliation", () => {
 
         const executed = yield* runMigrations();
 
-        assert.deepStrictEqual(executed, [
-          [77, "RepairBooleanSettledOverride"],
-          [78, "DropOrchestrationEventCorrelationIndex"],
-          [79, "DelegatedRecoveryIndexes"],
-          [82, "ScheduledTaskThreadMode"],
-          ...migrationManifest.filter(([id]) => id > 82),
-        ]);
+        assert.deepStrictEqual(
+          executed,
+          manifestFrom(77, "BoundedShellLookups", "BobExecutionAdmission"),
+        );
         yield* assertLedgerMatchesManifest();
         const rows = yield* readLedger;
         assert.deepStrictEqual(
@@ -530,6 +489,112 @@ describe("migration ledger reconciliation", () => {
         );
         assert.deepStrictEqual(yield* runMigrations(), []);
         assert.deepEqual(yield* sql`PRAGMA quick_check`, [{ quick_check: "ok" }]);
+      }),
+    ),
+  );
+
+  // custom-local released the lane at 80, 81 and 99, with upstream's 80-96 at 82-98 and 97-135 at
+  // 100-138, before lane migrations moved past upstream's highest id.
+  const seedInterleavedLane = (throughId: number) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: throughId });
+      yield* BoundedShellLookups;
+      yield* BobExecutionAdmission;
+      yield* sql`UPDATE effect_sql_migrations SET migration_id = -migration_id WHERE migration_id >= 80`;
+      yield* sql`UPDATE effect_sql_migrations SET migration_id = 2 - migration_id WHERE migration_id BETWEEN -96 AND -80`;
+      yield* sql`UPDATE effect_sql_migrations SET migration_id = 3 - migration_id WHERE migration_id < 0`;
+      yield* sql`INSERT INTO effect_sql_migrations (migration_id, name, created_at) VALUES
+        (80, 'BoundedShellLookups', '2026-11-04 08:00:00'),
+        (81, 'BobExecutionAdmission', '2026-11-04 08:00:00')`;
+      if (throughId < 97) return;
+      yield* BobExecutionPublications;
+      yield* sql`INSERT INTO effect_sql_migrations (migration_id, name, created_at) VALUES
+        (99, 'BobExecutionPublications', '2026-11-16 08:00:00')`;
+    });
+
+  it.effect("upgrades a custom-local profile after upstream claimed 136 to 179", () =>
+    withFreshDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seedInterleavedLane(135);
+        yield* sql`UPDATE effect_sql_migrations SET created_at = '2026-12-12 08:00:00' WHERE migration_id = 138`;
+        yield* sql`INSERT INTO bob_execution_admissions
+          (request_id, attempt_id, owner, request_json, launch_json, admission_json)
+          VALUES ('request', 'attempt', 'owner', '{}', '{}', '{}')`;
+        const seeded = yield* readLedger;
+        assert.deepStrictEqual(
+          seeded
+            .filter((row) => [80, 81, 82, 98, 99, 100, 138].includes(row.migration_id))
+            .map((row) => row.name),
+          [
+            "BoundedShellLookups",
+            "BobExecutionAdmission",
+            "ScheduledTaskThreadMode",
+            "RepairStaleTitleRegeneration",
+            "BobExecutionPublications",
+            "IssueTrackerBindings",
+            "ScheduledTaskGateScript",
+          ],
+        );
+        // Update preflight and startup read this before anything is re-keyed.
+        assert.strictEqual((yield* checkMigrations()).latest, 135);
+
+        assert.deepStrictEqual(
+          yield* runMigrations(),
+          migrationManifest.filter(([id]) => id >= 136 && id <= 179),
+        );
+
+        yield* assertLedgerMatchesManifest();
+        const createdAt = new Map(
+          (yield* readLedger).map((row) => [row.migration_id, row.created_at]),
+        );
+        assert.strictEqual(createdAt.get(135), "2026-12-12 08:00:00");
+        assert.strictEqual(createdAt.get(180), "2026-11-04 08:00:00");
+        assert.strictEqual(createdAt.get(182), "2026-11-16 08:00:00");
+        assert.strictEqual((yield* sql`SELECT * FROM bob_execution_admissions`).length, 1);
+        assert.deepStrictEqual(yield* runMigrations(), []);
+        assert.deepEqual(yield* sql`PRAGMA quick_check`, [{ quick_check: "ok" }]);
+      }),
+    ),
+  );
+
+  it.effect("upgrades a custom-local profile from before BobExecutionPublications", () =>
+    withFreshDatabase(
+      Effect.gen(function* () {
+        yield* seedInterleavedLane(96);
+
+        assert.deepStrictEqual(
+          yield* runMigrations(),
+          manifestFrom(97, "BoundedShellLookups", "BobExecutionAdmission"),
+        );
+
+        yield* assertLedgerMatchesManifest();
+        assert.deepStrictEqual(yield* runMigrations(), []);
+      }),
+    ),
+  );
+
+  it.effect("resumes below the lane migrations after one upstream migration failed", () =>
+    withFreshDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seedInterleavedLane(135);
+        yield* sql`CREATE TABLE provider_auto_update_releases (blocked TEXT)`;
+
+        assert.isTrue(Exit.isFailure(yield* Effect.exit(runMigrations())));
+        assert.deepStrictEqual(
+          (yield* readLedger).map((row) => row.migration_id),
+          migrationManifest.map(([id]) => id).filter((id) => id <= 176 || id >= 180),
+        );
+        assert.strictEqual((yield* checkMigrations()).latest, 176);
+
+        yield* sql`DROP TABLE provider_auto_update_releases`;
+        assert.deepStrictEqual(
+          yield* runMigrations(),
+          migrationManifest.filter(([id]) => id >= 177 && id <= 179),
+        );
+        yield* assertLedgerMatchesManifest();
       }),
     ),
   );
@@ -628,7 +693,7 @@ describe("migration ledger reconciliation", () => {
 });
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
-const newerMigrationId = Math.max(...migrationManifest.map(([id]) => id)) + 1;
+const newerMigrationId = BUILD_MIGRATION_HEAD + 1;
 
 const history = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -696,9 +761,10 @@ describe("runMigrations", () => {
         v2Migrations,
       );
       assert.deepStrictEqual(
-        steps,
+        steps.map((step) => step && { current: step.current, total: step.total }),
         v2Migrations.map((_, index) => ({ current: index + 1, total: v2Migrations.length })),
       );
+      assert.isTrue(steps.some((step) => step?.long));
       assert.deepStrictEqual(loggedSteps, steps);
       assert.isNull(yield* Ref.get(current));
       assert.deepStrictEqual(
@@ -721,7 +787,7 @@ describe("runMigrations", () => {
   it.effect("keeps the migrations that finished before a later one failed", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 83 });
+      yield* runMigrations({ toMigrationInclusive: 81 });
       yield* sql`CREATE TABLE orchestration_v2_projection_turn_item_counts (thread_id TEXT)`;
 
       const current = yield* Ref.make<Progress | null>(null);
@@ -735,21 +801,80 @@ describe("runMigrations", () => {
       assert.isNull(yield* Ref.get(current));
       assert.deepStrictEqual(
         yield* history,
-        migrationManifest.filter(([id]) => id <= 86),
+        migrationManifest.filter(([id]) => id <= 84),
       );
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
-  it.effect("still starts after a newer build recorded a later V2 migration", () =>
+  it.effect("rejects unknown migrations but permits a lower partial target", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runMigrations();
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 55 }), []);
       yield* sql`
         INSERT INTO effect_sql_migrations (migration_id, name)
         VALUES (${newerMigrationId}, 'NewerV2Migration')
       `;
 
-      assert.deepStrictEqual(yield* runMigrations(), []);
+      const failure = yield* Effect.flip(runMigrations());
+      assert.equal(failure._tag, "MigrationError");
+      assert.include(failure.message, `${newerMigrationId}_NewerV2Migration`);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("seeks one webhook task's claimed deliveries in delivery order", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+      const rows = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT delivery_id, task_json, request_json, state FROM scheduled_task_webhook_pending
+        WHERE task_id = 'task' AND state IN ('dispatching', 'running', 'completed', 'failed')
+        ORDER BY due_at, rowid LIMIT 1
+      `;
+      const details = rows.map((row) => row.detail);
+      assert.isTrue(
+        details.some(
+          (detail) =>
+            detail.includes("idx_webhook_pending_task_due") && detail.includes("task_id=?"),
+        ),
+        details.join("\n"),
+      );
+      assert.isFalse(
+        details.some((detail) => detail.includes("TEMP B-TREE")),
+        details.join("\n"),
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("seeks the provider thread that owns a native id, past malformed payloads", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 163 });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_provider_threads
+          (provider_thread_id, thread_id, provider, status, updated_at, payload_json, driver, provider_instance_id)
+        VALUES
+          ('owned', 'thread-a', 'codex', 'idle', '2026-01-01', '{"nativeThreadRef":{"nativeId":"n1"}}', 'codex', 'codex'),
+          ('broken', 'thread-b', 'codex', 'idle', '2026-01-01', 'not json', 'codex', 'codex')
+      `;
+      yield* runMigrations();
+      const rows = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT 1 FROM orchestration_v2_projection_provider_threads
+        WHERE driver = 'codex'
+          AND provider_instance_id = 'codex'
+          AND thread_id IS NOT 'thread-c'
+          AND (
+            CASE
+              WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.nativeThreadRef.nativeId')
+            END
+          ) = 'n1'
+        LIMIT 1
+      `;
+      const details = rows.map((row) => row.detail).join("\n");
+      assert.include(details, "orchestration_v2_projection_provider_threads_native_id_idx");
+      assert.include(details, "<expr>=?");
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

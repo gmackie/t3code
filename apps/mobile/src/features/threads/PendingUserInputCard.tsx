@@ -4,6 +4,7 @@ import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contrac
 import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  markdownFieldsDirection,
   markdownProseDirection,
   textDirection,
   type TextDirection,
@@ -23,7 +24,7 @@ import {
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
-import { Plural, T, useGT, Var, plural, part } from "gt-react-native";
+import { T, useGT, plural, part } from "gt-react-native";
 import Animated, {
   useAnimatedStyle,
   useAnimatedReaction,
@@ -39,7 +40,10 @@ import { mobilePreferencesAtom } from "../../state/preferences";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Chip } from "../../components/ui/Chip";
+import { useControlTheme } from "../../components/ui/useControlTheme";
 import { ControlPill } from "../../components/ui/ControlPill";
+import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
@@ -50,7 +54,9 @@ import {
   resolveFileLinkPath,
   resolveWorkspaceRelativeFilePath,
 } from "../files/filePath";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { useLiveThreadLinkLabels } from "../../state/entities";
+import { serverEnvironment } from "../../state/server";
 import {
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
@@ -120,7 +126,11 @@ function QuestionText(props: {
       void openPullRequest(href);
       return;
     }
-    const path = resolveFileLinkPath(props.workspaceRoot, link.path);
+    const path = resolveFileLinkPath(
+      props.workspaceRoot,
+      link.path,
+      appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))?.homeDirectory,
+    );
     if (path === null) return;
     navigation.navigate("ThreadFile", {
       environmentId: String(props.environmentId),
@@ -173,27 +183,26 @@ export function usePendingUserInputPresentation(
 
 export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const gt = useGT();
-  const questionCount = props.pendingUserInput.questions.length;
+  const { colorScheme } = useControlTheme();
+  const count = props.pendingUserInput.questions.length;
   // Message responses start a new run and remain available after the provider exits.
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
   const responseDisabled = !canRespond || isResponding;
-  const setDirection = markdownProseDirection(
-    props.pendingUserInput.questions
-      .flatMap((question) => [
-        question.header,
-        question.question,
-        ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
-      ])
-      .join(" "),
+  const setDirection = markdownFieldsDirection(
+    props.pendingUserInput.questions.flatMap((question) => [
+      question.header,
+      question.question,
+      ...question.options.flatMap((option) => [option.label, option.description ?? ""]),
+    ]),
   );
   const [expanded, setExpanded] = useState(true);
   const showExpandedModal = expanded && !props.expandInPane;
   const focused = useIsFocused();
   const [questionIndex, setQuestionIndex] = useState(0);
-  const activeQuestionIndex = Math.min(questionIndex, Math.max(0, questionCount - 1));
+  const activeQuestionIndex = Math.min(questionIndex, Math.max(0, count - 1));
   const question = props.pendingUserInput.questions[activeQuestionIndex];
-  const isLastQuestion = activeQuestionIndex === questionCount - 1;
+  const isLastQuestion = activeQuestionIndex === count - 1;
   const preferences = useAtomValue(mobilePreferencesAtom);
   const paginated =
     !AsyncResult.isSuccess(preferences) || preferences.value.questionNavigationEnabled !== false;
@@ -269,16 +278,22 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
     paddingTop: cardCoverage.value * cardProgress.value,
   }));
 
-  const stopButton = props.onStopThread ? (
-    <ControlPill
-      accessibilityLabel={gt({ context: "verb, stops the thread" })`Stop`}
-      icon="stop.fill"
-      variant="danger"
-      className="h-9 w-9"
-      disabled={!props.canOperateThread}
-      onPress={props.onStopThread}
-    />
-  ) : null;
+  const stopButton = (compact: boolean) =>
+    props.onStopThread ? (
+      <ControlPill
+        accessibilityLabel={gt({ context: "verb, stops the thread" })`Stop`}
+        icon="stop.fill"
+        iconNode={
+          compact ? (
+            <SymbolView name="stop.fill" size={13} tintColorClassName="accent-danger-foreground" />
+          ) : undefined
+        }
+        variant="danger"
+        className={compact ? "bg-transparent" : undefined}
+        disabled={!props.canOperateThread}
+        onPress={props.onStopThread}
+      />
+    ) : null;
   // The opaque bar renders under the card, whose top edge reveals it while collapsing.
   const bar = (
     <View
@@ -288,46 +303,28 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       pointerEvents={props.collapsed ? "auto" : "none"}
       accessibilityElementsHidden={!props.collapsed}
       importantForAccessibility={props.collapsed ? "auto" : "no-hide-descendants"}
-      className="flex-row items-center gap-2 rounded-full border border-border bg-card-alt py-1.5 pl-4 pr-1.5"
+      className="flex-row items-center justify-center gap-2"
     >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt`${plural(
-          { count: questionCount },
+          { count },
           {
-            one: part`Expand user input, ${{ count: questionCount }} question`,
-            other: part`Expand user input, ${{ count: questionCount }} questions`,
+            one: part`Expand user input, ${{ count }} question`,
+            other: part`Expand user input, ${{ count }} questions`,
           },
         )}`}
         onPress={props.onToggleCollapsed}
-        className="min-h-10 flex-1 flex-row items-center gap-2 active:opacity-70"
+        className="min-h-[44px] shrink justify-center active:opacity-70"
       >
-        <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-          <T>User input needed</T>
-        </Text>
-        <Text className="font-sans text-xs text-foreground-muted">
-          <T>
-            <Plural
-              n={questionCount}
-              one={
-                <>
-                  <Var>{questionCount}</Var> question
-                </>
-              }
-            >
-              <Var>{questionCount}</Var> questions
-            </Plural>
-          </T>
-        </Text>
-        <View className="flex-1" />
-        <SymbolView
-          name="chevron.up"
-          size={12}
-          tintColorClassName={"accent-icon-subtle"}
-          type="monochrome"
+        <Chip
+          glass
+          colorScheme={colorScheme}
+          label={gt`${plural({ count }, { one: part`${{ count }} question`, other: part`${{ count }} questions` })}`}
+          trailingIcon="chevron.up"
         />
       </Pressable>
-      {stopButton}
+      {stopButton(true)}
     </View>
   );
   const content = (
@@ -352,7 +349,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
             </Text>
             <Text className="font-t3-bold text-lg text-foreground">
               {paginated
-                ? gt`Question ${{ current: activeQuestionIndex + 1 }} of ${{ total: questionCount }}`
+                ? gt`Question ${{ current: activeQuestionIndex + 1 }} of ${{ total: count }}`
                 : gt`Fill in the pending answers`}
             </Text>
           </View>
@@ -365,7 +362,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
             />
           </View>
         </Pressable>
-        {stopButton}
+        {stopButton(false)}
         <ControlPill
           accessibilityLabel={gt`Collapse user input`}
           icon="chevron.down"
@@ -385,12 +382,6 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
         const draft = props.drafts[question.id];
         return (
           <View key={question.id} className="gap-2 pt-1">
-            <Text
-              className="font-t3-bold text-xs uppercase tracking-[1px] text-foreground-muted"
-              style={proseDirectionStyle(question.header, setDirection)}
-            >
-              {question.header}
-            </Text>
             <QuestionText
               markdown={question.question}
               environmentId={props.environmentId}
@@ -399,21 +390,38 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
               setDirection={setDirection}
               preserveSoftBreaks
             />
-            <View className="gap-2">
-              {question.options.map((option) => {
+            {question.header.trim() && question.header.trim() !== question.question.trim() ? (
+              <Text
+                textRole="footnote"
+                className="font-t3-medium text-foreground-secondary"
+                style={proseDirectionStyle(question.header, setDirection)}
+              >
+                {question.header}
+              </Text>
+            ) : null}
+            {question.multiSelect ? (
+              <Text textRole="footnote" className="text-foreground-secondary">
+                <T>Select all that apply</T>
+              </Text>
+            ) : null}
+            <ListSection>
+              {question.options.map((option, index) => {
                 const optionValue = option.value ?? option.label.trim();
                 const selected = isPendingUserInputOptionSelected(question, draft, optionValue);
                 const description =
                   option.description !== option.label ? option.description : undefined;
                 return (
-                  <View key={optionValue} className="gap-1.5">
+                  <View
+                    key={optionValue}
+                    className={index > 0 ? "border-t border-border-subtle" : undefined}
+                  >
                     <Pressable
                       accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
                       accessibilityState={{ checked: selected, disabled: responseDisabled }}
                       disabled={responseDisabled}
                       className={cn(
-                        "min-h-12 w-full rounded-2xl border px-3.5 py-3",
-                        selected ? "border-primary bg-primary/10" : "border-border bg-input",
+                        "min-h-14 flex-row items-center gap-3 px-4 py-3 active:bg-subtle",
+                        responseDisabled && "opacity-45",
                       )}
                       onPress={() =>
                         props.onSelectOption(
@@ -425,26 +433,39 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                     >
                       <View className="min-w-0 flex-1 gap-0.5">
                         <Text
-                          className={cn(
-                            "font-t3-bold text-sm",
-                            selected ? "text-foreground" : "text-foreground-secondary",
-                          )}
+                          textRole="body"
                           style={proseDirectionStyle(option.label, setDirection)}
                         >
                           {option.label}
                         </Text>
                         {description ? (
                           <Text
-                            className="font-sans text-sm leading-5 text-foreground-muted"
+                            textRole="footnote"
+                            className="text-foreground-secondary"
                             style={proseDirectionStyle(description, setDirection)}
                           >
                             {description}
                           </Text>
                         ) : null}
                       </View>
+                      <View
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                        className="size-6 items-center justify-center"
+                      >
+                        {selected ? (
+                          <SymbolView
+                            name="checkmark"
+                            size={18}
+                            tintColorClassName="accent-primary-text"
+                            type="monochrome"
+                            weight="semibold"
+                          />
+                        ) : null}
+                      </View>
                     </Pressable>
                     {option.preview ? (
-                      <View className="px-3.5">
+                      <View className="px-4 pb-3">
                         <QuestionText
                           markdown={option.preview}
                           environmentId={props.environmentId}
@@ -458,7 +479,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                   </View>
                 );
               })}
-            </View>
+            </ListSection>
             {question.allowCustomAnswer !== false ? (
               <QuestionAttachments
                 key={`${props.pendingUserInput.requestId}:${question.id}`}
@@ -478,13 +499,13 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       })}
       {paginated && isLastQuestion && props.answers === null ? (
         <Text className="font-sans text-xs text-foreground-muted">
-          {questionCount > 1
+          {count > 1
             ? gt`Answer every question before submitting. Use Back to review earlier answers.`
             : gt`Choose an option or enter an answer before submitting.`}
         </Text>
       ) : null}
       <View className="flex-row gap-3">
-        {paginated && questionCount > 1 ? (
+        {paginated && count > 1 ? (
           <View className="flex-1">
             <Button
               label={gt`Back`}

@@ -62,6 +62,7 @@ describe("filterSettingsSections", () => {
     { query: "mcp gateway", expected: [[null, ["Labs"]]] },
     { query: "simlock", expected: [[null, ["Labs"]]] },
     { query: "workers ai", expected: [[null, ["Labs"]]] },
+    { query: "opening threads", expected: [["Interface", ["Chat"]]] },
     { query: "read aloud", expected: [["Interface", ["Voice"]]] },
     { query: "linear server url", expected: [["Server settings", ["Source control & issues"]]] },
     {
