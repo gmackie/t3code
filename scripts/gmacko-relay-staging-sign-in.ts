@@ -32,6 +32,7 @@ const relay = "https://relay-stg.gmac.io";
 const nathan = "https://nathan-stg.gmac.io";
 const redirectUri = relay + "/oauth/callback";
 const portalPage = nathan + "/mcp-oauth/authorize?";
+const portal = "https://relay-portal-stg.gmac.io/mcp";
 // No app handles this scheme on a computer, so the relay's return page stays open.
 const scheme = "t3code-preview";
 const returnLink = new RegExp(`^${scheme}://callback\\?receipt=([A-Za-z0-9_-]{43})$`, "u");
@@ -158,6 +159,10 @@ export const run = Effect.fn("relay.staging.portal")(function* (
     const { authorizationUrl } = yield* send({ action: "begin", scheme });
     if (!authorizationUrl?.startsWith(portalPage))
       return yield* refuse("The relay did not offer staging Nathan's Portal page");
+    // Before the browser covers the terminal.
+    yield* Console.log(
+      "On the next page, untick portal:call and portal:manage. Leave only portal:read, then allow it",
+    );
     yield* person.open(authorizationUrl);
     const receipt = returnLink.exec(Redacted.value(yield* person.returnLink).trim())?.[1];
     if (!receipt) return yield* refuse("That is not the relay's return link");
@@ -170,7 +175,18 @@ export const run = Effect.fn("relay.staging.portal")(function* (
   }
   if (!version) return yield* refuse("Not connected");
   if (access !== "active") return yield* refuse(`Connected, but access is ${access ?? "unknown"}`);
-  yield* Console.log("Connected");
+  const held = yield* send({
+    action: "manage",
+    version,
+    input: { endpoint: portal, action: "status" },
+  });
+  if (!held.portal) return yield* refuse("Connected, but its permissions could not be checked");
+  if (held.portal.canManageConnections || held.portal.canRevoke)
+    return yield* refuse(
+      "Connected, but with portal:manage. Run connect again and leave only portal:read ticked",
+    );
+  yield* Console.log("Connected, without portal:manage");
+  yield* Console.log("The relay can't show whether portal:call was left ticked");
 });
 
 const open = Effect.fn("relay.staging.open")(function* (url: string) {
@@ -199,7 +215,7 @@ if (import.meta.main) {
         returnLink: Prompt.run(
           Prompt.Password({
             message:
-              'Allow the Portal in the browser, with portal:call unticked. Then copy the address of "Return to T3 Code" and paste it here within 2 minutes',
+              'Untick portal:call and portal:manage, and allow only portal:read. Then copy the address of "Return to T3 Code" and paste it here within 2 minutes',
           }),
         ).pipe(
           Effect.mapError(() => refuse("Cancelled")),

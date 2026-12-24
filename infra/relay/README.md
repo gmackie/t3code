@@ -267,11 +267,13 @@ node scripts/gmacko-relay-staging-sign-in.ts connect --client-id "$OIDC_AUDIENCE
 ```
 
 1. Sign in to staging Nathan as the test person.
-2. On the Portal page, untick `portal:call` and allow the rest.
+2. On the Portal page, untick `portal:call` and `portal:manage`. Leave only `portal:read`, and allow it.
 3. Copy the address of the "Return to T3 Code" link and paste it into the terminal within 2 minutes.
 
-`status` and `disconnect` take the same option and sign in again first. The relay's
-`OIDC_ALLOWED_SUBJECT` must be the test person's Nathan ID, so that nobody else can use it.
+`status` and `disconnect` take the same option and sign in again first. `connect` and `status` fail
+if the sign-in holds `portal:manage`. They can't see `portal:call`, so check that one yourself.
+
+The relay's `OIDC_ALLOWED_SUBJECT` must be the test person's Nathan ID, so that nobody else can use it.
 
 ### Deployment CI
 

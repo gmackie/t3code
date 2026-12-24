@@ -25,6 +25,7 @@ const attempt = Effect.fnUntraced(
       readonly page?: string;
       readonly pasted?: string;
       readonly access?: string;
+      readonly manage?: boolean;
     } = {},
   ) {
     const sent: Array<string> = [];
@@ -42,10 +43,30 @@ const attempt = Effect.fnUntraced(
         }
         assert.strictEqual(url.href, "https://relay-stg.gmac.io/v1/client/gmacko-portal");
         assert.strictEqual(request.headers.authorization, `Bearer h.${claims}.s`);
-        const payload = JSON.parse(body) as { action: string };
+        const payload = JSON.parse(body) as { action: string; input?: unknown };
         sent.push(payload.action);
         if (payload.action === "begin")
           return reply({ version: null, authorizationUrl: change.page ?? portalPage });
+        if (payload.action === "manage") {
+          assert.deepStrictEqual(payload.input, {
+            endpoint: "https://relay-portal-stg.gmac.io/mcp",
+            action: "status",
+          });
+          const can = change.manage ?? false;
+          return reply({
+            version,
+            portal: {
+              endpoint: "https://relay-portal-stg.gmac.io/mcp",
+              connections: [],
+              environments: [],
+              grants: [],
+              activity: [],
+              canManageConnections: can,
+              canManageEnvironments: false,
+              canRevoke: can,
+            },
+          });
+        }
         if (payload.action === "finish") version = "v1";
         if (payload.action === "disconnect") version = null;
         return reply({ version, ...(version ? { access: change.access ?? "active" } : {}) });
@@ -81,11 +102,17 @@ const attempt = Effect.fnUntraced(
 it.effect("connects, reports and disconnects the staging test person", () =>
   Effect.gen(function* () {
     const connected = yield* attempt("connect");
-    assert.deepStrictEqual(connected.sent, ["token", "begin", "finish", "status"]);
+    assert.deepStrictEqual(connected.sent, ["token", "begin", "finish", "status", "manage"]);
     assert.isTrue(connected.ok && connected.connected);
     assert.include(connected.shown, "test@example.test");
+    assert.include(connected.shown, "untick portal:call and portal:manage");
     assert.isTrue((yield* attempt("status")).ok);
     assert.isFalse((yield* attempt("status", { access: "restricted" })).ok);
+    for (const action of ["connect", "status"] as const) {
+      const managing = yield* attempt(action, { manage: true });
+      assert.isFalse(managing.ok);
+      assert.include(managing.shown, "portal:manage");
+    }
     const gone = yield* attempt("disconnect");
     assert.deepStrictEqual(gone.sent, ["token", "status", "disconnect"]);
     assert.isTrue(gone.ok && !gone.connected);
