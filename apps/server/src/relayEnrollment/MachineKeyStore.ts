@@ -1,3 +1,5 @@
+import * as NodeModule from "node:module";
+
 import { RelayEnrollmentError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -29,6 +31,9 @@ export class MachineKeyStore extends Context.Service<
 
 const unavailable = () => new RelayEnrollmentError({ reason: "storage" });
 
+// The binding stays external; single-executables resolve packages on disk only through require.
+const requireForKeyring = NodeModule.createRequire(import.meta.url);
+
 const makeNative = Effect.sync(() => {
   const entry = <A>(
     kid: string,
@@ -37,7 +42,9 @@ const makeNative = Effect.sync(() => {
     Effect.tryPromise({
       // Loaded on first use: the binding is native and most servers never enroll.
       try: async () => {
-        const { AsyncEntry } = await import("@napi-rs/keyring");
+        const { AsyncEntry } = requireForKeyring(
+          "@napi-rs/keyring",
+        ) as typeof import("@napi-rs/keyring");
         return use(new AsyncEntry(SERVICE, kid));
       },
       catch: unavailable,
