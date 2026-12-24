@@ -52,6 +52,7 @@
     "./semver": "./src/semver.ts",
     "./Net": "./src/Net.ts",
     "./DrainableWorker": "./src/DrainableWorker.ts",
+    "./historyMirrorCrypto": "./src/historyMirrorCrypto.ts",
     "./KeyedCoalescingWorker": "./src/KeyedCoalescingWorker.ts",
     "./KeyedLock": "./src/KeyedLock.ts",
     "./Quiescence": "./src/Quiescence.ts",

@@ -1,0 +1,137 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import { EnvironmentId, type HistoryMirrorBatch } from "@t3tools/contracts";
+import {
+  importHistoryMirrorKey,
+  openHistoryMirrorContent,
+} from "@t3tools/shared/historyMirrorCrypto";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as HistoryMirrorPublisher from "./HistoryMirrorPublisher.ts";
+
+const environmentId = EnvironmentId.make("environment-1");
+
+const mirror = { batches: [] as Array<HistoryMirrorBatch>, acknowledged: 0, failing: false };
+
+const layerTest = HistoryMirrorPublisher.layer.pipe(
+  Layer.provide(
+    Layer.succeed(HistoryMirrorPublisher.HistoryMirrorSink, {
+      acknowledgedSequence: Effect.sync(() => mirror.acknowledged),
+      upload: (batch) =>
+        Effect.suspend(() => {
+          if (mirror.failing) {
+            return Effect.fail(
+              new HistoryMirrorPublisher.HistoryMirrorSinkError({ cause: "down" }),
+            );
+          }
+          mirror.batches.push(batch);
+          mirror.acknowledged = batch.throughSequence;
+          return Effect.void;
+        }),
+    }),
+  ),
+  Layer.provide(
+    Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+      getEnvironmentId: Effect.succeed(environmentId),
+    }),
+  ),
+  Layer.provideMerge(ServerSecretStore.layer),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-history-mirror-" })),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+it.effect("publishes changed rows once, sealed, and keeps output the host later prunes", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const publisher = yield* HistoryMirrorPublisher.HistoryMirrorPublisher;
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    let version = 0;
+    const event = (type: string, payload: Record<string, unknown>) => {
+      version += 1;
+      return sql`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
+          actor_kind, payload_json, metadata_json, application_event_version
+        ) VALUES (
+          ${`event-${version}`}, 'thread', 'thread-1', ${version}, ${type},
+          '2026-01-01T00:00:00.000Z', 'system', ${JSON.stringify(payload)}, '{}', 2
+        )`;
+    };
+    const item = { id: "item-1", ordinal: 3, type: "command_execution", output: "secret output" };
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_turn_items (
+        turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json
+      ) VALUES (
+        'item-1', 'thread-1', 3, 'command_execution', 'completed',
+        '2026-01-01T00:00:00.000Z', ${JSON.stringify(item)}
+      )`;
+    yield* event("turn-item.updated", item);
+    yield* event("turn-item.updated", item);
+
+    mirror.failing = true;
+    assert.isTrue(Result.isFailure(yield* Effect.result(publisher.publishPending)));
+    mirror.failing = false;
+    assert.strictEqual(yield* publisher.publishPending, 2);
+
+    const records = mirror.batches.flatMap((batch) => batch.records);
+    assert.deepStrictEqual(
+      records.map((record) => [record.kind, record.id, record.revision, record.ordinal]),
+      [["turn-item", "item-1", 2, 3]],
+    );
+    const key = yield* secrets
+      .getOrCreateRandom("history-mirror-key", 32)
+      .pipe(Effect.flatMap((bytes) => Effect.promise(() => importHistoryMirrorKey(bytes))));
+    const record = records[0]!;
+    const open = (identity: typeof record) =>
+      Effect.tryPromise({
+        try: () => openHistoryMirrorContent(key, environmentId, identity, record.sealed!),
+        catch: () => "unreadable" as const,
+      });
+    assert.deepStrictEqual(JSON.parse(yield* open(record)), {
+      id: "item-1",
+      ordinal: 3,
+      type: "command_execution",
+      outputOmitted: true,
+    });
+    assert.isTrue(Result.isFailure(yield* Effect.result(open({ ...record, id: "item-2" }))));
+
+    // Host retention deletes the step; a later publish must not remove it from the mirror.
+    yield* sql`DELETE FROM orchestration_v2_projection_turn_items`;
+    yield* event("turn-item.updated", item);
+    // A deleted thread is removed.
+    yield* event("thread.deleted", { id: "thread-1" });
+    mirror.batches.length = 0;
+    assert.strictEqual(yield* publisher.publishPending, 4);
+    assert.deepStrictEqual(
+      mirror.batches.flatMap((batch) => batch.records),
+      [
+        {
+          kind: "thread",
+          id: "thread-1",
+          threadId: record.threadId,
+          revision: 4,
+          ordinal: null,
+          sealed: null,
+        },
+      ],
+    );
+
+    // Changes the mirror never saw may be gone, so it must not move past them.
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_metadata
+        (projection_name, schema_version, last_sequence, updated_at)
+      VALUES ('event-log-pruned-through', 1, 9, '2026-01-01T00:00:00.000Z')`;
+    const behind = yield* Effect.flip(publisher.publishPending);
+    assert.strictEqual(behind._tag, "HistoryMirrorBackfillRequiredError");
+    assert.strictEqual(mirror.acknowledged, 4);
+  }).pipe(Effect.provide(layerTest)),
+);
