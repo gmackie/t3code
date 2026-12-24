@@ -10,7 +10,10 @@ vi.mock("~/env", () => ({
 }));
 vi.mock("~/previewStateStore", () => ({ isPreviewSupportedInRuntime: () => state.desktop }));
 vi.mock("~/rpc/atomRegistry", () => ({ appAtomRegistry: { get: () => null } }));
-vi.mock("~/state/primaryEnvironment", () => ({ primaryEnvironmentIdAtom: {} }));
+vi.mock("~/state/primaryEnvironment", () => ({
+  localEnvironmentIdAtom: {},
+  primaryEnvironmentIdAtom: {},
+}));
 vi.mock("~/state/entities", () => ({
   readEnvironmentSupportsServerBrowser: () => false,
   useEnvironmentSupportsServerBrowser: () => false,

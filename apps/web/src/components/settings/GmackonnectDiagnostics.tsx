@@ -15,7 +15,7 @@ import {
   type PeerLinkSummary,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { msg, useGT, useMessages } from "gt-react";
+import { getMessages, msg, useGT, useMessages } from "gt-react";
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
@@ -31,7 +31,7 @@ import { useOidcDiagnostics } from "~/cloud/NathanAuthShell";
 import { oidcPublicConfig, resolveCloudPublicConfig } from "~/cloud/publicConfig";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { m as resolveMessage } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { peerLinkEnvironment, useLinkThroughRoutes } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
@@ -65,7 +65,7 @@ async function runHttpProbe(url: string, label: string): Promise<HttpProbeResult
         ok: false,
         status: response.status,
         durationMs,
-        detail: resolveMessage(
+        detail: (await getMessages())(
           msg`${{ label: label }} returned HTTP ${{ status: response.status }}`,
         ),
         checkedAt,
@@ -76,7 +76,7 @@ async function runHttpProbe(url: string, label: string): Promise<HttpProbeResult
       ok: true,
       status: response.status,
       durationMs,
-      detail: resolveMessage(
+      detail: (await getMessages())(
         msg`HTTP ${{ status: response.status }} · ${{ duration: durationMs }}ms`,
       ),
       checkedAt,
@@ -91,25 +91,25 @@ async function runHttpProbe(url: string, label: string): Promise<HttpProbeResult
       detail:
         error instanceof Error
           ? error.message
-          : resolveMessage(msg`Failed to reach ${{ label: label }}`),
+          : (await getMessages())(msg`Failed to reach ${{ label: label }}`),
       checkedAt,
     };
   }
 }
 
-function formatExpirySummary(expiresAtEpochMs: number | null): string {
-  if (expiresAtEpochMs === null) return resolveMessage(msg("Not signed in"));
+function formatExpirySummary(expiresAtEpochMs: number | null, resolve: MessageResolver): string {
+  if (expiresAtEpochMs === null) return resolve(msg("Not signed in"));
   const remainingSec = Math.round((expiresAtEpochMs - Date.now()) / 1_000);
   const time = new Date(expiresAtEpochMs).toLocaleTimeString();
-  if (remainingSec <= 0) return resolveMessage(msg`Expired (${{ time: time }})`);
+  if (remainingSec <= 0) return resolve(msg`Expired (${{ time: time }})`);
   const mins = Math.floor(remainingSec / 60);
   if (mins >= 60) {
     const hrs = Math.floor(mins / 60);
-    return resolveMessage(
+    return resolve(
       msg`Valid for ~${{ hours: hrs }}h ${{ minutes: mins % 60 }}m (until ${{ time: time }})`,
     );
   }
-  return resolveMessage(msg`Valid for ~${{ minutes: mins }}m (until ${{ time: time }})`);
+  return resolve(msg`Valid for ~${{ minutes: mins }}m (until ${{ time: time }})`);
 }
 
 function StatusPill(props: { readonly ok: boolean | null; readonly label: string }) {
@@ -172,9 +172,7 @@ export function GmackonnectDiagnostics({
       setHostLinkError(null);
     } else if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
-      setHostLinkError(
-        thrownErrorMessage(failure, resolveMessage) ?? gt`Could not read host link state.`,
-      );
+      setHostLinkError(thrownErrorMessage(failure, m) ?? gt`Could not read host link state.`);
     }
   };
 
@@ -227,8 +225,7 @@ export function GmackonnectDiagnostics({
         toastManager.add({
           type: "error",
           title: gt`Recovery failed`,
-          description:
-            thrownErrorMessage(failure, resolveMessage) ?? gt`Could not run recovery action.`,
+          description: thrownErrorMessage(failure, m) ?? gt`Could not run recovery action.`,
         });
       }
     } finally {
@@ -314,7 +311,7 @@ export function GmackonnectDiagnostics({
           type: "error",
           title: gt`Could not update peer routes`,
           description:
-            thrownErrorMessage(failure, resolveMessage) ??
+            thrownErrorMessage(failure, m) ??
             gt`None of the candidate addresses answered as ${{ label: link.label }}.`,
         });
       }
@@ -423,7 +420,7 @@ export function GmackonnectDiagnostics({
           title={gt`id.gmac.io sign-in session`}
           description={
             oidc.isSignedIn
-              ? gt`${{ account: oidc.email ?? oidc.userId ?? gt`Signed in` }} · ${{ expiry: formatExpirySummary(oidc.expiresAtEpochMs) }} · Refresh token: ${{ refresh: oidc.hasRefreshToken ? gt`present` : gt`missing` }}`
+              ? gt`${{ account: oidc.email ?? oidc.userId ?? gt`Signed in` }} · ${{ expiry: formatExpirySummary(oidc.expiresAtEpochMs, m) }} · Refresh token: ${{ refresh: oidc.hasRefreshToken ? gt`present` : gt`missing` }}`
               : gt`Signed out · Client: ${{ clientId: oidc.clientId }} · Redirect: ${{ redirectUri: oidc.redirectUri }}`
           }
           status={

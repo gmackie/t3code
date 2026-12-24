@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { relayEnrollmentProblem } from "./relayEnrollment.ts";
 
@@ -73,7 +73,7 @@ export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Pr
     const reply = await send(input).catch((error: unknown) => ({ error }));
     if ("error" in reply) {
       // The machine explains a write it did not send. Any other failure may have hidden its answer.
-      const explained = relayEnrollmentProblem(reply.error, mFallback) !== null;
+      const explained = relayEnrollmentProblem(reply.error, mSource) !== null;
       const lost = input.action === "confirm" && !explained;
       return publish({ phase: lost ? "unknown" : "failed", error: reply.error, ...known });
     }

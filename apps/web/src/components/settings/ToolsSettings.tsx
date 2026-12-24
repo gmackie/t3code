@@ -1,6 +1,5 @@
 import { plural, part } from "gt-react";
-import { msg, useGT } from "gt-react";
-import { m } from "~/i18n/messages";
+import { msg, useGT, useMessages } from "gt-react";
 import {
   AuthProvidersManageScope,
   requiredScopesForServerSettingsPatch,
@@ -66,7 +65,7 @@ import {
   type SkillRow,
   type ToolsTab,
   withSkillDisabled,
-} from "./toolsSettings.logic";
+} from "./scopedTools.logic";
 import { useScopedSettings, useScopedSettingsWriteAllowed } from "./useScopedSettings";
 
 const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
@@ -115,6 +114,7 @@ type ToolsSettingsSnapshot = NonNullable<
 >["settings"];
 
 function usePersistToolsPatch() {
+  const m = useMessages();
   const targets = useToolsTargets();
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: "update tools",
@@ -244,6 +244,7 @@ export function ToolsSettings({
   readonly tab?: ToolsTab;
   readonly onTabChange: (tab: ToolsTab) => void;
 }) {
+  const m = useMessages();
   const selectTab = onTabChange;
   const persist = usePersistToolsPatch();
   const { search, scope } = useSettingsScope();
@@ -293,6 +294,7 @@ export function ToolsSettings({
 }
 
 function SkillsPanel({ persist }: { readonly persist: ReturnType<typeof usePersistToolsPatch> }) {
+  const m = useMessages();
   const { scope, target } = useSettingsScope();
   const environmentId = target?.environmentId ?? null;
   const searchableSetting = useSearchableSetting();
@@ -468,6 +470,7 @@ function SkillSettingsRow({
   readonly canWrite: boolean;
   readonly onChange: (enabled: boolean) => void;
 }) {
+  const m = useMessages();
   const lockedOff = row.disabledByProvider;
   return (
     <SettingsRow
@@ -534,6 +537,7 @@ function McpServersPanel({
   readonly pluginsOnly?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { scope, target, connectedEnvironments } = useSettingsScope();
   const searchableSetting = useSearchableSetting();
   const targets = useToolsTargets();
@@ -962,6 +966,7 @@ function McpServerSettingsRow({
   readonly onRemove?: () => void;
   readonly onReset?: () => void;
 }) {
+  const m = useMessages();
   const transport = row.config.transport;
   return (
     <SettingsRow

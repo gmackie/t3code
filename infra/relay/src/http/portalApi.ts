@@ -1,4 +1,4 @@
-import type { GmackoPortalInput } from "@t3tools/contracts";
+import type { GmackoPortalInput } from "@t3tools/contracts/agentTools";
 import {
   RelayApi,
   RelayPortalTool,

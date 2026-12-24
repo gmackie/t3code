@@ -92,11 +92,14 @@ export function useReviewCommentSelectionController(input: {
     }
 
     if (
-      !appendReviewCommentToDraft({
-        environmentId,
-        threadId,
-        draft: reviewCommentComposerDraft(activeCommentTarget, ""),
-      })
+      !appendReviewCommentToDraft(
+        {
+          environmentId,
+          threadId,
+          draft: reviewCommentComposerDraft(activeCommentTarget, ""),
+        },
+        messages,
+      )
     ) {
       return;
     }

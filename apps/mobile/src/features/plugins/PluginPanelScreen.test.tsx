@@ -126,7 +126,10 @@ vi.mock("../../state/assets", () => ({
   }),
 }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { subscribe: vi.fn() } }));
-vi.mock("../../state/entities", () => ({ useThreadShell: () => null }));
+vi.mock("../../state/entities", () => ({
+  useEnvironmentPreviewTunnelOff: () => false,
+  useThreadShell: () => null,
+}));
 vi.mock("../../state/orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("../../state/thread-outbox", () => ({ enqueueThreadOutboxMessage: vi.fn() }));
 vi.mock("../../lib/attachmentDownload", () => ({ shareGeneratedAttachment: vi.fn() }));

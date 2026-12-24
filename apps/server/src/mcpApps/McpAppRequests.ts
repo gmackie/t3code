@@ -73,10 +73,10 @@ export class McpAppRequests extends Context.Service<
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const utf8 = new TextEncoder();
 
-const readOnlyHint = (tool: ProviderAdapter.ProviderAdapterV2McpTool) =>
+const readOnlyHint = (tool: ProviderAdapter.ProviderAdapterMcpTool) =>
   Predicate.isObject(tool.annotations) && tool.annotations.readOnlyHint === true;
 
-const toolTitle = (tool: ProviderAdapter.ProviderAdapterV2McpTool) =>
+const toolTitle = (tool: ProviderAdapter.ProviderAdapterMcpTool) =>
   Predicate.isObject(tool.annotations) && typeof tool.annotations.title === "string"
     ? tool.annotations.title
     : undefined;
@@ -92,7 +92,7 @@ type Source = ThreadItemSource | PluginPanelSource;
 /** One app's MCP server, reached through a provider session or T3's own pool. */
 interface AppServer {
   readonly listTools: Effect.Effect<
-    ReadonlyArray<ProviderAdapter.ProviderAdapterV2McpTool>,
+    ReadonlyArray<ProviderAdapter.ProviderAdapterMcpTool>,
     McpAppRequestError
   >;
   readonly callTool: (
@@ -128,7 +128,7 @@ const make = Effect.gen(function* () {
       ...(cause === undefined ? {} : { cause }),
     });
   const adapterFailure =
-    (source: { readonly threadId: ThreadId }) => (cause: ProviderAdapter.ProviderAdapterV2Error) =>
+    (source: { readonly threadId: ThreadId }) => (cause: ProviderAdapter.ProviderAdapterError) =>
       fail(
         source,
         cause._tag === "ProviderAdapterSessionStoppedError" ? "session-stopped" : "request-failed",
@@ -166,7 +166,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError((cause) => fail(input, "request-failed", cause))),
     );
     if (runtime === undefined) return yield* fail(input, "session-stopped");
-    const mcpApps: ProviderAdapter.ProviderAdapterV2McpApps | undefined = runtime.mcpApps;
+    const mcpApps: ProviderAdapter.ProviderAdapterMcpApps | undefined = runtime.mcpApps;
     if (mcpApps === undefined) return yield* fail(input, "provider-unsupported");
     const adapterFailed = Effect.mapError(adapterFailure(input));
     return {

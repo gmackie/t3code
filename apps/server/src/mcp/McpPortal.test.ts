@@ -55,7 +55,7 @@ const scope: McpThreadInvocationScope = {
   client: undefined,
 };
 
-const makeRelayLayer = (secrets: ReadonlyMap<string, string>) =>
+const makeRelayLayer = (secrets: Map<string, string>) =>
   GmackoPortalRelay.layer.pipe(
     Layer.provide([
       FetchHttpClient.layer,
@@ -66,9 +66,18 @@ const makeRelayLayer = (secrets: ReadonlyMap<string, string>) =>
               new TextEncoder().encode(text),
             ),
           ),
-        set: () => Effect.die("unexpected secret write"),
-        create: () => Effect.die("unexpected secret creation"),
-        remove: () => Effect.die("unexpected secret removal"),
+        set: (name, value) =>
+          Effect.sync(() => {
+            secrets.set(name, new TextDecoder().decode(value));
+          }),
+        create: (name, value) =>
+          Effect.sync(() => {
+            secrets.set(name, new TextDecoder().decode(value));
+          }),
+        remove: (name) =>
+          Effect.sync(() => {
+            secrets.delete(name);
+          }),
         getOrCreateRandom: () => Effect.die("unexpected secret generation"),
       }),
       Layer.succeed(ManagedEndpointRuntime.CloudManagedEndpointRuntime, {
@@ -80,6 +89,7 @@ const makeRelayLayer = (secrets: ReadonlyMap<string, string>) =>
         requestRecovery: () => Effect.void,
         restartConnector: () => Effect.succeed(false),
         tunnelConnected: Stream.empty,
+        tunnelWanted: Stream.empty,
       }),
       Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
         getEnvironmentId: Effect.succeed(scope.environmentId),

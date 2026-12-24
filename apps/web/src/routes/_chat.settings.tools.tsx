@@ -1,7 +1,7 @@
 import { createFileRoute, redirect, retainSearchParams } from "@tanstack/react-router";
 
 import { ToolsSettings } from "../components/settings/ToolsSettings";
-import { validateToolsSearch } from "../components/settings/toolsSettings.logic";
+import { validateToolsSearch } from "../components/settings/scopedTools.logic";
 
 function SettingsToolsRoute() {
   const { tab } = Route.useSearch();

@@ -1,4 +1,4 @@
-import { msg, mFallback as m } from "gt-i18n";
+import { msg, mSource as m } from "gt-i18n";
 /**
  * What every client shows while an environment signs in to ForgeGraph. The server runs the device
  * flow and keeps the token, so web, mobile and the command palette only describe where it stands

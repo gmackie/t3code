@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -28,8 +29,16 @@ vi.mock("../../state/session", () => ({ environmentSession: { sessionStateAtom: 
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: () => ({ data: null, error: null, isPending: false }),
 }));
+vi.mock("../../state/preferences", async () => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  return {
+    mobilePreferencesAtom: Atom.make(AsyncResult.success({})),
+    saveMobilePreferences: Atom.fn(() => Effect.void),
+  };
+});
+vi.mock("../../state/vcs", () => ({ vcsEnvironment: {} }));
 vi.mock("../../state/presentation", () => ({
-  useEnvironmentPresentation: () => ({ isReady: true }),
+  useEnvironmentConnection: () => ({ isReady: true, connection: null }),
 }));
 vi.mock("../../state/use-thread-detail", () => ({
   useSelectedThreadProjection: () => ({

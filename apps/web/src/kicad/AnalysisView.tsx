@@ -1,5 +1,4 @@
-import { m } from "~/i18n/messages";
-import { msg, useMessages } from "gt-react";
+import { msg, useMessages, type Msg } from "gt-react";
 /* eslint-disable react/iframe-missing-sandbox -- The explicitly configured dashboard needs its web origin for its own API requests. */
 import { Clipboard, Download, ExternalLink, FlaskConical, Gauge, Link2 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -17,22 +16,22 @@ export type AnalysisViewProps = {
 
 type NumberField = Exclude<keyof AntennaSpecForm, "backend" | "secondBandEnabled">;
 
-const fields: { key: NumberField; label: string; unit: string; step?: string }[] = [
-  { key: "boardWidthMm", label: m(msg("Board width")), unit: "mm" },
-  { key: "boardHeightMm", label: m(msg("Board height")), unit: "mm" },
-  { key: "radiatorWidthMm", label: m(msg("Radiator width")), unit: "mm" },
-  { key: "radiatorLengthMm", label: m(msg("Radiator length")), unit: "mm" },
-  { key: "feedXmm", label: m(msg("Feed X")), unit: "mm" },
-  { key: "feedYmm", label: m(msg("Feed Y")), unit: "mm" },
-  { key: "groundXmm", label: m(msg("Ground X")), unit: "mm" },
-  { key: "groundYmm", label: m(msg("Ground Y")), unit: "mm" },
-  { key: "lowerMhz", label: m(msg("Band start")), unit: "MHz" },
-  { key: "upperMhz", label: m(msg("Band end")), unit: "MHz" },
-  { key: "samples", label: m(msg("Frequency samples")), unit: "count", step: "1" },
-  { key: "targetDb", label: m(msg("S11 target")), unit: "dB" },
-  { key: "maxSteps", label: m(msg("Max steps")), unit: "count", step: "1" },
-  { key: "lowerMhz2", label: m(msg("Band 2 start")), unit: "MHz" },
-  { key: "upperMhz2", label: m(msg("Band 2 end")), unit: "MHz" },
+const fields: { key: NumberField; label: string | Msg; unit: string; step?: string }[] = [
+  { key: "boardWidthMm", label: msg("Board width"), unit: "mm" },
+  { key: "boardHeightMm", label: msg("Board height"), unit: "mm" },
+  { key: "radiatorWidthMm", label: msg("Radiator width"), unit: "mm" },
+  { key: "radiatorLengthMm", label: msg("Radiator length"), unit: "mm" },
+  { key: "feedXmm", label: msg("Feed X"), unit: "mm" },
+  { key: "feedYmm", label: msg("Feed Y"), unit: "mm" },
+  { key: "groundXmm", label: msg("Ground X"), unit: "mm" },
+  { key: "groundYmm", label: msg("Ground Y"), unit: "mm" },
+  { key: "lowerMhz", label: msg("Band start"), unit: "MHz" },
+  { key: "upperMhz", label: msg("Band end"), unit: "MHz" },
+  { key: "samples", label: msg("Frequency samples"), unit: "count", step: "1" },
+  { key: "targetDb", label: msg("S11 target"), unit: "dB" },
+  { key: "maxSteps", label: msg("Max steps"), unit: "count", step: "1" },
+  { key: "lowerMhz2", label: msg("Band 2 start"), unit: "MHz" },
+  { key: "upperMhz2", label: msg("Band 2 end"), unit: "MHz" },
 ];
 
 function validDashboardUrl(value: string | undefined): value is string {
@@ -114,10 +113,10 @@ export function AnalysisView({ workspace, dashboardUrl }: AnalysisViewProps) {
           <div className="grid grid-cols-2 gap-2">
             {fields.map(({ key, label, unit, step }) => (
               <label key={key} className="min-w-0 text-xs">
-                <span className="mb-1 block text-muted-foreground">{label}</span>
+                <span className="mb-1 block text-muted-foreground">{m(label)}</span>
                 <span className="flex items-center gap-1 rounded border border-border px-2">
                   <input
-                    aria-label={label}
+                    aria-label={m(label)}
                     type="number"
                     step={step ?? "any"}
                     value={form[key]}

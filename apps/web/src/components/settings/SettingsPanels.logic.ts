@@ -22,13 +22,13 @@ import {
 } from "@t3tools/shared/backgroundActivitySettings";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export const DESKTOP_UPDATE_CHANNEL_OPTIONS = [
-  { value: "latest", label: m(msg("Stable")) },
-  { value: "nightly", label: m(msg("Nightly")) },
+  { value: "latest", label: msg("Stable") },
+  { value: "nightly", label: msg("Nightly") },
   { value: "gmacko", label: "GMACKO" },
 ] as const satisfies ReadonlyArray<{
   readonly value: DesktopUpdateChannel;
@@ -104,7 +104,7 @@ type TypographySettings = Pick<
 
 export function getChangedTypographySettingLabels(
   settings: TypographySettings,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string[] {
   return [
     ...(settings.fontFamilySans !== DEFAULT_UNIFIED_SETTINGS.fontFamilySans ||
@@ -158,7 +158,7 @@ function isSamePreviewViewport(
 
 export function getChangedBrowserSettingLabels(
   settings: BrowserDefaultSettings,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string[] {
   return [
     ...(isSamePreviewViewport(

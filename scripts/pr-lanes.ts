@@ -127,7 +127,7 @@ const agentToolsPaths = [
   "apps/server/src/orchestration-v2/Adapters/**",
   "apps/web/src/components/settings/ToolsSettings.tsx",
   "apps/web/src/components/settings/McpServerDialog.tsx",
-  "apps/web/src/components/settings/toolsSettings.logic.ts",
+  "apps/web/src/components/settings/scopedTools.logic.ts",
   "apps/web/src/components/chat/useComposerMenuItems.ts",
   "apps/mobile/src/features/threads/use-composer-command-menu.ts",
   ...dependencies,
@@ -272,7 +272,7 @@ export const lanes: ReadonlyArray<Lane> = [
     paths: agentToolsPaths,
     commands: [
       {
-        run: "pnpm exec vp test run packages/shared/src/projectSettings.test.ts packages/shared/src/serverSettings.test.ts packages/contracts/src/settings.test.ts apps/server/src/auth/RpcAuthorization.test.ts apps/server/src/mcp/McpRemoteAuth.test.ts apps/server/src/mcp/mcpRemoteAuthHttp.test.ts apps/server/src/mcp/resolveAgentTools.test.ts apps/server/src/serverSettings.test.ts apps/server/src/orchestration-v2/ProviderSessionManager.test.ts apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.test.ts",
+        run: "pnpm exec vp test run packages/shared/src/projectSettings.test.ts packages/shared/src/serverSettings.test.ts packages/contracts/src/settings.test.ts apps/server/src/auth/RpcAuthorization.test.ts apps/server/src/mcp/McpRemoteAuth.test.ts apps/server/src/mcp/mcpRemoteAuthHttp.test.ts apps/server/src/mcp/resolveAgentTools.test.ts apps/server/src/serverSettings.test.ts apps/server/src/orchestration-v2/ProviderSessionManager.test.ts apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts apps/server/src/orchestration-v2/Adapters/OpenCode2Adapter.test.ts apps/server/src/orchestration-v2/Adapters/AcpAdapter.test.ts apps/server/src/orchestration-v2/Adapters/AntigravityAdapter.test.ts",
       },
       typecheck("packages/contracts"),
       typecheck("packages/shared"),
@@ -306,7 +306,7 @@ export const lanes: ReadonlyArray<Lane> = [
     commands: [
       {
         cwd: "apps/web",
-        run: "pnpm exec vp test run src/components/settings/toolsSettings.logic.test.ts src/components/settings/settingsSearch.test.ts",
+        run: "pnpm exec vp test run src/components/settings/scopedTools.logic.test.ts src/components/settings/settingsSearch.test.ts",
       },
       typecheck("apps/web"),
       {
@@ -318,10 +318,10 @@ export const lanes: ReadonlyArray<Lane> = [
       typecheck("packages/client-runtime"),
       // Lint from the root: oxlint resolves the repo's local plugin relative to it.
       {
-        run: "pnpm exec effect-tsgo vp lint apps/web/src/components/settings/ToolsSettings.tsx apps/web/src/components/settings/McpServerDialog.tsx apps/web/src/components/settings/McpOAuthSignIn.tsx apps/web/src/components/settings/toolsSettings.logic.ts",
+        run: "pnpm exec effect-tsgo vp lint apps/web/src/components/settings/ToolsSettings.tsx apps/web/src/components/settings/McpServerDialog.tsx apps/web/src/components/settings/McpOAuthSignIn.tsx apps/web/src/components/settings/scopedTools.logic.ts",
       },
       {
-        run: "pnpm exec vp fmt --check apps/web/src/components/settings/ToolsSettings.tsx apps/web/src/components/settings/McpServerDialog.tsx apps/web/src/components/settings/McpOAuthSignIn.tsx apps/web/src/components/settings/toolsSettings.logic.ts",
+        run: "pnpm exec vp fmt --check apps/web/src/components/settings/ToolsSettings.tsx apps/web/src/components/settings/McpServerDialog.tsx apps/web/src/components/settings/McpOAuthSignIn.tsx apps/web/src/components/settings/scopedTools.logic.ts",
       },
     ],
   },
@@ -351,7 +351,7 @@ export const lanes: ReadonlyArray<Lane> = [
       "apps/server/src/coordination/**",
       "apps/server/src/mcp/toolkits/coordination/**",
       "apps/server/src/persistence/Migrations.ts",
-      "apps/server/src/persistence/Migrations/078_BobExecutionAdmission.ts",
+      "apps/server/src/persistence/Migrations/181_BobExecutionAdmission.ts",
       "apps/web/src/components/coordination/**",
       "apps/web/src/state/bobCoordination.ts",
       "apps/web/src/rightPanelStore*",
@@ -369,7 +369,7 @@ export const lanes: ReadonlyArray<Lane> = [
       { run: "node scripts/sync-bob-contract.mjs --check" },
       // Admission, receipts and project-scoped management.
       {
-        run: "pnpm exec vp test run packages/contracts/src/bobCoordination.test.ts apps/server/src/coordination apps/server/src/mcp/toolkits/core.test.ts apps/server/src/mcp/toolkits/coordination apps/server/src/persistence/Migrations/055_OrchestrationV2.test.ts apps/server/src/persistence/Migrations/059_BoundedShellLookups.test.ts apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
+        run: "pnpm exec vp test run packages/contracts/src/bobCoordination.test.ts apps/server/src/coordination apps/server/src/mcp/toolkits/core.test.ts apps/server/src/mcp/toolkits/coordination apps/server/src/persistence/Migrations/055_OrchestrationV2.application-event-source.test.ts apps/server/src/persistence/Migrations/059_BoundedShellLookups.test.ts apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
       },
       // The Work panel store.
       { cwd: "apps/web", run: "pnpm exec vp test run src/rightPanelStore.test.ts --project unit" },
@@ -396,11 +396,11 @@ export const lanes: ReadonlyArray<Lane> = [
       typecheck("apps/web"),
       {
         cwd: "apps/web",
-        run: "pnpm exec effect-tsgo vp lint src/previewStateStore.ts src/previewRevealHydration.test.ts src/components/preview/useServerPreviewReveal.ts src/components/preview/useServerPreviewReveal.browser.test.tsx",
+        run: "pnpm exec effect-tsgo vp lint src/previewStateStore.ts src/previewRevealHydration.test.ts",
       },
       {
         cwd: "apps/web",
-        run: "pnpm exec vp fmt --check src/components/ChatView.tsx src/previewStateStore.ts src/previewRevealHydration.test.ts src/components/preview/useServerPreviewReveal.ts src/components/preview/useServerPreviewReveal.browser.test.tsx",
+        run: "pnpm exec vp fmt --check src/components/ChatView.tsx src/previewStateStore.ts src/previewRevealHydration.test.ts",
       },
     ],
   },
@@ -590,7 +590,7 @@ exit 1`,
     paths: mcpPluginsPaths,
     commands: [
       {
-        run: "pnpm exec vp test run apps/server/src/mcp apps/server/src/mcpApps apps/server/src/plugins/McpPlugins.test.ts apps/server/src/peer apps/server/src/ws.test.ts apps/server/src/auth/RpcAuthorization.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
+        run: "pnpm exec vp test run apps/server/src/mcp apps/server/src/mcpApps apps/server/src/plugins/McpPlugins.test.ts apps/server/src/peer apps/server/src/ws.test.ts apps/server/src/auth/RpcAuthorization.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts",
       },
       { run: "pnpm exec vp test run packages/contracts/src" },
       typecheck("packages/contracts"),
@@ -656,7 +656,7 @@ exit 1`,
     id: "network-family",
     paths: [
       "apps/server/src/networkFamilyAutoselection*.ts",
-      "apps/server/src/cli/server.ts",
+      "apps/server/src/cli/serverCommand.ts",
       ...dependencies,
     ],
     commands: [
@@ -666,10 +666,10 @@ exit 1`,
       },
       typecheck("apps/server"),
       {
-        run: "pnpm exec effect-tsgo vp lint apps/server/src/networkFamilyAutoselection.ts apps/server/src/networkFamilyAutoselection.test.ts apps/server/src/cli/server.ts",
+        run: "pnpm exec effect-tsgo vp lint apps/server/src/networkFamilyAutoselection.ts apps/server/src/networkFamilyAutoselection.test.ts apps/server/src/cli/serverCommand.ts",
       },
       {
-        run: "pnpm exec vp fmt --check apps/server/src/networkFamilyAutoselection.ts apps/server/src/networkFamilyAutoselection.test.ts apps/server/src/cli/server.ts",
+        run: "pnpm exec vp fmt --check apps/server/src/networkFamilyAutoselection.ts apps/server/src/networkFamilyAutoselection.test.ts apps/server/src/cli/serverCommand.ts",
       },
     ],
   },

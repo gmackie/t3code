@@ -33,8 +33,8 @@ export function RoutingBadge({
 
   const decision = latestRoutingDecision(useRoutingThreadHistory(environmentId, threadId));
   if (decision === null) return null;
-  const advice = formatRoutingAdvice(decision.advice);
-  const summary = formatRoutingDecision(decision);
+  const advice = formatRoutingAdvice(decision.advice, m);
+  const summary = formatRoutingDecision(decision, m);
 
   return (
     <Popover>
@@ -112,6 +112,7 @@ export function ServedModelTag({
   readonly start: string;
   readonly end: string | null;
 }) {
+  const m = useMessages();
   const decisions = servedDecisions(useRoutingThreadHistory(environmentId, threadId), start, end);
   const label = formatServedModels(decisions);
   if (label === null) return null;
@@ -128,7 +129,7 @@ export function ServedModelTag({
       <TooltipPopup className="max-w-sm text-left whitespace-normal">
         <ul className="flex flex-col gap-1">
           {decisions.map((decision) => (
-            <li key={decision.requestId}>{formatRoutingDecision(decision)}</li>
+            <li key={decision.requestId}>{formatRoutingDecision(decision, m)}</li>
           ))}
         </ul>
       </TooltipPopup>
