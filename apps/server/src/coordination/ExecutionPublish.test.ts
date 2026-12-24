@@ -40,8 +40,17 @@ const fixture = Effect.gen(function* () {
   const base = yield* git(["rev-parse", "HEAD"]);
   yield* git(["checkout", "-q", "-b", BRANCH]);
   const forge: Forge = { existing: null, createFails: false, created: [] };
+  // The developer's own git identity must not stand in for the host's.
+  const isolated: ProcessRunner.ProcessRunner["Service"] = {
+    ...process,
+    run: (input) =>
+      process.run({
+        ...input,
+        env: { ...input.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+      }),
+  };
   const port = Publish.ExecutionPublishPort.of({
-    git: Publish.runGit(process),
+    git: Publish.runGit(isolated),
     findOpenPullRequest: () => Effect.sync(() => forge.existing),
     defaultBranch: () => Effect.succeed("main"),
     createPullRequest: (input) =>
@@ -90,6 +99,7 @@ describe("ExecutionPublish", () => {
       assert.equal(yield* remoteHead, head);
       assert.equal(yield* git(["log", "-1", "--format=%B"]), "Publish the work\n\nRefs: BOB-82");
       assert.equal(yield* git(["show", "--name-only", "--format=", "HEAD"]), "work.txt");
+      assert.equal(yield* git(["log", "-1", "--format=%an"]), "Test");
       assert.include(yield* git(["status", "--porcelain"]), "?? .env.local");
       assert.equal(forge.created.length, 1);
       assert.equal(forge.created[0]!.baseBranch, "main");
@@ -97,6 +107,25 @@ describe("ExecutionPublish", () => {
       assert.equal(forge.created[0]!.title, "WIP: Publish the work");
       assert.include(forge.created[0]!.body, "- It is published");
       assert.include(forge.created[0]!.body, "Refs: BOB-82");
+    }).pipe(Effect.scoped, Effect.provide(live)),
+  );
+
+  it.effect("commits with T3's identity when the host's git has none", () =>
+    Effect.gen(function* () {
+      const { fs, cwd, git, publish } = yield* fixture;
+      yield* git(["config", "--unset", "user.name"]);
+      yield* git(["config", "--unset", "user.email"]);
+      // Keeps git from inventing an identity from the account, as it cannot on a bare host.
+      yield* git(["config", "user.useConfigOnly", "true"]);
+      yield* fs.writeFileString(`${cwd}/work.txt`, "work\n");
+
+      const result = yield* publish;
+
+      assert.equal(result.publishedHead?.commitSha, yield* git(["rev-parse", "HEAD"]));
+      assert.equal(
+        yield* git(["log", "-1", "--format=%an <%ae> %cn <%ce>"]),
+        "T3 Code <t3code@users.noreply.github.com> T3 Code <t3code@users.noreply.github.com>",
+      );
     }).pipe(Effect.scoped, Effect.provide(live)),
   );
 
