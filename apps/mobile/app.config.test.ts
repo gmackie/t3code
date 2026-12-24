@@ -9,6 +9,7 @@ vi.mock("../../scripts/lib/public-config.ts", () => ({
   loadRepoEnv: () => ({
     APP_VARIANT: process.env.APP_VARIANT,
     SENTRY_DSN: process.env.SENTRY_DSN,
+    T3CODE_HOSTED_APP_URL: process.env.T3CODE_HOSTED_APP_URL,
     ...(process.env.APP_VARIANT === "proof"
       ? {
           EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_live_local",
@@ -54,6 +55,18 @@ it.each([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+
+it("adds a configured hosted app domain while keeping app.t3.codes recognized on gmacko builds", async () => {
+  vi.stubEnv("T3CODE_HOSTED_APP_URL", "https://t3.gmac.io");
+  const config = await loadConfig("gmacko");
+  expect(config.ios?.bundleIdentifier).toBe("com.gmacko.t3code");
+  expect(config.ios?.associatedDomains).toEqual(["applinks:app.t3.codes", "applinks:t3.gmac.io"]);
+  expect(config.android?.intentFilters?.[0]?.data).toEqual([
+    { scheme: "https", host: "app.t3.codes", pathPrefix: "/threads/" },
+    { scheme: "https", host: "t3.gmac.io", pathPrefix: "/threads/" },
+  ]);
+  expect(config.extra?.hostedAppUrl).toBe("https://t3.gmac.io");
 });
 
 const DEFAULT_SENTRY_DSN =

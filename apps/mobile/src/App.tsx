@@ -81,7 +81,7 @@ import {
   takeCachedAndroidNotificationPath,
 } from "./lib/appLinking";
 import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
-import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
+import { hasCloudPublicConfig, resolveHostedAppUrl } from "./features/cloud/publicConfig";
 import { WelcomeAfterSignOut } from "./features/connection/WelcomeRouteScreen";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
 import {
@@ -171,6 +171,7 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
   );
 }
 
+const hostedAppUrl = resolveHostedAppUrl();
 const appLinking = {
   prefixes: [
     Linking.createURL("/"),
@@ -179,6 +180,7 @@ const appLinking = {
     "t3code-preview://",
     "t3code-gmacko://",
     DEFAULT_HOSTED_APP_URL,
+    ...(hostedAppUrl === DEFAULT_HOSTED_APP_URL ? [] : [hostedAppUrl]),
   ],
   config: { initialRouteName: "Home" },
   filter: (url: string) => shouldHandleAppLink(url, hasCloudPublicConfig()),

@@ -699,6 +699,7 @@ jobs:
       T3CODE_OIDC_CLIENT_ID: ${{ needs.relay_public_config.outputs.oidc_client_id }}
       T3CODE_OIDC_REDIRECT_URI: ${{ needs.relay_public_config.outputs.oidc_redirect_uri }}
       T3CODE_RELAY_URL: ${{ needs.relay_public_config.outputs.relay_url }}
+      T3CODE_HOSTED_APP_URL: ${{ vars.T3CODE_HOSTED_APP_URL }}
       # This fork's Sentry projects (org gmacko-ventrues). DSNs are public ingest keys, not secrets.
       # The server, desktop and web builds bake them in; T3CODE_TELEMETRY_ENABLED=false, DO_NOT_TRACK=1
       # or a managed policy turns reporting off on an install. See docs/user/telemetry.md.
@@ -1024,6 +1025,7 @@ jobs:
       T3CODE_OIDC_CLIENT_ID: ${{ needs.relay_public_config.outputs.oidc_client_id }}
       T3CODE_OIDC_REDIRECT_URI: ${{ needs.relay_public_config.outputs.oidc_redirect_uri }}
       T3CODE_RELAY_URL: ${{ needs.relay_public_config.outputs.relay_url }}
+      T3CODE_HOSTED_APP_URL: ${{ vars.T3CODE_HOSTED_APP_URL }}
     steps:
       - name: Checkout lane
         timeout-minutes: 20
@@ -1240,6 +1242,7 @@ jobs:
       T3CODE_OIDC_CLIENT_ID: ${{ needs.relay_public_config.outputs.oidc_client_id }}
       T3CODE_OIDC_REDIRECT_URI: ${{ needs.relay_public_config.outputs.oidc_redirect_uri }}
       T3CODE_RELAY_URL: ${{ needs.relay_public_config.outputs.relay_url }}
+      T3CODE_HOSTED_APP_URL: ${{ vars.T3CODE_HOSTED_APP_URL }}
     steps:
       - name: Checkout lane
         timeout-minutes: 20

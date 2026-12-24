@@ -46,7 +46,7 @@ import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-rea
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
-import { MOBILE_APP_URL } from "../../branding";
+import { IS_GMACKO_BUILD, MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
@@ -1255,28 +1255,34 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
           </CollapsibleTrigger>
         </div>
         <CollapsiblePanel>
-          <div className="flex items-center gap-8 pt-2 pb-3 pl-8">
-            <ol className="min-w-0 flex-1 space-y-5">
-              <PhoneStep step={1}>
-                <p className="text-sm text-foreground">
-                  <T>Scan with your phone to get the app.</T>
-                </p>
-              </PhoneStep>
-              <PhoneStep step={2}>
-                <PhoneConnectLink environmentId={environmentId} />
-              </PhoneStep>
-            </ol>
-            {/* One code for both stores: the link opens the store that matches the phone. */}
-            <div className="shrink-0 rounded-lg bg-white p-1.5">
-              <QRCodeSvg
-                value={MOBILE_APP_URL}
-                size={124}
-                level="M"
-                marginSize={2}
-                title={gt`T3 Code app for iPhone and Android`}
-              />
+          {IS_GMACKO_BUILD ? (
+            <div className="pt-2 pb-3 pl-8">
+              <PhoneConnectLink environmentId={environmentId} />
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center gap-8 pt-2 pb-3 pl-8">
+              <ol className="min-w-0 flex-1 space-y-5">
+                <PhoneStep step={1}>
+                  <p className="text-sm text-foreground">
+                    <T>Scan with your phone to get the app.</T>
+                  </p>
+                </PhoneStep>
+                <PhoneStep step={2}>
+                  <PhoneConnectLink environmentId={environmentId} />
+                </PhoneStep>
+              </ol>
+              {/* One code for both stores: the link opens the store that matches the phone. */}
+              <div className="shrink-0 rounded-lg bg-white p-1.5">
+                <QRCodeSvg
+                  value={MOBILE_APP_URL}
+                  size={124}
+                  level="M"
+                  marginSize={2}
+                  title={gt`T3 Code app for iPhone and Android`}
+                />
+              </div>
+            </div>
+          )}
         </CollapsiblePanel>
       </Collapsible>
     </WelcomeSection>

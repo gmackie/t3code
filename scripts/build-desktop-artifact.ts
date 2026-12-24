@@ -2793,7 +2793,8 @@ export function isDesktopPreviewVersion(version: string): boolean {
 
 export function resolveDesktopWebAssetBrand(version: string): WebAssetBrand {
   const channel = resolveDesktopUpdateChannel(version);
-  return resolveWebAssetBrandForChannel(channel === "gmacko" ? "latest" : channel);
+  if (channel === "gmacko") return "gmacko";
+  return resolveWebAssetBrandForChannel(channel);
 }
 
 export function resolveDesktopBuildIconAssets(version: string): DesktopBuildIconAssets {

@@ -30,6 +30,12 @@ export const APP_DISPLAY_NAME =
   injectedDesktopAppBranding?.displayName ??
   formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
-export const DESKTOP_DOWNLOAD_URL = "https://t3.codes/download";
+export const IS_GMACKO_BUILD =
+  APP_STAGE_LABEL === "Gmacko" ||
+  /-gmacko\.\d+$/.test(APP_VERSION) ||
+  Boolean(import.meta.env.VITE_T3CODE_OIDC_ISSUER?.trim());
+export const DESKTOP_DOWNLOAD_URL = IS_GMACKO_BUILD
+  ? "https://github.com/gmackie/t3code/releases"
+  : "https://t3.codes/download";
 // Redirects to the App Store or Google Play to match the phone that opens it.
 export const MOBILE_APP_URL = "https://t3.codes/mobile";
