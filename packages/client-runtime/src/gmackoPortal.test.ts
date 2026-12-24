@@ -212,14 +212,14 @@ describe("Relay release tracker", () => {
     await tracker.request();
     await tracker.confirm();
     expect(tracker.snapshot()).toMatchObject({ phase: "failed", view });
-    expect(releasePresentation(tracker.snapshot(), mFallback).canRequest).toBe(true);
+    expect(releasePresentation(tracker.snapshot(), mSource).canRequest).toBe(true);
 
     // Unless the plan was already requested, which asking again can't get past.
     answer = new RelayEnrollmentError({ reason: "alreadyRequested" });
     await tracker.request();
     await tracker.confirm();
     expect(tracker.snapshot()).toMatchObject({ phase: "failed", view });
-    expect(releasePresentation(tracker.snapshot(), mFallback).canRequest).toBe(false);
+    expect(releasePresentation(tracker.snapshot(), mSource).canRequest).toBe(false);
 
     // Or it says an earlier copy was already sent.
     await tracker.lookup(view.mergeSha);
@@ -318,7 +318,7 @@ describe("Relay release tracker", () => {
     });
     const production = { ...pending, stage: "production" } as const;
     expect(
-      releasePresentation({ phase: "ready", view: production }, mFallback).review!.help,
+      releasePresentation({ phase: "ready", view: production }, mSource).review!.help,
     ).not.toContain("Staging");
     await tracker.copyReviewId((id) => copied.push(id));
     expect(copied).toEqual([reviewRequestId]);
