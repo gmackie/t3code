@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import {
   GMACKO_PORTAL_NAME,
@@ -21,6 +22,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { GmackoPortalAccount } from "./GmackoPortalAccount";
 import { GmackoPortalSection } from "./GmackoPortalSection";
+import { OfflineRelease } from "./GmackoRelease";
 
 export function SettingsGmackoPortalRouteScreen() {
   const gt = useGT();
@@ -59,6 +61,7 @@ export function SettingsGmackoPortalRouteScreen() {
           ) : undefined
         }
         className="flex-1"
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         contentContainerClassName="gap-6 px-5 pt-4"
@@ -104,6 +107,8 @@ export function SettingsGmackoPortalRouteScreen() {
                 />
                 {open ? (
                   <GmackoPortalSection environmentId={environmentId} config={serverConfig} inline />
+                ) : !online && expanded === environmentId ? (
+                  <OfflineRelease environmentId={environmentId} inline />
                 ) : null}
               </Fragment>
             );

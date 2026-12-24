@@ -206,14 +206,20 @@ export function ToggleRow(props: {
   return disabled ? body : <Pressable onPress={() => props.onChange(!on)}>{body}</Pressable>;
 }
 
+/** A second tap this soon is part of a double tap, not an answer to what the first one showed. */
+const DOUBLE_TAP_MS = 600;
+
 /**
  * A row for an action that changes or deletes something. alpha.17 has no alert host, so the first
- * tap arms it and the second runs it.
+ * tap arms it and a later one runs it. A `message` is shown while it is armed.
  */
 export function ConfirmRow(props: {
   readonly icon: string;
   readonly title: string;
   readonly confirmTitle: string;
+  readonly message?: string;
+  /** The caller already shows a Cancel row. */
+  readonly cancelElsewhere?: boolean;
   readonly detail?: string;
   readonly disabled?: boolean;
   readonly destructive?: boolean;
@@ -245,11 +251,13 @@ export function ConfirmRow(props: {
         {armed ? props.confirmTitle : props.title}
       </Text>
       {armed ? (
-        <Pressable onPress={() => setArmed(false)}>
-          <Text fontSize={15} color={theme.secondary}>
-            {m(msg("Cancel"))}
-          </Text>
-        </Pressable>
+        props.cancelElsewhere === true ? null : (
+          <Pressable onPress={disarm}>
+            <Text fontSize={15} color={theme.secondary}>
+              {m(msg("Cancel"))}
+            </Text>
+          </Pressable>
+        )
       ) : props.detail === undefined ? null : (
         <Text fontSize={15} color={theme.secondary}>
           {props.detail}

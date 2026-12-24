@@ -3,7 +3,7 @@ import { AuthEnvironmentMaintainScope, sessionGrantsScope } from "@t3tools/contr
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { View } from "nitro-ui-renderer";
@@ -17,8 +17,8 @@ import { useTheme } from "../../ui/theme.ts";
 import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { ProvidersSection, RoutesSection, ServerUpdateSection } from "./EnvironmentSections.tsx";
 import { ConnectionEnvironmentRow, setEnvironmentPinned } from "./EnvironmentRows.tsx";
-import { RelayAccessSection } from "./RelayAccessSection.tsx";
-import { GmackoReleaseSection } from "./GmackoRelease.tsx";
+import { RelayAccessSection, useRelayAccess } from "./RelayAccessSection.tsx";
+import { GmackoReleaseSection, useGmackoRelease } from "./GmackoRelease.tsx";
 
 /** apps/mobile's environment detail page: connection, routes, T3 Code updates and providers. */
 export function EnvironmentScreen() {
@@ -29,6 +29,8 @@ export function EnvironmentScreen() {
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
   const sessionResult = useAtomValue(environmentSession.sessionStateAtom(environmentId));
   const [expanded, setExpanded] = useState(false);
+  const relayAccess = useRelayAccess(environmentId);
+  const release = useGmackoRelease(environmentId);
 
   if (presentation === null) {
     return (
@@ -66,8 +68,17 @@ export function EnvironmentScreen() {
             )
           : m(msg("This connection does not have permission to manage the environment."));
 
+  // An answer changes the section's height, which would otherwise leave a warning off screen.
+  // What was already known when the page opened leaves it at the top.
+  const scrollTo = useMemo(() => {
+    const { phase } = release.state;
+    return phase === "idle" || phase === "invalid" || phase === "loading"
+      ? null
+      : { key: "release" };
+  }, [release.state]);
+
   return (
-    <SettingsPage>
+    <SettingsPage lazy scrollTo={scrollTo}>
       <GroupedSection title={m(msg("Connection"))}>
         <ConnectionEnvironmentRow
           presentation={presentation}
@@ -93,8 +104,17 @@ export function EnvironmentScreen() {
       {presentation.serverConfig !== null && !outdated ? (
         <ProvidersSection environmentId={environmentId} />
       ) : null}
-      {connected && !outdated ? <RelayAccessSection environmentId={environmentId} /> : null}
-      {connected && !outdated ? <GmackoReleaseSection environmentId={environmentId} /> : null}
+      {connected && !outdated ? (
+        <RelayAccessSection environmentId={environmentId} access={relayAccess} />
+      ) : null}
+      {outdated ? null : (
+        <GmackoReleaseSection
+          key="release"
+          environmentId={environmentId}
+          release={release}
+          offline={!connected}
+        />
+      )}
     </SettingsPage>
   );
 }

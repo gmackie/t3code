@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createReleaseTracker, releasePresentation } from "@t3tools/client-runtime/gmacko-portal";
+import { releasePresentation, releaseTrackers } from "@t3tools/client-runtime/gmacko-portal";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -12,44 +12,73 @@ import { serverEnvironment } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { ActionRow, ConfirmRow, FieldRow, TextBlock } from "./controls.tsx";
 
-/** Hidden, like relay access, while the machine has no relay set up. */
-export function GmackoReleaseSection(props: { readonly environmentId: EnvironmentId }) {
+const releaseTracker = releaseTrackers(async (environmentId, input) => {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    serverEnvironment.gmackoRelease,
+    { environmentId, input },
+    { reportFailure: false },
+  );
+  return result._tag === "Success"
+    ? { value: result.value }
+    : { error: squashAtomCommandFailure(result) };
+});
+
+/** Owned by the page, not the section: the page's List recycles a row once it scrolls away. */
+export function useGmackoRelease(environmentId: EnvironmentId) {
+  const [text, setText] = useState("");
+  const tracker = releaseTracker(environmentId);
+  const state = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
+  return { text, setText, tracker, state };
+}
+
+type Release = ReturnType<typeof useGmackoRelease>;
+
+/** Hidden while the machine has no relay set up. Offline, it keeps showing what was last known. */
+export function GmackoReleaseSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly release: Release;
+  readonly offline: boolean;
+}) {
+  const m = useMessages();
   const allowed = useAtomValue(serverEnvironment.gmackoRelease.permissionAtom(props.environmentId));
   const relay = useAtomValue(
     serverEnvironment.relayEnrollment({ environmentId: props.environmentId, input: {} }),
   );
   const setUp = AsyncResult.getOrElse(relay, () => null) !== null;
-  return allowed && setUp ? (
-    <ReleaseSection key={props.environmentId} environmentId={props.environmentId} />
-  ) : null;
+  const { warning } = releasePresentation(props.release.state, m);
+  // A warning stays when relay access can't be read, because the request may have been sent.
+  const shown = props.offline
+    ? props.release.state.operationId !== undefined
+    : allowed && (setUp || warning);
+  return shown ? <ReleaseSection {...props.release} offline={props.offline} /> : null;
 }
 
-function ReleaseSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function ReleaseSection({
+  text,
+  setText,
+  tracker,
+  state,
+  offline,
+}: Release & { readonly offline: boolean }) {
   const m = useMessages();
-  const [text, setText] = useState("");
-  const [tracker] = useState(() =>
-    createReleaseTracker(async (input) => {
-      const result = await runAtomCommand(
-        appAtomRegistry,
-        serverEnvironment.gmackoRelease,
-        { environmentId, input },
-        { reportFailure: false },
-      );
-      return result._tag === "Success"
-        ? { value: result.value }
-        : { error: squashAtomCommandFailure(result) };
-    }),
-  );
-  const state = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
   const ui = releasePresentation(state, m);
+  const { operationId } = state;
   return (
     <GroupedSection title={ui.title} footer={ui.target}>
-      {state.operationId === undefined ? (
-        <FieldRow placeholder={ui.input} defaultValue="" onChange={setText} />
+      {operationId === undefined ? (
+        <FieldRow placeholder={ui.input} defaultValue={text} onChange={setText} />
       ) : (
-        <TextBlock title={ui.operation} lines={[state.operationId]} />
+        <TextBlock title={ui.operation} lines={[operationId]} />
       )}
-      {state.operationId === undefined ? (
+      {operationId === undefined ? null : (
+        <ActionRow
+          icon="doc.on.doc"
+          title={ui.copyOperation}
+          onPress={() => copyText(operationId)}
+        />
+      )}
+      {operationId === undefined ? (
         <ActionRow
           icon="magnifyingglass"
           title={ui.lookup}
@@ -58,7 +87,9 @@ function ReleaseSection({ environmentId }: { readonly environmentId: Environment
           onPress={() => void tracker.lookup(text)}
         />
       ) : null}
-      {ui.notice === null ? null : <TextBlock lines={[ui.notice]} />}
+      {ui.notice === null ? null : (
+        <TextBlock lines={[ui.notice]} {...(ui.warning ? { tone: "danger" as const } : {})} />
+      )}
       {ui.confirm ? <TextBlock title={ui.confirm.title} lines={[ui.confirm.note]} /> : null}
       {ui.confirm?.rows.map(([label, value]) => (
         <TextBlock key={label} title={label} lines={[value]} />
@@ -68,6 +99,8 @@ function ReleaseSection({ environmentId }: { readonly environmentId: Environment
           icon="checkmark.circle"
           title={ui.confirm.send}
           confirmTitle={ui.confirm.title}
+          disabled={offline}
+          cancelElsewhere
           onConfirm={() => void tracker.confirm()}
         />
       ) : null}
@@ -84,11 +117,11 @@ function ReleaseSection({ environmentId }: { readonly environmentId: Environment
         <ActionRow
           icon="doc.on.doc"
           title={ui.copy}
-          disabled={ui.busy}
+          disabled={ui.busy || offline}
           onPress={() => void tracker.copyReviewId(copyText)}
         />
       )}
-      {state.operationId === undefined || ui.confirm ? null : (
+      {operationId === undefined || ui.confirm || offline ? null : (
         <ActionRow
           icon="arrow.clockwise"
           title={ui.refresh}
@@ -96,12 +129,15 @@ function ReleaseSection({ environmentId }: { readonly environmentId: Environment
           onPress={() => void tracker.refresh()}
         />
       )}
-      {ui.canRequest ? (
+      {ui.canRequest && !offline ? (
         <ActionRow
           icon="checkmark.circle"
           title={ui.request}
           onPress={() => void tracker.request()}
         />
+      ) : null}
+      {ui.another !== null && !offline ? (
+        <ActionRow icon="magnifyingglass" title={ui.another} onPress={tracker.reset} />
       ) : null}
     </GroupedSection>
   );

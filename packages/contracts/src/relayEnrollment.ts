@@ -95,6 +95,7 @@ export const RelayEnrollmentFailure = Schema.Literals([
   "planFirst",
   "rollbackOff",
   "alreadySent",
+  "alreadyRequested",
   "confirmAgain",
   "writesOff",
 ]);

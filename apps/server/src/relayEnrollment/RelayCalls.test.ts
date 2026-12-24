@@ -638,10 +638,10 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
   it.effect("never signs a body Gatekeeper lists as refused", () =>
     Effect.gen(function* () {
       const t3 = yield* setup();
-      yield* t3.run({ action: "read", call: plan });
       expect(vectors.refusals).toHaveLength(13);
       const turnedAway: string[] = [];
       for (const { reason, body } of vectors.refusals) {
+        yield* t3.run({ action: "read", call: plan });
         // Ask for the same tool and values. T3 supplies everything else itself.
         const { tool, arguments: args } = JSON.parse(body).context;
         const call = { connection: "runway", tool: tool.replace("runway__", ""), arguments: args };
@@ -660,7 +660,34 @@ it.layer(Layer.merge(NodeServices.layer, NodeCryptoLayer.layer))("RelayCalls", (
         "a plan digest without its prefix",
         "a call ID in capitals",
       ]);
-      expect(t3.sent).toHaveLength(1 + 9);
+      expect(t3.sent).toHaveLength(13 + 9);
+    }),
+  );
+
+  it.effect("asks for one review of a release, however many clients still show its plan", () =>
+    Effect.gen(function* () {
+      const t3 = yield* setup();
+      const requests = () => t3.sent.filter(({ tool }) => tool === "relay_release_request").length;
+      yield* t3.run({ action: "read", call: plan });
+      const [first, second] = [yield* t3.confirm(request), yield* t3.confirm(request)];
+      t3.state.decision = "pending";
+      expect(yield* t3.run(first)).toMatchObject({ release: { decision: "pending" } });
+      expect(yield* t3.reason(second)).toBe("alreadyRequested");
+      expect(yield* t3.reason({ action: "prepare", call: request })).toBe("alreadyRequested");
+      // A plan read that Runway answered before the request, and that arrives after it.
+      t3.state.decision = "none";
+      expect(yield* t3.run({ action: "read", call: plan })).toMatchObject({ canRequest: false });
+      expect(yield* t3.reason({ action: "prepare", call: request })).toBe("alreadyRequested");
+      expect(requests()).toBe(1);
+
+      // Asked for elsewhere, and seen here only by checking its status.
+      const other = yield* setup();
+      yield* other.run({ action: "read", call: plan });
+      const click = yield* other.confirm(request);
+      other.state.decision = "approved";
+      yield* other.run({ action: "read", call: status });
+      expect(yield* other.reason(click)).toBe("alreadyRequested");
+      expect(other.sent.map(({ tool }) => tool)).not.toContain("relay_release_request");
     }),
   );
 

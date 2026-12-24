@@ -184,10 +184,11 @@ export function GmackoPortalSettings({
           ) : null
         }
       />
-      {canManage && (!config || (portal?.enabled && grant?.status === "connected")) ? (
+      {canManage ? (
         <GmackoRelease
           key={JSON.stringify([environmentId, portal])}
           environmentId={environmentId}
+          available={!config || (portal?.enabled === true && grant?.status === "connected")}
         />
       ) : null}
       {portal || portalOnly ? (

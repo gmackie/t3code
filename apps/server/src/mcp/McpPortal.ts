@@ -117,6 +117,8 @@ const RELAY_FAILURES: Partial<Record<RelayEnrollmentFailure | "pinned", string>>
   rollbackOff: "Rollback requests and relay_call_status are turned off in T3 Code.",
   alreadySent:
     "This write was already sent and its reply was lost. Its outcome is unknown. Do not send it again. Use relay_release_status.",
+  alreadyRequested:
+    "This release step was already requested or has moved on, so nothing was sent. Do not request it again. Use relay_release_status.",
   offline: "The Portal did not answer. Try the read again.",
   portalUnavailable: "The Portal could not confirm an answer. Try the read again.",
 };

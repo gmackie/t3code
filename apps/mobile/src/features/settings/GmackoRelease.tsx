@@ -1,46 +1,107 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createReleaseTracker, releasePresentation } from "@t3tools/client-runtime/gmacko-portal";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  GMACKO_PORTAL_NAME,
+  releasePresentation,
+  releaseTrackers,
+} from "@t3tools/client-runtime/gmacko-portal";
+import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
-import { useState, useSyncExternalStore } from "react";
-import { TextInput, View } from "react-native";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { AccessibilityInfo, TextInput, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { SettingsSection } from "./components/SettingsSection";
 
-/** Hidden, like relay access, while the machine has no relay set up. */
-export function GmackoRelease({ environmentId }: { readonly environmentId: EnvironmentId }) {
+const releaseTracker = releaseTrackers(async (environmentId, input) => {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    serverEnvironment.gmackoRelease,
+    { environmentId, input },
+    { reportFailure: false },
+  );
+  return result._tag === "Success"
+    ? { value: result.value }
+    : { error: squashAtomCommandFailure(result) };
+});
+
+/**
+ * Hidden, like relay access, while the machine has no relay set up or its Portal can't be used.
+ * A warning stays either way, because the request may have been sent.
+ */
+export function GmackoRelease({
+  environmentId,
+  available,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly available: boolean;
+}) {
+  const m = useMessages();
   const allowed = useAtomValue(serverEnvironment.gmackoRelease.permissionAtom(environmentId));
   const relay = useAtomValue(serverEnvironment.relayEnrollment({ environmentId, input: {} }));
   const setUp = AsyncResult.getOrElse(relay, () => null) !== null;
-  return allowed && setUp ? (
+  const tracker = releaseTracker(environmentId);
+  const { warning } = releasePresentation(
+    useSyncExternalStore(tracker.subscribe, tracker.snapshot),
+    m,
+  );
+  return allowed && (warning || (available && setUp)) ? (
     <ReleaseRows key={environmentId} environmentId={environmentId} />
   ) : null;
 }
 
-function ReleaseRows({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const m = useMessages();
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const command = useAtomCommand(serverEnvironment.gmackoRelease, { reportFailure: false });
-  const [tracker] = useState(() =>
-    createReleaseTracker(async (input) => {
-      const result = await command({ environmentId, input });
-      return result._tag === "Success"
-        ? { value: result.value }
-        : { error: squashAtomCommandFailure(result) };
-    }),
-  );
+/** What was last known about a release while its machine can't be reached. */
+export function OfflineRelease({
+  environmentId,
+  inline,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly inline?: boolean;
+}) {
+  const tracker = releaseTracker(environmentId);
   const state = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
+  if (state.operationId === undefined) return null;
+  const rows = <ReleaseRows key={environmentId} environmentId={environmentId} offline />;
+  return inline ? rows : <SettingsSection title={GMACKO_PORTAL_NAME}>{rows}</SettingsSection>;
+}
+
+function ReleaseRows({
+  environmentId,
+  offline = false,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly offline?: boolean;
+}) {
+  const m = useMessages();
+  const machine = useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry
+    .target.label;
+  const tracker = releaseTracker(environmentId);
+  const state = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
+  const [open, setOpen] = useState(state.phase !== "idle");
+  const [text, setText] = useState("");
   const ui = releasePresentation(state, m);
-  const { confirm } = ui;
+  const { confirm, announcement } = ui;
+  const { operationId } = state;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- announces a new result or warning to the screen reader
+  useEffect(() => {
+    if (open && announcement) AccessibilityInfo.announceForAccessibility(announcement);
+  }, [open, announcement]);
+  async function send() {
+    await tracker.confirm();
+    const sent = releasePresentation(tracker.snapshot(), m);
+    // The confirmation's rows are gone, which can leave the warning scrolled out of sight.
+    if (sent.warning && sent.notice) {
+      Dialog.alert([sent.title, machine].filter(Boolean).join(" · "), sent.notice);
+    }
+  }
   return (
     <>
       <ListActionRow
@@ -51,8 +112,15 @@ function ReleaseRows({ environmentId }: { readonly environmentId: EnvironmentId 
       />
       {open ? (
         <>
-          {state.operationId ? (
-            <ListRowLayout label={ui.operation} description={state.operationId} />
+          {operationId ? (
+            <>
+              <ListRowLayout label={ui.operation} description={operationId} />
+              <ListActionRow
+                icon="doc.on.doc"
+                label={ui.copyOperation}
+                onPress={() => copyTextWithHaptic(operationId)}
+              />
+            </>
           ) : (
             <>
               <View className="gap-2 px-4 pt-3">
@@ -81,9 +149,11 @@ function ReleaseRows({ environmentId }: { readonly environmentId: EnvironmentId 
           )}
           {ui.notice ? (
             <AppText
-              accessibilityLiveRegion="polite"
+              accessibilityRole={ui.warning ? "alert" : undefined}
               textRole="footnote"
-              className="px-4 py-2 text-foreground-muted"
+              className={
+                ui.warning ? "px-4 py-2 text-danger-foreground" : "px-4 py-2 text-foreground-muted"
+              }
             >
               {ui.notice}
             </AppText>
@@ -102,12 +172,13 @@ function ReleaseRows({ environmentId }: { readonly environmentId: EnvironmentId 
               <ListActionRow
                 icon="checkmark.circle"
                 label={confirm.send}
+                disabled={offline}
                 onPress={() =>
                   Dialog.confirm({
                     title: confirm.title,
                     message: confirm.rows.map(([label, value]) => `${label}: ${value}`).join("\n"),
                     confirmText: confirm.send,
-                    onConfirm: () => void tracker.confirm(),
+                    onConfirm: () => void send(),
                   })
                 }
               />
@@ -126,12 +197,12 @@ function ReleaseRows({ environmentId }: { readonly environmentId: EnvironmentId 
               <ListActionRow
                 icon="doc.on.doc"
                 label={ui.copy}
-                disabled={ui.busy}
+                disabled={ui.busy || offline}
                 onPress={() => void tracker.copyReviewId(copyTextWithHaptic)}
               />
             </>
           ) : null}
-          {state.operationId && !confirm ? (
+          {operationId && !confirm && !offline ? (
             <ListActionRow
               icon="arrow.clockwise"
               label={ui.refresh}
@@ -139,12 +210,15 @@ function ReleaseRows({ environmentId }: { readonly environmentId: EnvironmentId 
               onPress={() => void tracker.refresh()}
             />
           ) : null}
-          {ui.canRequest ? (
+          {ui.canRequest && !offline ? (
             <ListActionRow
               icon="checkmark.circle"
               label={ui.request}
               onPress={() => void tracker.request()}
             />
+          ) : null}
+          {ui.another && !offline ? (
+            <ListActionRow icon="magnifyingglass" label={ui.another} onPress={tracker.reset} />
           ) : null}
         </>
       ) : null}

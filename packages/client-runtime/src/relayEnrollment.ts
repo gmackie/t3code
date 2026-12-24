@@ -81,6 +81,9 @@ const problems: Record<RelayEnrollmentFailure, string> = {
   planFirst: msg("Look up the merge SHA on this machine first."),
   rollbackOff: msg("Rollback requests are off for now."),
   alreadySent: msg("This was already sent and its outcome is unknown. Check status later."),
+  alreadyRequested: msg(
+    "This release step was already requested or has moved on. Check status to see where it is.",
+  ),
   confirmAgain: msg("The confirmation expired. Request it again."),
   writesOff: msg(
     "This machine's setup asks for a write tool. Its key can be copied, so T3 Code allows read tools only.",
@@ -125,7 +128,7 @@ export function relayEnrollmentPresentation(state: NonNullable<RelayEnrollmentSt
         [m(msg("Can be renewed from")), time(active.renewFrom)],
         [m(msg("Tools")), active.tools.join(", ")],
         [
-          m(msg("Session")),
+          m(msg({ context: "signed relay session of a machine" })`Session`),
           active.sessionExpiresAt === null
             ? m(msg("None"))
             : m(msg`Open until ${{ time: time(active.sessionExpiresAt) }}`),

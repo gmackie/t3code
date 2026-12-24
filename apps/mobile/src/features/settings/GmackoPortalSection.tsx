@@ -231,8 +231,11 @@ function MachinePortal({ environmentId, config }: Machine) {
           onPress={() => setEditing(true)}
         />
       )}
-      {canManage && !editing && (!server || (portal?.enabled && connected)) ? (
-        <GmackoRelease environmentId={environmentId} />
+      {canManage && !editing ? (
+        <GmackoRelease
+          environmentId={environmentId}
+          available={!server || (portal?.enabled === true && connected)}
+        />
       ) : null}
       {!editing && (!conflict || portalOnly) ? (
         <SettingsSwitchRow
