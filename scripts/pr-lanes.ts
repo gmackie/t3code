@@ -251,6 +251,7 @@ export const lanes: ReadonlyArray<Lane> = [
     id: "lane-check",
     commands: [
       { run: "node --test scripts/nightly-conflict-session.test.mjs" },
+      { run: "node --test scripts/read-relay-client-config.test.mjs" },
       { run: "pnpm exec vp run --filter @t3tools/marketing typecheck" },
       { run: "pnpm exec vp fmt --check" },
       ...[...checkDirectories, `${remainingFiles} .`].map((paths) => ({
