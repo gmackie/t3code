@@ -62,6 +62,8 @@ const decodeRefusal = Schema.decodeUnknownOption(
   Schema.Struct({ outcome: Schema.Literal("refused") }),
   { onExcessProperty: "error" },
 );
+const canStillAsk = (view: GmackoReleaseView) =>
+  view.decision === "none" && view.execution === "planned" && view.delivery === "pending";
 const targetOf = (input: GmackoReleaseInput, operationId: string | null) =>
   input.tool === "relay_rollback_request"
     ? `rollback:${input.arguments.deploymentId}:${input.arguments.versionId}`
@@ -113,11 +115,23 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const rollbackEnabled = yield* RelayEnrollment.RollbackEnabled;
   const oneWriteAtATime = yield* Semaphore.make(1);
+  /** The last thing Runway said about each operation read here, by operation ID. */
   const plans = new Map<string, GmackoReleaseView>();
   const waiting = new Map<
     string,
     { readonly input: GmackoReleaseInput; readonly confirmation: GmackoRelayConfirmation }
   >();
+
+  const remember = (view: GmackoReleaseView, isPlan: boolean) => {
+    const known = plans.get(view.operationId);
+    // Only a plan a person or agent read can be requested.
+    if (!isPlan && !known) return;
+    if (isPlan) plans.delete(view.operationId);
+    // A decision is never taken back, so a reply without one was only late.
+    const late = known && known.decision !== "none" && view.decision === "none";
+    plans.set(view.operationId, late ? known : view);
+    if (plans.size > REMEMBERED_PLANS) plans.delete(plans.keys().next().value!);
+  };
 
   const uuid = random.uuidV4().pipe(Effect.mapError(() => fail("unavailable")));
   const loadSent = secrets.get(SENT_FILE).pipe(
@@ -305,11 +319,7 @@ const make = Effect.gen(function* () {
     const reply = yield* send(grant, input, () => Effect.void);
     const release = yield* releaseIn(grant, input, reply);
     if (release === undefined) return yield* explain(grant, reply);
-    if (input.tool === "relay_release_plan") {
-      plans.delete(release.planDigest);
-      plans.set(release.planDigest, release);
-      if (plans.size > REMEMBERED_PLANS) plans.delete(plans.keys().next().value!);
-    }
+    remember(release, input.tool === "relay_release_plan");
     const sent = (yield* loadSent).find((write) => write.operationId === release.operationId);
     // Runway saves a request only before its signature expires by Runway's clock, so only a reply
     // observed after that is final. This machine's clock never decides it.
@@ -332,9 +342,7 @@ const make = Effect.gen(function* () {
       canRequest:
         input.tool === "relay_release_plan" &&
         !unanswered &&
-        release.decision === "none" &&
-        release.execution === "planned" &&
-        release.delivery === "pending" &&
+        canStillAsk(plans.get(release.operationId) ?? release) &&
         grant.tools.includes("relay_release_request") &&
         grant.site.tools.relay_release_request !== undefined &&
         (yield* canWrite(grant, "relay_release_request")),
@@ -345,11 +353,12 @@ const make = Effect.gen(function* () {
     const { effect } = gmackoReleaseTools[input.tool];
     if (effect === "read") return yield* fail("confirmAgain");
     const grant = yield* allowed(input.tool);
-    const known =
-      input.tool === "relay_release_request" ? plans.get(input.arguments.planDigest) : undefined;
     const plan =
-      input.tool === "relay_release_request" && known?.leg === input.arguments.leg
-        ? known
+      input.tool === "relay_release_request"
+        ? [...plans.values()].findLast(
+            ({ planDigest, leg }) =>
+              planDigest === input.arguments.planDigest && leg === input.arguments.leg,
+          )
         : undefined;
     const operationId =
       input.tool === "relay_release_reconcile"
@@ -362,6 +371,7 @@ const make = Effect.gen(function* () {
     if ((yield* loadSent).some((write) => write.target === target)) {
       return yield* fail("alreadySent");
     }
+    if (plan && !canStillAsk(plan)) return yield* fail("alreadyRequested");
     const now = yield* Clock.currentTimeMillis;
     for (const [id, { confirmation }] of waiting) {
       if (confirmation.expiresAt <= now) waiting.delete(id);
@@ -396,6 +406,12 @@ const make = Effect.gen(function* () {
     if ((yield* loadSent).some((write) => write.target === target)) {
       return yield* fail("alreadySent");
     }
+    if (input.tool === "relay_release_request") {
+      // Another client or an agent may have asked since this was prepared.
+      const plan = plans.get(operationId ?? "");
+      if (!plan) return yield* fail("planFirst");
+      if (!canStillAsk(plan)) return yield* fail("alreadyRequested");
+    }
     let recorded: string | undefined;
     const reply = yield* send(grant, input, (sent) =>
       changeSent((writes) => [...writes, { ...sent, tool: input.tool, target, operationId }]).pipe(
@@ -411,7 +427,13 @@ const make = Effect.gen(function* () {
     if (release === undefined) {
       return { kind: "unknown", operationId, callId: recorded } satisfies GmackoReleaseCallResult;
     }
-    yield* forget(recorded);
+    // The answer is known, so a record that can't be cleared must not read as a write that failed.
+    yield* forget(recorded).pipe(Effect.ignore);
+    remember(release, false);
+    // Runway answered this request, so whatever it said, a new one needs a new look at the plan.
+    if (input.tool === "relay_release_request" && canStillAsk(release)) {
+      plans.delete(release.operationId);
+    }
     return {
       kind: "release",
       release,

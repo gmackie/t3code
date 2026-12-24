@@ -206,14 +206,20 @@ export function ToggleRow(props: {
   return disabled ? body : <Pressable onPress={() => props.onChange(!on)}>{body}</Pressable>;
 }
 
+/** A second tap this soon is part of a double tap, not an answer to what the first one showed. */
+const DOUBLE_TAP_MS = 600;
+
 /**
  * A row for an action that changes or deletes something. alpha.17 has no alert host, so the first
- * tap arms it and the second runs it.
+ * tap arms it and a later one runs it. A `message` is shown while it is armed.
  */
 export function ConfirmRow(props: {
   readonly icon: string;
   readonly title: string;
   readonly confirmTitle: string;
+  readonly message?: string;
+  /** The caller already shows a Cancel row. */
+  readonly cancelElsewhere?: boolean;
   readonly detail?: string;
   readonly disabled?: boolean;
   readonly destructive?: boolean;
@@ -223,8 +229,24 @@ export function ConfirmRow(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const [armed, setArmed] = useState(false);
-  if (props.disabled === true && armed) setArmed(false);
+  const [armedAt, setArmedAt] = useState<number | null>(null);
+  const [shownAt] = useState(() => Date.now());
+  const armed = armedAt !== null;
+  if (props.disabled === true && armed) setArmedAt(null);
+  const arm = () => {
+    // A tap this soon was meant for whatever this row replaced.
+    if (Date.now() - shownAt < DOUBLE_TAP_MS) return;
+    props.onArm?.();
+    setArmedAt(Date.now());
+  };
+  const disarm = () => {
+    if (armedAt !== null && Date.now() - armedAt >= DOUBLE_TAP_MS) setArmedAt(null);
+  };
+  const confirm = () => {
+    if (armedAt === null || Date.now() - armedAt < DOUBLE_TAP_MS) return;
+    setArmedAt(null);
+    props.onConfirm();
+  };
   const iconTint =
     props.disabled === true ? theme.tertiary : props.destructive ? theme.danger : theme.icon;
   const textTint =
@@ -245,11 +267,13 @@ export function ConfirmRow(props: {
         {armed ? props.confirmTitle : props.title}
       </Text>
       {armed ? (
-        <Pressable onPress={() => setArmed(false)}>
-          <Text fontSize={15} color={theme.secondary}>
-            {m(msg("Cancel"))}
-          </Text>
-        </Pressable>
+        props.cancelElsewhere === true ? null : (
+          <Pressable onPress={disarm}>
+            <Text fontSize={15} color={theme.secondary}>
+              {m(msg("Cancel"))}
+            </Text>
+          </Pressable>
+        )
       ) : props.detail === undefined ? null : (
         <Text fontSize={15} color={theme.secondary}>
           {props.detail}
@@ -258,21 +282,21 @@ export function ConfirmRow(props: {
     </View>
   );
   if (props.disabled === true) return content;
-  return (
-    <Pressable
-      onPress={() => {
-        if (!armed) {
-          props.onArm?.();
-          setArmed(true);
-          return;
-        }
-        setArmed(false);
-        props.onConfirm();
-      }}
-    >
-      {content}
-    </Pressable>
-  );
+  if (armed && props.message !== undefined) {
+    return (
+      <View>
+        <TextBlock title={props.confirmTitle} lines={[props.message]} />
+        <ActionRow icon="xmark" title={m(msg("Cancel"))} onPress={disarm} />
+        <ActionRow
+          icon={props.icon}
+          title={props.title}
+          destructive={props.destructive === true}
+          onPress={confirm}
+        />
+      </View>
+    );
+  }
+  return <Pressable onPress={() => (armed ? confirm() : arm())}>{content}</Pressable>;
 }
 
 /** An action row; `busy` swaps its title for progress text and ignores taps. */

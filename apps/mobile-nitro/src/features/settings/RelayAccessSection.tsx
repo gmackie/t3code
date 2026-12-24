@@ -26,26 +26,12 @@ const icons = {
   revoke: "trash",
 } as const satisfies Record<Exclude<RelayEnrollmentAction["action"], "saveRunway">, string>;
 
-/** This machine's own relay enrollment. Hidden while the machine has none configured. */
-export function RelayAccessSection(props: { readonly environmentId: EnvironmentId }) {
-  const { environmentId } = props;
+/** Owned by the page, like {@link useGmackoRelease}, so scrolling away keeps a failure and typed IDs. */
+export function useRelayAccess(environmentId: EnvironmentId) {
   const m = useMessages();
-  const result = useAtomValue(serverEnvironment.relayEnrollment({ environmentId, input: {} }));
-  const allowed = useAtomValue(serverEnvironment.relayEnrollmentAct.permissionAtom(environmentId));
   const [busy, setBusy] = useState<RelayEnrollmentAction["action"] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-
-  const state = AsyncResult.getOrElse(result, () => null);
-  if (state === null) {
-    const unreadable =
-      result._tag === "Failure" ? relayEnrollmentProblem(Cause.squash(result.cause), m) : null;
-    return unreadable === null ? null : (
-      <GroupedSection title={m(msg("Relay access"))}>
-        <TextBlock tone="danger" lines={[unreadable]} />
-      </GroupedSection>
-    );
-  }
-  const ui = relayEnrollmentPresentation(state, m);
+  const [draft, setDraft] = useState<Draft | null>(null);
 
   const run = async (input: RelayEnrollmentAction) => {
     setBusy(input.action);
@@ -62,8 +48,40 @@ export function RelayAccessSection(props: { readonly environmentId: EnvironmentI
         relayEnrollmentProblem(squashAtomCommandFailure(outcome), m) ??
           m(msg("The environment request failed.")),
       );
+    } else if (input.action === "saveRunway") {
+      setDraft(null);
     }
   };
+  return { busy, failed, draft, setDraft, run };
+}
+
+const EMPTY_DRAFT: Draft = { clientId: "", grantId: "" };
+
+type Draft = { readonly clientId: string; readonly grantId: string };
+type Access = ReturnType<typeof useRelayAccess>;
+
+/** This machine's own relay enrollment. Hidden while the machine has none configured. */
+export function RelayAccessSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly access: Access;
+}) {
+  const { environmentId } = props;
+  const { busy, failed, run } = props.access;
+  const m = useMessages();
+  const result = useAtomValue(serverEnvironment.relayEnrollment({ environmentId, input: {} }));
+  const allowed = useAtomValue(serverEnvironment.relayEnrollmentAct.permissionAtom(environmentId));
+
+  const state = AsyncResult.getOrElse(result, () => null);
+  if (state === null) {
+    const unreadable =
+      result._tag === "Failure" ? relayEnrollmentProblem(Cause.squash(result.cause), m) : null;
+    return unreadable === null ? null : (
+      <GroupedSection title={m(msg("Relay access"))}>
+        <TextBlock tone="danger" lines={[unreadable]} />
+      </GroupedSection>
+    );
+  }
+  const ui = relayEnrollmentPresentation(state, m);
 
   const problem = failed ?? ui.warning;
   return (
@@ -84,6 +102,7 @@ export function RelayAccessSection(props: { readonly environmentId: EnvironmentI
                 icon={icons[action]}
                 title={label}
                 confirmTitle={ui.confirmRevoke.title}
+                message={ui.confirmRevoke.message}
                 disabled={busy !== null}
                 destructive
                 onConfirm={() => void run({ action })}
@@ -100,28 +119,20 @@ export function RelayAccessSection(props: { readonly environmentId: EnvironmentI
             ),
           )
         : null}
-      {allowed ? (
-        <RunwayIds
-          key={ui.runway.saved}
-          ui={ui.runway}
-          busy={busy !== null}
-          save={(ids) => void run({ action: "saveRunway", ...ids })}
-        />
-      ) : null}
+      {allowed ? <RunwayIds ui={ui.runway} access={props.access} /> : null}
     </GroupedSection>
   );
 }
 
 function RunwayIds(props: {
   readonly ui: ReturnType<typeof relayEnrollmentPresentation>["runway"];
-  readonly busy: boolean;
-  readonly save: (ids: { readonly directClientId: string; readonly directGrantId: string }) => void;
+  readonly access: Access;
 }) {
-  const { ui, busy, save } = props;
-  const [editing, setEditing] = useState(ui.saved === null);
-  const [clientId, setClientId] = useState("");
-  const [grantId, setGrantId] = useState("");
-  if (!editing) {
+  const { ui, access } = props;
+  const { setDraft } = access;
+  const busy = access.busy !== null;
+  const draft = access.draft ?? (ui.saved === null ? EMPTY_DRAFT : null);
+  if (draft === null) {
     return (
       <>
         <TextBlock title={ui.title} lines={[ui.saved]} />
@@ -129,21 +140,33 @@ function RunwayIds(props: {
           icon="pencil"
           title={ui.change}
           disabled={busy}
-          onPress={() => setEditing(true)}
+          onPress={() => setDraft(EMPTY_DRAFT)}
         />
       </>
     );
   }
+  const change = (next: Partial<Draft>) =>
+    setDraft((current) => ({ ...(current ?? EMPTY_DRAFT), ...next }));
+  const directClientId = draft.clientId.trim();
+  const directGrantId = draft.grantId.trim();
   return (
     <>
       <TextBlock title={ui.title} lines={[ui.help]} />
-      <FieldRow placeholder={ui.clientLabel} defaultValue="" onChange={setClientId} />
-      <FieldRow placeholder={ui.grantLabel} defaultValue="" onChange={setGrantId} />
+      <FieldRow
+        placeholder={ui.clientLabel}
+        defaultValue={draft.clientId}
+        onChange={(clientId) => change({ clientId })}
+      />
+      <FieldRow
+        placeholder={ui.grantLabel}
+        defaultValue={draft.grantId}
+        onChange={(grantId) => change({ grantId })}
+      />
       <ActionRow
         icon="checkmark.circle"
         title={ui.save}
-        disabled={busy || !clientId.trim() || !grantId.trim()}
-        onPress={() => save({ directClientId: clientId.trim(), directGrantId: grantId.trim() })}
+        disabled={busy || !directClientId || !directGrantId}
+        onPress={() => void access.run({ action: "saveRunway", directClientId, directGrantId })}
       />
     </>
   );

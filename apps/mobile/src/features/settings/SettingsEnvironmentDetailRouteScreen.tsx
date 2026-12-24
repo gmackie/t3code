@@ -18,7 +18,7 @@ import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import { AsyncResult } from "effect/reactivity";
 import { useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -33,6 +33,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ConnectionEnvironmentRow } from "../connection/ConnectionEnvironmentRow";
 import { GmackoPortalSection } from "./GmackoPortalSection";
+import { OfflineRelease } from "./GmackoRelease";
 import { RelayAccessSection } from "./RelayAccessSection";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
@@ -212,6 +213,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   return (
     <SettingsScreen title={environment?.environmentLabel ?? gt`Environment`}>
       <ScreenScrollView
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         contentInsetAdjustmentBehavior="automatic"
         className="flex-1"
         contentContainerClassName="gap-6 px-5 pt-4"
@@ -281,6 +283,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
               </Text>
             ) : null}
             {notice ? <Text className="px-2 text-sm text-foreground-muted">{notice}</Text> : null}
+            {connected ? null : <OfflineRelease environmentId={environmentId} />}
             {config && !outdated ? (
               <>
                 <SettingsSection title="T3 Code">

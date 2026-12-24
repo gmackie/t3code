@@ -114,8 +114,9 @@ shared portal** removes shared access for all linked machines. Separate sign-ins
 Gatekeeper accounts stay in place.
 
 When Runway is available through the portal, **Relay release** in an environment's settings
-shows a staging release's decision, execution and delivery separately. Look up a merge SHA to
-inspect its plan, or enter an operation ID to follow the same release from another machine.
+shows a release's decision, execution and delivery separately, for the stage the machine is
+enrolled in. Look up a merge SHA to inspect its plan, or enter an operation ID to follow the same
+release from another machine. A production machine can only read releases, not request them.
 Reviewers decide in Gmacko, never in T3 Code. If a request's reply is lost, check its status
 instead of submitting it again. The release stays on hold until Runway access is verified for
 that environment.

@@ -6,8 +6,8 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, RelayEnrollmentAction } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
-import { TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import { AccessibilityInfo, Platform, TextInput, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
@@ -69,11 +69,7 @@ export function RelayAccessSection({ environmentId }: { readonly environmentId: 
           }
         />
       ) : null}
-      {problem ? (
-        <AppText accessibilityRole="alert" className="px-4 py-2 text-danger-foreground">
-          {problem}
-        </AppText>
-      ) : null}
+      {problem ? <Problem text={problem} /> : null}
       {ui.rows.map(([label, value]) => (
         <ListRowLayout key={label} label={label} description={value} />
       ))}
@@ -109,6 +105,22 @@ export function RelayAccessSection({ environmentId }: { readonly environmentId: 
         />
       ) : null}
     </SettingsSection>
+  );
+}
+
+function Problem({ text }: { readonly text: string }) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- announces the message to VoiceOver through AccessibilityInfo
+  useEffect(() => {
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(text);
+  }, [text]);
+  return (
+    <AppText
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      className="px-4 py-2 text-danger-foreground"
+    >
+      {text}
+    </AppText>
   );
 }
 

@@ -142,32 +142,35 @@ describe("Relay release tracker", () => {
   it("sends a request only after a person confirms what the machine will sign", async () => {
     const view = release("1");
     let answer: GmackoReleaseCallResult | Error = new Error("socket closed");
+    let readAnswer: GmackoReleaseCallResult | Error = new Error("offline");
     const { sent, tracker } = tracked((input) =>
       input.action === "lookup"
         ? found(view, true)
         : input.action === "confirm"
           ? answer
-          : {
-              kind: "confirm",
-              confirmation: {
-                id: "one",
-                tool: "relay_release_request",
-                effect: "write",
-                values: [
-                  { name: "planDigest", value: view.planDigest },
-                  { name: "leg", value: "upload" },
-                ],
-                operationId: view.operationId,
-                mergeSha: view.mergeSha,
-                machineId: "machine-1",
-                target: "gmacko-relay · staging",
-                revision: "f".repeat(64),
-                expiresAt: 1,
+          : input.action === "read"
+            ? readAnswer
+            : {
+                kind: "confirm",
+                confirmation: {
+                  id: "one",
+                  tool: "relay_release_request",
+                  effect: "write",
+                  values: [
+                    { name: "planDigest", value: view.planDigest },
+                    { name: "leg", value: "upload" },
+                  ],
+                  operationId: view.operationId,
+                  mergeSha: view.mergeSha,
+                  machineId: "machine-1",
+                  target: "gmacko-relay · staging",
+                  revision: "f".repeat(64),
+                  expiresAt: 1,
+                },
               },
-            },
     );
     await tracker.confirm();
-    await tracker.lookup(view.mergeSha);
+    await tracker.lookup(view.mergeSha.toUpperCase());
     await tracker.request();
     expect(sent).toEqual(["lookup", "prepare"]);
     const shown = releasePresentation(tracker.snapshot(), mSource).confirm!.rows.flat();
@@ -186,12 +189,44 @@ describe("Relay release tracker", () => {
     await tracker.confirm();
     expect(sent).toEqual(["lookup", "prepare", "confirm"]);
 
-    // The machine's own explanation means it sent nothing.
+    // A check that fails too settles nothing.
+    answer = new Error("offline");
+    await tracker.refresh();
+    expect(tracker.snapshot()).toMatchObject({ phase: "unknown", operationId: view.operationId });
+    // Nor does a conflicting answer, or a failed check after one.
+    readAnswer = found({ ...view, planDigest: `sha256:${"9".repeat(64)}` });
+    await tracker.refresh();
+    expect(tracker.snapshot()).toMatchObject({ phase: "stale", unsettled: true });
+    readAnswer = new Error("offline");
+    await tracker.refresh();
+    expect(tracker.snapshot()).toMatchObject({ phase: "unknown", operationId: view.operationId });
+    tracker.reset();
+    expect(tracker.snapshot()).toEqual({ phase: "idle" });
+    await tracker.lookup(view.operationId);
+    expect(tracker.snapshot().phase).toBe("unknown");
+    tracker.reset();
+
+    // The machine's own explanation means it sent nothing, so the plan can be requested again.
     answer = new RelayEnrollmentError({ reason: "confirmAgain" });
     await tracker.lookup(view.mergeSha);
     await tracker.request();
     await tracker.confirm();
-    expect(tracker.snapshot().phase).toBe("failed");
+    expect(tracker.snapshot()).toMatchObject({ phase: "failed", view });
+    expect(releasePresentation(tracker.snapshot(), mSource).canRequest).toBe(true);
+
+    // Unless the plan was already requested, which asking again can't get past.
+    answer = new RelayEnrollmentError({ reason: "alreadyRequested" });
+    await tracker.request();
+    await tracker.confirm();
+    expect(tracker.snapshot()).toMatchObject({ phase: "failed", view });
+    expect(releasePresentation(tracker.snapshot(), mSource).canRequest).toBe(false);
+
+    // Or it says an earlier copy was already sent.
+    await tracker.lookup(view.mergeSha);
+    answer = new RelayEnrollmentError({ reason: "alreadySent" });
+    await tracker.request();
+    await tracker.confirm();
+    expect(tracker.snapshot()).toMatchObject({ phase: "unknown", operationId: view.operationId });
   });
 
   it("shows unknown while the machine has an unanswered write, with no way to resend", async () => {
@@ -281,6 +316,10 @@ describe("Relay release tracker", () => {
       id: reviewRequestId,
       help: expect.stringContaining("Gmacko Staging"),
     });
+    const production = { ...pending, stage: "production" } as const;
+    expect(
+      releasePresentation({ phase: "ready", view: production }, mSource).review!.help,
+    ).not.toContain("Staging");
     await tracker.copyReviewId((id) => copied.push(id));
     expect(copied).toEqual([reviewRequestId]);
     current = { ...view, revision: 3, decision: "denied" };
@@ -289,5 +328,9 @@ describe("Relay release tracker", () => {
     current = pending;
     await tracker.refresh();
     expect(tracker.snapshot()).toEqual({ phase: "stale", operationId: view.operationId });
+    // A person can start over instead of staying stuck on the conflict.
+    tracker.reset();
+    await tracker.lookup(view.operationId);
+    expect(tracker.snapshot().phase).toBe("ready");
   });
 });

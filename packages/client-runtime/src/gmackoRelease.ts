@@ -1,17 +1,20 @@
 import {
+  type EnvironmentId,
   type GmackoRelayConfirmation,
   GmackoReleaseCallInput,
   type GmackoReleaseCallResult,
   type GmackoReleaseInput,
   GmackoReleaseView,
+  RelayEnrollmentError,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { mSource, msg, type M } from "gt-i18n";
+import { msg, type M } from "gt-i18n";
 
 import { relayEnrollmentProblem } from "./relayEnrollment.ts";
 
 const isInput = Schema.is(GmackoReleaseCallInput);
+const isExplained = Schema.is(RelayEnrollmentError);
 const equalViews = Schema.toEquivalence(GmackoReleaseView);
 /**
  * Whether two replies at one revision agree. Each read has its own time, and only a status reply
@@ -35,8 +38,19 @@ type Snapshot = {
   readonly error?: unknown;
   readonly nothingRequested?: boolean;
   readonly confirmation?: GmackoRelayConfirmation;
+  /** A write for this operation may have been sent, and no later answer has settled it. */
+  readonly unsettled?: true;
   readonly request?: Extract<GmackoReleaseInput, { tool: "relay_release_request" }>;
 };
+
+/** Refusals that asking again from the same plan can get past. */
+const passing = new Set<RelayEnrollmentError["reason"]>([
+  "confirmAgain",
+  "offline",
+  "portalUnavailable",
+  "storage",
+  "unavailable",
+]);
 
 type Reply = { readonly value: GmackoReleaseCallResult } | { readonly error: unknown };
 
@@ -61,9 +75,16 @@ export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Pr
   let state: Snapshot = { phase: "idle" };
   let latest: GmackoReleaseView | undefined;
   let asked: Snapshot = state;
+  const unsettled = new Set<string>();
   const listeners = new Set<() => void>();
   const publish = (next: Snapshot) => {
-    state = next;
+    const { operationId } = next;
+    if (operationId !== undefined) {
+      if (next.phase === "unknown") unsettled.add(operationId);
+      if (next.phase === "ready") unsettled.delete(operationId);
+    }
+    state =
+      operationId !== undefined && unsettled.has(operationId) ? { ...next, unsettled: true } : next;
     for (const change of listeners) change();
   };
   async function run(input: GmackoReleaseCallInput, operationId?: string) {
@@ -73,9 +94,19 @@ export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Pr
     const reply = await send(input).catch((error: unknown) => ({ error }));
     if ("error" in reply) {
       // The machine explains a write it did not send. Any other failure may have hidden its answer.
-      const explained = relayEnrollmentProblem(reply.error, mSource) !== null;
-      const lost = input.action === "confirm" && !explained;
-      return publish({ phase: lost ? "unknown" : "failed", error: reply.error, ...known });
+      const { error } = reply;
+      const explained = isExplained(error);
+      if (input.action === "confirm" || input.action === "prepare") {
+        const unknown = explained ? error.reason === "alreadySent" : input.action === "confirm";
+        if (unknown) return publish({ phase: "unknown", ...known });
+        // Nothing was sent, so the plan they were reading comes back.
+        const { request, ...plan } = asked;
+        const again = request && (!explained || passing.has(error.reason));
+        return publish({ ...plan, ...(again ? { request } : {}), phase: "failed", error });
+      }
+      // A failed check settles nothing, so an unknown outcome stays unknown.
+      const lost = operationId !== undefined && unsettled.has(operationId);
+      return publish({ phase: lost ? "unknown" : "failed", error, ...known });
     }
     const { value } = reply;
     if (value.kind === "unknown" || value.kind === "call") {
@@ -114,7 +145,9 @@ export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Pr
     });
   }
   const lookup = async (text: string) => {
-    const id = text.trim();
+    if (state.phase === "loading") return;
+    // Both IDs are lowercase, and a phone keyboard may capitalize them.
+    const id = text.trim().toLowerCase();
     const input = read(id);
     if (!input) return publish({ phase: "invalid" });
     await run(input, input.action === "read" ? id : undefined);
@@ -139,6 +172,15 @@ export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Pr
     cancel: () => {
       if (state.phase === "confirm") publish(asked);
     },
+    /**
+     * Back to the lookup field. The next answer starts afresh, so a conflicting status can't stick.
+     * A write that was never answered is still remembered.
+     */
+    reset: () => {
+      if (state.phase === "loading") return;
+      latest = undefined;
+      publish({ phase: "idle" });
+    },
     confirm: async () => {
       const { confirmation } = state;
       if (confirmation) {
@@ -154,6 +196,22 @@ export function createReleaseTracker(send: (input: GmackoReleaseCallInput) => Pr
       await refresh();
       if (listeners.size && state.view?.reviewRequestId === id) copy(id);
     },
+  };
+}
+
+/**
+ * One tracker per environment, kept outside the screen. Losing the connection takes the screen's
+ * rows away, and an unknown outcome must still be there afterwards.
+ */
+export function releaseTrackers(
+  send: (environmentId: EnvironmentId, input: GmackoReleaseCallInput) => Promise<Reply>,
+) {
+  const kept = new Map<EnvironmentId, ReturnType<typeof createReleaseTracker>>();
+  return (environmentId: EnvironmentId) => {
+    const tracker =
+      kept.get(environmentId) ?? createReleaseTracker((input) => send(environmentId, input));
+    kept.set(environmentId, tracker);
+    return tracker;
   };
 }
 
@@ -188,6 +246,47 @@ export function releasePresentation(state: Snapshot, m: M) {
   const ended =
     view?.decision === "denied" || view?.decision === "expired" || view?.execution === "failed";
   const checking = view?.leg === "rollback" && !view.compatible && !ended;
+  const problem =
+    state.error === undefined
+      ? null
+      : (relayEnrollmentProblem(state.error, m) ??
+        m(msg("This machine didn't answer. Check its connection and try again.")));
+  const notice =
+    state.phase === "failed"
+      ? problem
+      : state.phase !== "ready" && state.phase !== "confirm"
+        ? [
+            problem,
+            state.unsettled && state.phase !== "unknown" ? m(phases.unknown) : null,
+            m(phases[state.phase]),
+          ]
+            .filter((line) => line !== null)
+            .join("\n")
+        : state.nothingRequested
+          ? m(
+              msg(
+                "Runway reports that nothing was requested. Look up the merge SHA again to send a new request.",
+              ),
+            )
+          : checking
+            ? m(
+                msg(
+                  "Verify is still checking that the older version can be restored. Check status later.",
+                ),
+              )
+            : view?.decision === "pending" && !review
+              ? m(msg("Review handoff on hold. Check status later."))
+              : null;
+  const outcome = view
+    ? ([
+        [m(msg("Decision")), m(labels[view.decision])],
+        [m(msg("Execution")), m(labels[view.execution])],
+        [
+          m(msg("Delivery")),
+          view.delivery === "pending" ? m(msg("Awaiting receipts")) : m(labels[view.delivery]),
+        ],
+      ] as const)
+    : [];
   return {
     title: m(msg("Relay release")),
     target: ["gmackie/t3code · custom-local · gmacko-relay", ...(view ? [view.stage] : [])].join(
@@ -198,37 +297,26 @@ export function releasePresentation(state: Snapshot, m: M) {
     refresh: m(msg("Check status")),
     request: m(msg("Request review")),
     copy: m(msg("Copy review request ID")),
+    copyOperation: m(msg("Copy operation ID")),
+    /** The way back to the lookup field once a release is shown. */
+    another:
+      state.operationId !== undefined && state.phase !== "confirm" && state.phase !== "loading"
+        ? m(msg("Look up another release"))
+        : null,
     busy: state.phase === "loading",
     canRequest: state.request !== undefined,
-    notice:
-      state.phase === "failed"
-        ? (relayEnrollmentProblem(state.error, m) ??
-          m(msg("This machine didn't answer. Check its connection and try again.")))
-        : state.phase !== "ready" && state.phase !== "confirm"
-          ? m(phases[state.phase])
-          : state.nothingRequested
-            ? m(
-                msg(
-                  "Runway reports that nothing was requested. Look up the merge SHA again to send a new request.",
-                ),
-              )
-            : checking
-              ? m(
-                  msg(
-                    "Verify is still checking that the older version can be restored. Check status later.",
-                  ),
-                )
-              : view?.decision === "pending" && !review
-                ? m(msg("Review handoff on hold. Check status later."))
-                : null,
+    notice,
+    /** The outcome isn't known or can't be trusted, so this is more than a hint. */
+    warning: state.unsettled === true || state.phase === "unknown" || state.phase === "stale",
+    /** What a screen reader should say when this changes. */
+    announcement:
+      notice ??
+      (confirmation
+        ? m(msg("Send this request to Runway?"))
+        : outcome.map((row) => row.join(": ")).join("\n")),
     rows: view
       ? ([
-          [m(msg("Decision")), m(labels[view.decision])],
-          [m(msg("Execution")), m(labels[view.execution])],
-          [
-            m(msg("Delivery")),
-            view.delivery === "pending" ? m(msg("Awaiting receipts")) : m(labels[view.delivery]),
-          ],
+          ...outcome,
           [m(msg("Release step")), m(labels[view.leg])],
           ...(view.leg === "rollback"
             ? [
@@ -296,9 +384,14 @@ export function releasePresentation(state: Snapshot, m: M) {
       ? {
           label: m(msg("Review request ID")),
           id: view.reviewRequestId,
-          help: m(
-            msg("Paste this ID into Gmacko Staging, under Approvals → Review a Runway release."),
-          ),
+          help:
+            view.stage === "staging"
+              ? m(
+                  msg(
+                    "Paste this ID into Gmacko Staging, under Approvals → Review a Runway release.",
+                  ),
+                )
+              : m(msg("Give this ID to the person who reviews production releases.")),
         }
       : null,
   };
