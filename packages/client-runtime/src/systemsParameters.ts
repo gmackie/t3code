@@ -1,4 +1,4 @@
-import { msg, mFallback as m } from "gt-i18n";
+import { msg, mSource as m } from "gt-i18n";
 import type { SystemsPatchOperation, SystemsSemanticDiffResult } from "@t3tools/contracts";
 
 /** A scalar node parameter of a system document, addressed by its JSON Pointer. */

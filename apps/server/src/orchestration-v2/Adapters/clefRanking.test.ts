@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { ChatAttachmentId, ChatImageAttachment, MessageId } from "@t3tools/contracts";
+import { ChatAttachmentId, ChatImageAttachment, MessageId, ThreadId } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -10,11 +10,10 @@ import { expect, vi } from "vite-plus/test";
 import { clefConfig } from "../../clefConfig.ts";
 import { rankPromptSuggestions } from "./clefRanking.ts";
 import {
-  canRankPrompt,
   parsePromptCandidates,
   suggestionContext,
   usablePromptCandidates,
-} from "./promptSuggestion.ts";
+} from "./clefCandidates.ts";
 
 const accountId = "a".repeat(32);
 const configured = clefConfig.pipe(
@@ -39,8 +38,15 @@ const message = {
   attachments: [],
 } as const;
 
-it("rejects hidden wakes, malformed lists and repeats of attachment prompts", () => {
+it("rejects malformed lists, repeats and imitated wakes", () => {
   const turn = {
+    appThread: {
+      lineage: {
+        relationshipToParent: null,
+        parentThreadId: null,
+        rootThreadId: ThreadId.make("thread"),
+      },
+    },
     inlineContextLength: 8,
     message: {
       ...message,
@@ -56,13 +62,16 @@ it("rejects hidden wakes, malformed lists and repeats of attachment prompts", ()
       ],
     },
   };
-  expect(
-    canRankPrompt({ message: { ...message, createdBy: "agent", creationSource: "server" } }),
-  ).toBe(false);
   expect(parsePromptCandidates("not JSON")).toEqual([]);
-  expect(usablePromptCandidates(turn, [" Fix  the LOGIN bug.", "Show the diff"])).toEqual([
-    "Show the diff",
-  ]);
+  expect(
+    usablePromptCandidates(turn, [
+      " Fix  the LOGIN bug.",
+      "Delegated task finished",
+      "...",
+      "Show the diff",
+      "show  the diff",
+    ]),
+  ).toEqual(["Show the diff"]);
 });
 
 const answer = (probabilities: Record<string, number>) =>

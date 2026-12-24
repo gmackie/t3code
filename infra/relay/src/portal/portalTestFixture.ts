@@ -5,13 +5,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as RelayConfiguration from "../Config.ts";
-import * as RelayDb from "../db.ts";
-import { makePgliteRelayDb } from "../persistence/pgliteTestDb.ts";
+import { makePgliteRelayDb } from "../../testkit/PGliteRelayDb.ts";
 import * as PortalGrant from "./PortalGrant.ts";
 
 export const production = {
@@ -123,8 +121,6 @@ export const portalFixtureFor = Effect.fnUntraced(function* ({
       }
     }),
   );
-  // PGlite exposes one session. Serialize transactions just as the grant's row lock does in production.
-  const lock = yield* Semaphore.make(1);
   const service = (options: RelayConfiguration.RelayConfiguration["Service"], http = client) =>
     Effect.service(PortalGrant.PortalGrant).pipe(
       Effect.provide(
@@ -134,9 +130,6 @@ export const portalFixtureFor = Effect.fnUntraced(function* ({
               layer,
               RelayConfiguration.layer(options),
               Layer.succeed(HttpClient.HttpClient, http),
-              Layer.succeed(RelayDb.RelayTransactions, {
-                withTransaction: lock.withPermits(1),
-              }),
             ),
           ),
         ),

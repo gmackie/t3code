@@ -1,4 +1,3 @@
-import { m } from "~/i18n/messages";
 import { msg, useMessages } from "gt-react";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
@@ -34,9 +33,9 @@ import {
 } from "./routingOverview.logic";
 
 const FUNNEL_STAGES = [
-  { series: "decisions.source", title: m(msg("Decisions by source")) },
-  { series: "decisions.tier", title: m(msg("Decisions by tier")) },
-  { series: "decisions.model", title: m(msg("Decisions by model")) },
+  { series: "decisions.source", title: msg("Decisions by source") },
+  { series: "decisions.tier", title: msg("Decisions by tier") },
+  { series: "decisions.model", title: msg("Decisions by model") },
 ] as const;
 
 export function RoutingPage() {
@@ -72,7 +71,7 @@ export function RoutingPage() {
             >
               {RANGE_OPTIONS.map((option) => (
                 <Toggle key={option.value} value={option.value}>
-                  {option.label}
+                  {m(option.label)}
                 </Toggle>
               ))}
             </ToggleGroup>
@@ -184,7 +183,7 @@ function EnvironmentRouting({
         <Alert variant="error">
           <AlertTitle>{m(msg("Router unreachable"))}</AlertTitle>
           <AlertDescription>
-            {environment.error ?? overview?.error}
+            {environment.error !== null ? m(environment.error) : overview?.error}
             {overview?.fetchedAt
               ? m(
                   msg` Showing data from ${{ value0: formatDateTimeShort(overview.fetchedAt, timeZone) }}.`,
@@ -243,7 +242,7 @@ function EnvironmentRouting({
         {stacks.map((stage) => (
           <StackedHourChart
             key={stage.series}
-            title={stage.title}
+            title={m(stage.title)}
             series={stage.series}
             stacked={stage.stacked}
             timeZone={timeZone}

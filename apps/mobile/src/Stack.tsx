@@ -17,6 +17,7 @@ import { createNativeStackScreen } from "@react-navigation/native-stack";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions } from "react-native";
+import { initialWindowMetrics } from "react-native-safe-area-context";
 import { useResolveClassNames } from "uniwind";
 
 import { AppText as Text } from "./components/ui/AppText";
@@ -75,6 +76,7 @@ import { GitCommitSheet } from "./features/threads/git/GitCommitSheet";
 import { GitConfirmSheet } from "./features/threads/git/GitConfirmSheet";
 import { GitOverviewSheet } from "./features/threads/git/GitOverviewSheet";
 import { ThreadPullRequestsSheet } from "./features/threads/ThreadPullRequestsSheet";
+import { ThreadGroupEditSheet } from "./features/threads/ThreadGroupEditSheet";
 import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
 import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
 import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
@@ -116,7 +118,7 @@ import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsD
 import { GMACKO_PORTAL_NAME } from "@t3tools/client-runtime/gmacko-portal";
 import { SettingsGmackoPortalRouteScreen } from "./features/settings/SettingsGmackoPortalRouteScreen";
 import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
-import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
+import { AccountRouteScreen, AccountSheetHost } from "./features/layout/account-presentation";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
 import {
   SettingsIssueTrackerRouteScreen,
@@ -136,6 +138,7 @@ import {
   SettingsScheduledTaskNewRouteScreen,
   SettingsScheduledTaskEditRouteScreen,
 } from "./features/settings/SettingsScheduledTasksRouteScreen";
+import { SettingsToolsRouteScreen } from "./features/settings/SettingsToolsRouteScreen";
 import {
   ScheduledTaskModelPickerRouteScreen,
   ScheduledTaskBranchPickerRouteScreen,
@@ -215,6 +218,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsVoiceAdvanced: msg("Advanced"),
   SettingsFollowUp: msg({ context: "noun, settings page title" })`Chat`,
   SettingsScheduledTasks: msg("Scheduled tasks"),
+  SettingsTools: msg("Tools"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
   SettingsScheduledTaskBranch: msg("Base branch"),
@@ -239,14 +243,18 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   ConnectionsNew: msg("Add Environment"),
 };
 
-// Thread settings keep the Duo's vertical bar so cancel, search, filter and confirm sit in the
-// rail. The picker stack spans the sheet so its header reaches the rail, and insets its content.
-const THREAD_SETTINGS_ROUTE = sheetRoute({
-  detent: "full",
-  header: "none",
-  android: "card",
-  spansRail: true,
-});
+// Native stack takes a fraction of the safe height. Nitro keeps at least 620pt for the list and options.
+function modelPickerDetent() {
+  if (Platform.OS !== "ios" || Platform.isPad || !initialWindowMetrics) return 0.8;
+  const { frame, insets } = initialWindowMetrics;
+  const height = frame.height - insets.top - insets.bottom;
+  return height <= 620 ? "full" : Math.max(0.8, 620 / height);
+}
+
+const THREAD_SETTINGS_ROUTE = {
+  ...sheetRoute({ detent: modelPickerDetent(), header: "none", android: "card", spansRail: true }),
+  sheetExpandsWhenScrolledToEdge: false,
+};
 
 // Search sheets push on Android like the branch picker; a formSheet there leaves the list's
 // header peeking above it once the keyboard opens.
@@ -404,6 +412,11 @@ const SETTINGS_SCREENS = {
     linking: "settings/follow-ups",
     options: settingsPage(),
   }),
+  SettingsTools: createNativeStackScreen({
+    screen: SettingsToolsRouteScreen,
+    linking: "settings/tools",
+    options: settingsPage(),
+  }),
   SettingsScheduledTasks: createNativeStackScreen({
     screen: SettingsScheduledTasksRouteScreen,
     linking: "settings/scheduled-tasks",
@@ -465,12 +478,12 @@ const SETTINGS_SCREENS = {
     options: settingsPage(),
   }),
   SettingsAuth: createNativeStackScreen({
-    screen: SettingsAuthRouteScreen,
+    screen: AccountRouteScreen,
     linking: "settings/auth",
     options: { headerShown: false, presentation: "modal" },
   }),
   SettingsWaitlist: createNativeStackScreen({
-    screen: SettingsAuthRouteScreen,
+    screen: AccountRouteScreen,
     linking: "settings/waitlist",
     options: { headerShown: false, presentation: "modal" },
   }),
@@ -873,7 +886,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ThreadBackgroundWork: createNativeStackScreen({
       screen: ThreadBackgroundWorkSheet,
-      options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
+      options: sheetRoute({ detent: 0.82, androidMaxDetent: 0.95 }),
+    }),
+    ThreadGroupEdit: createNativeStackScreen({
+      screen: ThreadGroupEditSheet,
+      options: sheetRoute({ detent: 0.82, itemStyle: "editor" }),
     }),
     ThreadAgents: createNativeStackScreen({
       screen: ThreadAgentsSheet,
@@ -938,9 +955,8 @@ const RootStackConfig = createWorkspaceStackNavigator({
     Welcome: createNativeStackScreen({
       screen: WelcomeRouteScreen,
       options: {
-        ...immersiveRoute({ fullWidth: true }),
+        ...immersiveRoute({ spansRail: true }),
         animation: "none",
-        statusBarStyle: "light",
       },
     }),
     ConnectOnboarding: createNativeStackScreen({
@@ -984,6 +1000,7 @@ function GuardedScreenLayout(props: {
       )}
     >
       {props.children}
+      {FULL_SCREEN_MODAL_ROUTES.has(props.route.name) ? <AccountSheetHost /> : null}
     </RenderErrorBoundary>
   );
 }
@@ -1011,6 +1028,14 @@ registerPresentedRoutes(
   Object.entries(RootStackConfig.config.screens ?? {}).flatMap(([name, screen]) => {
     const options = (screen as { readonly options?: unknown }).options;
     return options && typeof options === "object" && isPresentedRoute(options) ? [name] : [];
+  }),
+);
+
+// A full-screen modal takes the root's views out of the window, so it hosts the account sheet.
+const FULL_SCREEN_MODAL_ROUTES = new Set(
+  Object.entries(RootStackConfig.config.screens ?? {}).flatMap(([name, screen]) => {
+    const options = (screen as { readonly options?: { readonly presentation?: string } }).options;
+    return options?.presentation === "fullScreenModal" ? [name] : [];
   }),
 );
 

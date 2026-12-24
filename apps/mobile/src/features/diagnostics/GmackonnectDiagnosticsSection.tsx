@@ -1,11 +1,11 @@
-import { msg, useGT } from "gt-react-native";
+import { getMessages, msg, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
-import { m } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { cloudAuthMode, oidcSessionStore, useCloudAuth } from "../cloud/cloudAuth";
 import { useManagedRelayEnvironments } from "../cloud/managedRelayState";
@@ -31,8 +31,10 @@ async function probeEndpoint(url: string, label: string): Promise<ProbeStatus> {
       return {
         ok: response.ok,
         detail: response.ok
-          ? m(msg`HTTP ${{ status: response.status }} · ${{ duration: durationMs }}ms`)
-          : m(msg`${{ label: label }} HTTP ${{ status: response.status }}`),
+          ? (await getMessages())(
+              msg`HTTP ${{ status: response.status }} · ${{ duration: durationMs }}ms`,
+            )
+          : (await getMessages())(msg`${{ label: label }} HTTP ${{ status: response.status }}`),
         checkedAt,
       };
     } finally {
@@ -41,20 +43,23 @@ async function probeEndpoint(url: string, label: string): Promise<ProbeStatus> {
   } catch (error) {
     return {
       ok: false,
-      detail: error instanceof Error ? error.message : m(msg`${{ label: label }} unreachable`),
+      detail:
+        error instanceof Error
+          ? error.message
+          : (await getMessages())(msg`${{ label: label }} unreachable`),
       checkedAt,
     };
   }
 }
 
-function formatExpiry(expiresAtEpochMs: number | null): string {
-  if (expiresAtEpochMs === null) return m(msg("Signed out"));
+function formatExpiry(expiresAtEpochMs: number | null, resolve: MessageResolver): string {
+  if (expiresAtEpochMs === null) return resolve(msg("Signed out"));
   const remainingSec = Math.round((expiresAtEpochMs - Date.now()) / 1_000);
-  if (remainingSec <= 0) return m(msg("Expired"));
+  if (remainingSec <= 0) return resolve(msg("Expired"));
   const mins = Math.floor(remainingSec / 60);
   return mins >= 60
-    ? m(msg`~${{ hours: Math.floor(mins / 60) }}h ${{ minutes: mins % 60 }}m left`)
-    : m(msg`~${{ minutes: mins }}m left`);
+    ? resolve(msg`~${{ hours: Math.floor(mins / 60) }}h ${{ minutes: mins % 60 }}m left`)
+    : resolve(msg`~${{ minutes: mins }}m left`);
 }
 
 function DetailRow(props: {
@@ -78,6 +83,7 @@ function DetailRow(props: {
 
 export function GmackonnectDiagnosticsSection() {
   const gt = useGT();
+  const m = useMessages();
   const cloudConfig = resolveCloudPublicConfig();
   const oidcConfig = resolveOidcPublicConfig(cloudConfig);
   const { isSignedIn, userId, email } = useCloudAuth();
@@ -201,7 +207,7 @@ export function GmackonnectDiagnosticsSection() {
           label={gt`Account`}
           value={
             isSignedIn
-              ? `${email ?? userId ?? gt`Signed in`} · ${formatExpiry(oidcSnapshot?.session?.expiresAtEpochMs ?? null)}`
+              ? `${email ?? userId ?? gt`Signed in`} · ${formatExpiry(oidcSnapshot?.session?.expiresAtEpochMs ?? null, m)}`
               : gt`Signed out`
           }
         />

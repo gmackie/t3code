@@ -165,7 +165,10 @@ function IntegrationRow(props: {
         <View layout={{ flex: 1 }}>{summary}</View>
       )}
       {props.onPress && props.toggle ? (
-        <View layout={{ width: 1, height: 24 }} style={{ background: theme.borderSubtle }} />
+        <View
+          layout={{ width: 1, height: 24 }}
+          style={{ background: theme.iconMuted, opacity: 0.6 }}
+        />
       ) : null}
       {props.toggle ? (
         <Switch
@@ -431,13 +434,13 @@ export function SourceControlProviderScreen() {
   const disabled = !canWrite || !canUpdate;
   if (!environment || !definition) {
     return (
-      <SettingsPage>
+      <SettingsPage lazy>
         <Unavailable />
       </SettingsPage>
     );
   }
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {item ? (
         <Note>
           {[Option.getOrNull(item.version), sourceControlProviderSummary(item, m)]
@@ -843,7 +846,7 @@ export function IssueTrackerScreen() {
   const disabled = !canWrite || !canEdit;
   if (!environment || !tracker) {
     return (
-      <SettingsPage>
+      <SettingsPage lazy>
         <Unavailable />
       </SettingsPage>
     );
@@ -856,7 +859,7 @@ export function IssueTrackerScreen() {
       (query.data?.accounts ?? []).some((account) => account.tracker === tracker.tracker)) &&
     environment.serverConfig.environment.capabilities.issueTrackerAccounts === true;
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       <Note>{issueTrackerSummary(tracker, bindings, m)}</Note>
       <IssueTrackerCredentialForm
         key={JSON.stringify([environmentId, tracker.tracker, tracker.accountId, tracker.fields])}

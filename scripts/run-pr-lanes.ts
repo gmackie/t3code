@@ -233,6 +233,8 @@ export const runLanes = async (
   );
 };
 
+const changedFilesBudgetSeconds = () => Number(process.env.PR_LANES_CHANGED_FILES_SECONDS ?? 120);
+
 const commandTimeoutSeconds = () => Number(process.env.PR_LANES_COMMAND_TIMEOUT_SECONDS ?? 1800);
 
 // Runs one command in bash -e from the repository root, killing its whole
@@ -314,7 +316,14 @@ const changedFilesFromForgejo = async (): Promise<ReadonlyArray<string> | undefi
   if (typeof number !== "number") return undefined;
   const files = new Set<string>();
   const limit = 50;
+  // Forgejo needs about 18s a page on an upstream sync, so listing every file outlasts the job.
+  // Giving up runs every lane.
+  const deadline = Date.now() + changedFilesBudgetSeconds() * 1000;
   for (let page = 1; page <= 200; page++) {
+    if (Date.now() > deadline) {
+      console.log(`::warning::reading changed files: gave up after ${page - 1} page(s)`);
+      return undefined;
+    }
     const url = `${server}/api/v1/repos/${repository}/pulls/${number}/files?limit=${limit}&page=${page}`;
     let entries: Array<{ filename?: string; previous_filename?: string }>;
     try {

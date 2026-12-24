@@ -20,7 +20,8 @@ it.effect("upgrades an existing database with bounded shell lookup indexes exact
     const rows = yield* sql<{ message_id: string }>`
       SELECT message_id FROM orchestration_v2_projection_messages
         INDEXED BY orchestration_v2_projection_messages_latest_authored_idx
-      WHERE thread_id = 'thread' AND role = 'user' AND json_extract(payload_json, '$.createdBy') = 'user'
+      WHERE thread_id = 'thread' AND role = 'user' AND json_valid(payload_json)
+        AND json_extract(payload_json, '$.createdBy') = 'user'
       ORDER BY updated_at DESC, message_id DESC LIMIT 1
     `;
     assert.deepEqual(rows, [{ message_id: "existing-user" }]);

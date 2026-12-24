@@ -40,6 +40,7 @@ export const configuration = {
     HookInboxObject: "durable_object_namespace",
     RelayApnsDeliveryQueue: "queue",
     RelayFcmDeliveryQueue: "queue",
+    RelayTunnelReleaseQueue: "queue",
     MobileSourceMapsBucket: "r2_bucket",
     ACCOUNT_EMAIL: "send_email",
     HOOK_RATE_LIMIT: "ratelimit",
@@ -50,6 +51,7 @@ export const configuration = {
     RELAY_API_ZONE_NAME: "secret_text",
     RELAY_TUNNEL_ZONE_NAME: "secret_text",
     PortalGrantKey_text: "secret_text",
+    ManagedEndpointConnectorTokenKey_text: "secret_text",
     ApnsDeliveryJobSigningSecret_text: "secret_text",
     CloudMintKeyPair_privateKey: "secret_text",
     CloudMintKeyPair_publicKey: "plain_text",
@@ -57,6 +59,7 @@ export const configuration = {
     ApiToken_accountId: "plain_text",
     RelayApnsDeliveryQueue_queueName: "plain_text",
     RelayFcmDeliveryQueue_queueName: "plain_text",
+    RelayTunnelReleaseQueue_queueName: "plain_text",
   },
   // Depends on the relay's stage and settings. Its installation says which of these it has.
   // The `prod` stage owns the DNS zones, so every other stage binds them by reference.
@@ -101,7 +104,7 @@ export const configuration = {
     RELAY_DATAFLARE_KEY: "secret_text",
     RELAY_KVWN_DSN: "secret_text",
     ALCHEMY_OTEL_EXPORTERS: "secret_text",
-    OTEL_SERVICE_NAME: "plain_text",
+    ALCHEMY_OTEL_SERVICE_NAME: "plain_text",
     MobileTelemetryAxiomIngestToken_token: "secret_text",
     RelayAnalyticsToken_value: "secret_text",
     RelayAnalyticsToken_accountId: "plain_text",
@@ -120,7 +123,7 @@ export const configuration = {
     ref_RelayPostgresDatabase____stack__undefined__stage__prod____name: "plain_text",
   },
   durableObjectClasses: ["HookInboxObject"],
-  schedules: ["*/5 * * * *"],
+  schedules: ["* * * * *", "*/5 * * * *"],
   preserve: ["bindings", "settings", "secrets", "routes", "migrations", "triggers"],
 } as const;
 
@@ -143,7 +146,7 @@ const Snapshot = Schema.Struct({
 const decodePins = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
-      engines: Schema.Struct({ node: Schema.Literal("26.14.0") }),
+      engines: Schema.Struct({ node: Schema.Literal("26.15.1") }),
       packageManager: Schema.Literal("pnpm@12.26.0"),
     }),
   ),

@@ -1,4 +1,4 @@
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -170,7 +170,7 @@ describe("Relay release tracker", () => {
     await tracker.lookup(view.mergeSha);
     await tracker.request();
     expect(sent).toEqual(["lookup", "prepare"]);
-    const shown = releasePresentation(tracker.snapshot(), mFallback).confirm!.rows.flat();
+    const shown = releasePresentation(tracker.snapshot(), mSource).confirm!.rows.flat();
     for (const value of ["relay_release_request", view.planDigest, "upload", "machine-1"]) {
       expect(shown).toContain(value);
     }
@@ -199,14 +199,14 @@ describe("Relay release tracker", () => {
     const { tracker } = tracked(() => found(view, false, true));
     await tracker.lookup(view.mergeSha);
     expect(tracker.snapshot()).toMatchObject({ phase: "unknown", view });
-    expect(releasePresentation(tracker.snapshot(), mFallback).canRequest).toBe(false);
+    expect(releasePresentation(tracker.snapshot(), mSource).canRequest).toBe(false);
   });
 
   it("credits Runway when it reports that nothing was requested", async () => {
     const view = release("5");
     const { tracker } = tracked(() => ({ ...found(view), nothingRequested: true }));
     await tracker.lookup(view.operationId);
-    expect(releasePresentation(tracker.snapshot(), mFallback).notice).toContain(
+    expect(releasePresentation(tracker.snapshot(), mSource).notice).toContain(
       "Runway reports that nothing was requested",
     );
   });
@@ -221,7 +221,7 @@ describe("Relay release tracker", () => {
     let current = rollback;
     const { tracker } = tracked(() => found(current));
     const shown = () => {
-      const ui = releasePresentation(tracker.snapshot(), mFallback);
+      const ui = releasePresentation(tracker.snapshot(), mSource);
       return [ui.notice, ...ui.rows.flat()].join("\n");
     };
     await tracker.lookup(rollback.operationId);
@@ -262,7 +262,7 @@ describe("Relay release tracker", () => {
           expiresAt: 1,
         },
       },
-      mFallback,
+      mSource,
     );
     expect(confirm!.rows.flat()).toEqual(expect.arrayContaining(["deployment-1", "version-1"]));
     expect(confirm!.note).toContain("can't check which version these IDs name");
@@ -277,7 +277,7 @@ describe("Relay release tracker", () => {
     const copied: string[] = [];
     tracker.subscribe(() => {});
     await tracker.lookup(view.operationId);
-    expect(releasePresentation(tracker.snapshot(), mFallback).review).toMatchObject({
+    expect(releasePresentation(tracker.snapshot(), mSource).review).toMatchObject({
       id: reviewRequestId,
       help: expect.stringContaining("Gmacko Staging"),
     });

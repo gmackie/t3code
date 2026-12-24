@@ -1,5 +1,4 @@
-import { m } from "~/i18n/messages";
-import { msg, useMessages } from "gt-react";
+import { msg, useMessages, type Msg } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReverseFindingRecord, ScopedThreadRef } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -16,34 +15,34 @@ import {
 } from "~/components/ui/select";
 
 const KINDS = [
-  { value: "memory-corruption", label: m(msg("Memory corruption")) },
-  { value: "attack-surface", label: m(msg("Attack surface")) },
-  { value: "boot-chain", label: m(msg("Boot chain")) },
-  { value: "crypto", label: m(msg("Crypto")) },
-  { value: "protocol", label: m(msg("Protocol")) },
-  { value: "gadget", label: m(msg("Gadget")) },
-  { value: "other", label: m(msg("Other")) },
+  { value: "memory-corruption", label: msg("Memory corruption") },
+  { value: "attack-surface", label: msg("Attack surface") },
+  { value: "boot-chain", label: msg("Boot chain") },
+  { value: "crypto", label: msg("Crypto") },
+  { value: "protocol", label: msg("Protocol") },
+  { value: "gadget", label: msg("Gadget") },
+  { value: "other", label: msg("Other") },
 ] as const;
 type Kind = (typeof KINDS)[number]["value"];
 type Status = ReverseFindingRecord["status"];
 
 // What a person can move a finding to from each status. Every closed state can be reopened.
-const NEXT: Record<Status, ReadonlyArray<{ status: Status; label: string }>> = {
+const NEXT: Record<Status, ReadonlyArray<{ status: Status; label: string | Msg }>> = {
   candidate: [
-    { status: "probable", label: m(msg("Probable")) },
-    { status: "confirmed", label: m(msg("Confirm")) },
-    { status: "rejected", label: m(msg("Reject")) },
+    { status: "probable", label: msg("Probable") },
+    { status: "confirmed", label: msg("Confirm") },
+    { status: "rejected", label: msg("Reject") },
   ],
   probable: [
-    { status: "confirmed", label: m(msg("Confirm")) },
-    { status: "rejected", label: m(msg("Reject")) },
+    { status: "confirmed", label: msg("Confirm") },
+    { status: "rejected", label: msg("Reject") },
   ],
   confirmed: [
-    { status: "superseded", label: m(msg("Supersede")) },
-    { status: "candidate", label: m(msg("Reopen")) },
+    { status: "superseded", label: msg("Supersede") },
+    { status: "candidate", label: msg("Reopen") },
   ],
-  rejected: [{ status: "candidate", label: m(msg("Reopen")) }],
-  superseded: [{ status: "candidate", label: m(msg("Reopen")) }],
+  rejected: [{ status: "candidate", label: msg("Reopen") }],
+  superseded: [{ status: "candidate", label: msg("Reopen") }],
 };
 
 /** A draft handed over from elsewhere in the workspace, such as the selected function. */
@@ -253,7 +252,7 @@ export function FindingsPanel({
                   disabled={busy}
                   onClick={() => void move(finding.id, next.status)}
                 >
-                  {next.label}
+                  {m(next.label)}
                 </Button>
               ))}
             </div>
@@ -282,12 +281,14 @@ export function FindingsPanel({
             }}
           >
             <SelectTrigger size="xs" className="w-40" aria-label={m(msg("Finding kind"))}>
-              <SelectValue>{KINDS.find((option) => option.value === kind)?.label}</SelectValue>
+              <SelectValue>
+                {KINDS.filter((option) => option.value === kind).map((option) => m(option.label))}
+              </SelectValue>
             </SelectTrigger>
             <SelectPopup>
               {KINDS.map((option) => (
                 <SelectItem key={option.value} value={option.value}>
-                  {option.label}
+                  {m(option.label)}
                 </SelectItem>
               ))}
             </SelectPopup>

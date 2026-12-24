@@ -1,4 +1,3 @@
-import { m } from "~/i18n/messages";
 import { msg, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
@@ -22,10 +21,10 @@ import { DiffPanel } from "./DiffPanel";
 import { FindingsPanel, type FindingSeed } from "./FindingsPanel";
 
 const FIRMWARE_SOURCES = [
-  { value: "imported", label: m(msg("Imported file")) },
-  { value: "vendor", label: m(msg("Vendor image")) },
-  { value: "flash-read", label: m(msg("Flash acquisition")) },
-  { value: "build", label: m(msg("Build output")) },
+  { value: "imported", label: msg("Imported file") },
+  { value: "vendor", label: msg("Vendor image") },
+  { value: "flash-read", label: msg("Flash acquisition") },
+  { value: "build", label: msg("Build output") },
 ] as const;
 type FirmwareSource = (typeof FIRMWARE_SOURCES)[number]["value"];
 
@@ -480,13 +479,15 @@ function ProjectWorkspace({
                         aria-label={m(msg("Firmware source"))}
                       >
                         <SelectValue>
-                          {FIRMWARE_SOURCES.find((option) => option.value === source)?.label}
+                          {FIRMWARE_SOURCES.filter((option) => option.value === source).map(
+                            (option) => m(option.label),
+                          )}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectPopup>
                         {FIRMWARE_SOURCES.map((option) => (
                           <SelectItem key={option.value} value={option.value}>
-                            {option.label}
+                            {m(option.label)}
                           </SelectItem>
                         ))}
                       </SelectPopup>

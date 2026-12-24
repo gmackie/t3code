@@ -248,6 +248,8 @@ export function newTaskDestination(options: {
   readonly currentProject: ProjectRef | undefined;
   readonly filteredProject: ProjectRef | undefined;
   readonly lastProject: ProjectRef | undefined;
+  /** Moves the pick off a machine that cannot run a thread. */
+  readonly onReadyMachine: (project: EnvironmentProject) => EnvironmentProject;
 }) {
   const find = (ref: ProjectRef | undefined) =>
     ref &&
@@ -257,12 +259,13 @@ export function newTaskDestination(options: {
   // GMACKO: the picker is the default; the preference opts in to the current or last project.
   // A remembered project that was archived since opens the picker; the current one still wins.
   const last = find(options.lastProject);
-  const project =
+  const picked =
     options.useLastProject === true
       ? (find(options.currentProject) ??
         find(options.filteredProject) ??
         (last?.archivedAt == null ? last : undefined))
       : undefined;
+  const project = picked && options.onReadyMachine(picked);
   return project
     ? {
         draft: {

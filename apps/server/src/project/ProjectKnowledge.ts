@@ -143,7 +143,11 @@ const make = Effect.gen(function* () {
   const readDoc = Effect.fn("ProjectKnowledge.readDoc")(function* (docs: string, filename: string) {
     if (!documentPath(filename))
       return yield* error("invalid_request", "Choose a text document under docs/.");
-    return yield* unavailable(files.readFile({ cwd: docs, relativePath: filename.slice(5) }));
+    const file = yield* unavailable(files.readFile({ cwd: docs, relativePath: filename.slice(5) }));
+    // The reader follows links out of its root and marks what it finds there read-only.
+    if (file.readOnly)
+      return yield* error("invalid_request", "Choose a text document under docs/.");
+    return file;
   });
   const getNotes = Effect.fn("ProjectKnowledge.getNotes")(function* (projectId: ProjectId) {
     yield* root(projectId);

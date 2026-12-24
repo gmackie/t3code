@@ -7,10 +7,9 @@ import {
   oidcSignInReturn,
 } from "@t3tools/shared/oidcAuth";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import { useStableCallback } from "../hooks/useStableCallback";
-import { m } from "../i18n/messages";
 
 import {
   activateManagedRelayAuthentication,
@@ -123,9 +122,11 @@ export default function NathanAuthShell({ children }: { readonly children: React
       readonly token: string | null;
       readonly error: string | null;
     }> => {
-      if (!config) return { token: null, error: m(msg("OIDC configuration is missing.")) };
+      if (!config)
+        return { token: null, error: (await getMessages())(msg("OIDC configuration is missing.")) };
       const stored = readStoredSession();
-      if (!stored) return { token: null, error: m(msg("Not signed in to gmackonnect.")) };
+      if (!stored)
+        return { token: null, error: (await getMessages())(msg("Not signed in to gmackonnect.")) };
       const now = Date.now();
       if (!force && stored.expiresAtEpochMs - REFRESH_MARGIN_MS > now) {
         return { token: stored.idToken, error: null };
@@ -134,7 +135,9 @@ export default function NathanAuthShell({ children }: { readonly children: React
         if (stored.expiresAtEpochMs > now) {
           return { token: stored.idToken, error: null };
         }
-        const message = m(msg("Session expired and has no refresh token. Sign in again."));
+        const message = (await getMessages())(
+          msg("Session expired and has no refresh token. Sign in again."),
+        );
         setLastError(message);
         return { token: null, error: message };
       }
@@ -148,7 +151,8 @@ export default function NathanAuthShell({ children }: { readonly children: React
         setLastRefreshAtEpochMs(Date.now());
         return { token: refreshed.session.idToken, error: null };
       }
-      const errorMessage = refreshed.error ?? m(msg("Could not refresh id.gmac.io session."));
+      const errorMessage =
+        refreshed.error ?? (await getMessages())(msg("Could not refresh id.gmac.io session."));
       setLastError(errorMessage);
       // Keep serving the current ID token only while it is still valid; never return an expired JWT.
       if (stored.expiresAtEpochMs > Date.now()) {
@@ -178,10 +182,10 @@ export default function NathanAuthShell({ children }: { readonly children: React
       return;
     }
     if (code) sessionStorage.setItem(EXCHANGED_KEY, code);
-    void completeOidcCallback(config, url).then((result) => {
+    void completeOidcCallback(config, url).then(async (result) => {
       if (!result.session) {
         if (code) sessionStorage.removeItem(EXCHANGED_KEY);
-        setLastError(result.error ?? m(msg("Sign-in callback failed.")));
+        setLastError(result.error ?? (await getMessages())(msg("Sign-in callback failed.")));
         setLoadFailed(true);
         setIsLoaded(true);
         return;
@@ -206,7 +210,10 @@ export default function NathanAuthShell({ children }: { readonly children: React
         if (!callbackUrl) return;
         const result = await completeOidcCallback(config, new URL(callbackUrl));
         if (!result.session) {
-          setLastError(result.error ?? m(msg("Could not exchange sign-in code with id.gmac.io.")));
+          setLastError(
+            result.error ??
+              (await getMessages())(msg("Could not exchange sign-in code with id.gmac.io.")),
+          );
           setLoadFailed(true);
           return;
         }
@@ -216,8 +223,12 @@ export default function NathanAuthShell({ children }: { readonly children: React
         setLastRefreshAtEpochMs(Date.now());
         setSession(result.session);
       },
-      (error: unknown) => {
-        setLastError(error instanceof Error ? error.message : m(msg("Sign-in did not complete.")));
+      async (error: unknown) => {
+        setLastError(
+          error instanceof Error
+            ? error.message
+            : (await getMessages())(msg("Sign-in did not complete.")),
+        );
         setLoadFailed(true);
       },
     );
@@ -307,7 +318,9 @@ async function completeOidcCallback(
   if (!code || !state || !expectedState || state !== expectedState || !verifier) {
     return {
       session: null,
-      error: m(msg("Sign-in state or PKCE verifier did not match. Start sign-in again.")),
+      error: (await getMessages())(
+        msg("Sign-in state or PKCE verifier did not match. Start sign-in again."),
+      ),
     };
   }
   try {
@@ -332,7 +345,7 @@ async function completeOidcCallback(
         error: extractOidcErrorMessage(
           response.status,
           bodyText,
-          m(msg("id.gmac.io token exchange failed")),
+          (await getMessages())(msg("id.gmac.io token exchange failed")),
         ),
       };
     }
@@ -340,14 +353,19 @@ async function completeOidcCallback(
     sessionStorage.removeItem(VERIFIER_KEY);
     sessionStorage.removeItem(STATE_KEY);
     if (!stored) {
-      return { session: null, error: m(msg("id.gmac.io returned no usable ID token.")) };
+      return {
+        session: null,
+        error: (await getMessages())(msg("id.gmac.io returned no usable ID token.")),
+      };
     }
     return { session: stored, error: null };
   } catch (error) {
     return {
       session: null,
       error:
-        error instanceof Error ? error.message : m(msg("Network error contacting id.gmac.io.")),
+        error instanceof Error
+          ? error.message
+          : (await getMessages())(msg("Network error contacting id.gmac.io.")),
     };
   }
 }
@@ -376,7 +394,7 @@ async function refreshStoredSession(
         error: extractOidcErrorMessage(
           response.status,
           bodyText,
-          m(msg("id.gmac.io token refresh failed")),
+          (await getMessages())(msg("id.gmac.io token refresh failed")),
         ),
       };
     }
@@ -384,7 +402,9 @@ async function refreshStoredSession(
     if (!refreshed) {
       return {
         session: null,
-        error: m(msg("id.gmac.io refresh did not return a fresh ID token. Sign in again.")),
+        error: (await getMessages())(
+          msg("id.gmac.io refresh did not return a fresh ID token. Sign in again."),
+        ),
       };
     }
     writeStoredSession(refreshed);
@@ -395,7 +415,7 @@ async function refreshStoredSession(
       error:
         error instanceof Error
           ? error.message
-          : m(msg("Network error refreshing id.gmac.io session.")),
+          : (await getMessages())(msg("Network error refreshing id.gmac.io session.")),
     };
   }
 }

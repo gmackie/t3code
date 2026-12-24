@@ -492,6 +492,19 @@ function isUnsettled(thread: ProjectionStore.ProjectionThreadPullRequests): bool
   return thread.settledOverride !== "settled" && thread.settledAt === null;
 }
 
+// A side chat's unwatched copy of its parent's link (same linkedAt) syncs only while the parent does.
+function isActiveEntry(entry: LinkEntry, group: ReadonlyArray<LinkEntry>): boolean {
+  if (!isUnsettled(entry.thread)) return false;
+  const { lineage } = entry.thread;
+  if (lineage.sideChat !== true || entry.link.watch !== undefined) return true;
+  const parent = group.find(
+    (candidate) =>
+      candidate.thread.id === lineage.parentThreadId &&
+      candidate.link.linkedAt === entry.link.linkedAt,
+  );
+  return parent === undefined || isActiveEntry(parent, group);
+}
+
 export class PullRequestSyncReactor extends Context.Service<
   PullRequestSyncReactor,
   {
@@ -556,7 +569,7 @@ export const make = Effect.gen(function* () {
     if (hostFailed.has(key) && last !== undefined && nowMs - last < SLOW_SYNC_INTERVAL_MS) {
       return false;
     }
-    const active = entries.filter((entry) => isUnsettled(entry.thread));
+    const active = entries.filter((entry) => isActiveEntry(entry, entries));
     if (active.length === 0) return false;
     const sinceLastMs = last === undefined ? Number.POSITIVE_INFINITY : nowMs - last;
     if (missing.has(key)) return sinceLastMs >= SLOW_SYNC_INTERVAL_MS;
@@ -989,15 +1002,16 @@ export const make = Effect.gen(function* () {
     function* (threadId: ThreadId, item: CommandExecution) {
       if (isOrchestrationV2WorkActive(item.status) || !isPushCommand(item.input)) return;
       const threads = yield* projections.getThreadsWithPullRequests(threadId);
-      const answered = threads.some((thread) =>
-        (thread.pullRequests ?? []).some((link) => link.watch?.checksPending !== undefined),
+      const watching = threads.some((thread) =>
+        thread.pullRequests?.some((link) => link.watch !== undefined),
       );
-      if (!answered) return;
+      if (!watching) return;
       yield* engine.dispatch({
         type: "thread.pull-request-watch.checks-reopen",
         // Stable per command, so a repeated settlement clears an answer read since only once.
         commandId: CommandId.make(`server:pr-push-checks:${threadId}:${item.id}`),
         threadId,
+        afterPush: true,
       });
     },
     (effect, threadId) =>
@@ -1011,7 +1025,7 @@ export const make = Effect.gen(function* () {
   const start: PullRequestSyncReactor["Service"]["start"] = Effect.fn(
     "PullRequestSyncReactor.start",
   )(function* () {
-    const events = engine.streamDomainEvents;
+    const events = engine.streamReactorEvents("withTurnItems");
     // Linking and reopening dispatch under the thread's lock, so a busy thread delays only its
     // own reactions. Refreshes queue with them, so each thread's reactions keep event order.
     const threadReactions = yield* KeyedLock.makeRunner<ThreadId>();
@@ -1039,6 +1053,7 @@ export const make = Effect.gen(function* () {
         switch (event.type) {
           case "thread.pull-request-link-updated":
             return requestUnsyncedLinks(event.threadId, [event.payload]);
+          case "thread.created":
           case "thread.pull-request-synced":
             return requestUnsyncedLinks(
               event.threadId,
