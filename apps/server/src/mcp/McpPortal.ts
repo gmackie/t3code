@@ -68,6 +68,9 @@ export class McpPortal extends Context.Service<
   }
 >()("t3/mcp/McpPortal") {}
 
+// Portal tools that run several cloud calls under one approval.
+const portalCodeTools: ReadonlySet<string> = new Set(["gmacko.code_mode", "gmacko.execute"]);
+
 const canList = (server: string, tool: McpClientPool.McpPoolTool, access: PortalAccess) => {
   if (server === GMACKO_SERVER && portalAdminTools.has(tool.name)) return false;
   const meta = tool._meta;
@@ -324,7 +327,7 @@ const make = Effect.gen(function* () {
             if (fleetClient(server, "fleet:read")) {
               tools.push(routeTool(!live.access.readOnly && !!fleetClient(server, "fleet:manage")));
             }
-          } else if (name !== "gmacko.code_mode" || live.access.allowBatch)
+          } else if (!portalCodeTools.has(name) || live.access.allowBatch)
             tools.push({
               name,
               description: tool.description ?? "",
@@ -369,7 +372,7 @@ const make = Effect.gen(function* () {
         ) {
           return yield* unavailable();
         }
-        if ((batch || name === "gmacko.code_mode") && !live.access.allowBatch) {
+        if ((batch || portalCodeTools.has(name)) && !live.access.allowBatch) {
           return yield* new McpSchema.InvalidParams({
             message: "Use tool_call for this operation so the provider can request approval.",
           });
