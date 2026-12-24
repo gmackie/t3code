@@ -52,6 +52,7 @@
         "verify-windows-desktop-artifact.ts",
         // Forgejo workflows and the TestFlight script run these by path.
         "gmacko-bundle-check.mjs",
+        "read-relay-client-config.mjs",
         "gmacko-relay-package.ts!",
         "gmacko-ios-profiles.ts",
         "sync-bob-contract.mjs",

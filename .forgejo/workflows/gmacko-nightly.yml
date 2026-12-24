@@ -637,11 +637,7 @@ jobs:
             corepack enable
             corepack prepare "pnpm@${PNPM_VERSION}" --activate
             pnpm install --frozen-lockfile --filter=t3code-relay...
-            pnpm vp run --filter t3code-relay deploy \
-              --stage prod \
-              --read-state \
-              --github-output \
-              --github-env-file "$PWD/relay-config/relay-client-tracing.env"
+            node scripts/read-relay-client-config.mjs relay-config/relay-client-tracing.env
           fi
 
       # Forgejo's midnight cleanup expires a 1-day artifact at the next UTC
