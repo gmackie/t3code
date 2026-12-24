@@ -107,3 +107,4 @@ export * from "./reverse.ts";
 export * from "./systems.ts";
 
 export * from "./readAloud.ts";
+export * from "./historyMirror.ts";
