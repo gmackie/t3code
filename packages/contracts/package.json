@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./settings": "./src/settings.ts",
     "./relay": "./src/relay.ts",
+    "./historyMirror": "./src/historyMirror.ts",
     "./relayTransport": {
       "types": "./src/relayTransport.ts",
       "import": "./src/relayTransport.ts"

@@ -50,6 +50,8 @@ import * as EnvironmentCredentials from "../../src/environments/EnvironmentCrede
 import * as HostRequests from "../../src/environments/HostRequests.ts";
 import * as ManagedEndpointProvider from "../../src/environments/ManagedEndpointProvider.ts";
 import * as ManagedEndpointReleaseQueue from "../../src/environments/ManagedEndpointReleaseQueue.ts";
+import * as HistoryMirrors from "../../src/historyMirror/HistoryMirrors.ts";
+import * as HistoryMirrorStore from "../../src/historyMirror/HistoryMirrorStore.ts";
 import * as HookForwarder from "../../src/hooks/HookForwarder.ts";
 import * as HookInbox from "../../src/hooks/HookInbox.ts";
 import * as HookInboxStore from "../../src/hooks/HookInboxStore.ts";
@@ -793,6 +795,38 @@ const makeFakeExternalHttp = (
   };
 };
 
+const makeRealSqliteHistoryMirrors = () => {
+  const stores = new Map<string, Context.Context<SqlClient.SqlClient>>();
+
+  const layer = Layer.effect(
+    HistoryMirrors.HistoryMirrors,
+    Effect.map(Effect.scope, (scope) => {
+      const run = <A, E>(
+        owner: HistoryMirrors.HistoryMirrorOwner,
+        effect: Effect.Effect<A, E, SqlClient.SqlClient>,
+      ) =>
+        Effect.gen(function* () {
+          const name = HistoryMirrors.historyMirrorName(owner);
+          let store = stores.get(name);
+          if (store === undefined) {
+            store = yield* Layer.build(NodeSqliteClient.layer({ filename: ":memory:" }));
+            yield* HistoryMirrorStore.migrate.pipe(Effect.provide(store));
+            stores.set(name, store);
+          }
+          return yield* effect.pipe(Effect.provide(store));
+        }).pipe(Effect.orDie, Effect.provideService(Scope.Scope, scope));
+      return HistoryMirrors.HistoryMirrors.of({
+        state: (owner) => run(owner, HistoryMirrorStore.state),
+        publish: (owner, batch) => run(owner, HistoryMirrorStore.publish(batch)),
+        changes: (owner, query) => run(owner, HistoryMirrorStore.changes(query)),
+        clear: (owner) => run(owner, HistoryMirrorStore.clear),
+      });
+    }),
+  );
+
+  return { stores, layer };
+};
+
 const makeRealSqliteHookInbox = (
   httpClient: HttpClient.HttpClient,
   mint: CloudMintSigner.CloudMintSigner["Service"],
@@ -965,6 +999,7 @@ export const makeRelayTestContext = Effect.fn("RelayStory.makeContext")(function
     ),
   );
   const hookInbox = makeRealSqliteHookInbox(http.client, inboxMint);
+  const historyMirrors = makeRealSqliteHistoryMirrors();
   const t3Relay = makeFakeT3Relay(logBoundaryCall);
 
   const apnsJobs: Array<unknown> = [];
@@ -1029,7 +1064,9 @@ export const makeRelayTestContext = Effect.fn("RelayStory.makeContext")(function
   const layerRuntime = RelayRuntime.layerRelayRuntime.pipe(
     Layer.provideMerge(cloudflare.layer.pipe(Layer.provide(CloudflareApiPause.layer))),
     Layer.provideMerge(options.t3RelayControl === false ? Layer.empty : t3Relay.layer),
-    Layer.provideMerge(Layer.mergeAll(hookInbox.layer, layerAccountEmails, layerQueues)),
+    Layer.provideMerge(
+      Layer.mergeAll(hookInbox.layer, historyMirrors.layer, layerAccountEmails, layerQueues),
+    ),
     Layer.provideMerge(identity.layer),
     Layer.provideMerge(http.layer),
     Layer.provideMerge(pglite.layer),

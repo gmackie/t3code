@@ -35,6 +35,8 @@ import { Edge } from "./transport/EdgeWorker.ts";
 import * as T3RelayEndpointControl from "./transport/T3RelayEndpointControl.ts";
 import * as ManagedTunnelBinding from "./environments/ManagedTunnelBinding.ts";
 import * as HookForwarder from "./hooks/HookForwarder.ts";
+import * as HistoryMirrorObject from "./historyMirror/HistoryMirrorObject.ts";
+import * as HistoryMirrors from "./historyMirror/HistoryMirrors.ts";
 import * as HookInbox from "./hooks/HookInbox.ts";
 import * as HookInboxObject from "./hooks/HookInboxObject.ts";
 import * as MobileTelemetry from "./mobileTelemetry/MobileTelemetry.ts";
@@ -236,6 +238,7 @@ export const layer = Api.make(
       },
     });
     const hookInboxes = yield* HookInboxObject.HookInboxObject;
+    const historyMirrorObjects = yield* HistoryMirrorObject.HistoryMirrorObject;
     const mobileTelemetryRateLimit = yield* Cloudflare.RateLimit("MOBILE_TELEMETRY_RATE_LIMIT", {
       namespaceId: 1003,
       simple: {
@@ -375,6 +378,34 @@ export const layer = Api.make(
       }),
     });
 
+    const mirrorCall =
+      <A>(operation: HistoryMirrors.HistoryMirrorError["operation"]) =>
+      (effect: Effect.Effect<A, never, Alchemy.RuntimeContext>) =>
+        effect.pipe(
+          Effect.provideService(Alchemy.RuntimeContext, alchemyRuntimeContext),
+          Effect.catchCause((cause) =>
+            Effect.fail(
+              new HistoryMirrors.HistoryMirrorError({ operation, cause: Cause.squash(cause) }),
+            ),
+          ),
+        );
+    const mirrorOf = (owner: HistoryMirrors.HistoryMirrorOwner) =>
+      historyMirrorObjects.getByName(HistoryMirrors.historyMirrorName(owner));
+    const layerHistoryMirrors = Layer.succeed(HistoryMirrors.HistoryMirrors, {
+      state: Effect.fn("HistoryMirrors.state")(function (owner) {
+        return mirrorOf(owner).state().pipe(mirrorCall("state"));
+      }),
+      publish: Effect.fn("HistoryMirrors.publish")(function (owner, batch) {
+        return mirrorOf(owner).publish(batch).pipe(mirrorCall("publish"));
+      }),
+      changes: Effect.fn("HistoryMirrors.changes")(function (owner, query) {
+        return mirrorOf(owner).changes(query).pipe(mirrorCall("changes"));
+      }),
+      clear: Effect.fn("HistoryMirrors.clear")(function (owner) {
+        return mirrorOf(owner).clear().pipe(mirrorCall("clear"));
+      }),
+    });
+
     const layerConfig = Layer.effect(RelayConfiguration.RelayConfiguration, loadSettings);
     const layerDb = Layer.succeed(RelayDb.RelayDb, db);
     const layerCloudflareClients = ManagedEndpointProvider.layerCloudflareClients(
@@ -438,6 +469,7 @@ export const layer = Api.make(
       Layer.provideMerge(
         Layer.mergeAll(
           layerHookInbox,
+          layerHistoryMirrors,
           layerAccountEmails,
           layerApnsQueueSender,
           layerFcmQueueSender,
@@ -668,6 +700,7 @@ export const layer = Api.make(
         Layer.provideMerge(Cloudflare.R2.ReadBucketBinding),
         Layer.provideMerge(Cloudflare.Email.SendBinding),
         Layer.provideMerge(HookInboxObject.layer),
+        Layer.provideMerge(HistoryMirrorObject.layer),
         // Disable the duplicate runtime span; ours applies route/header/token redaction and rejects sender traceparent.
         Layer.provideMerge(
           Alchemy.Telemetry.layer(Layer.succeed(HttpMiddleware.TracerDisabledWhen)(() => true)),

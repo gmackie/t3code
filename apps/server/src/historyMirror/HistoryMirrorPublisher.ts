@@ -1,8 +1,10 @@
 import {
   type EnvironmentId,
+  type HistoryMirrorBackfill,
   type HistoryMirrorBatch,
   type HistoryMirrorRecord,
-  type HistoryMirrorRecordKind,
+  HistoryMirrorRecordKind,
+  type HistoryMirrorState,
   ThreadId,
 } from "@t3tools/contracts";
 import {
@@ -23,6 +25,7 @@ import { EVENT_LOG_PRUNED_THROUGH } from "../persistence/OrchestrationEventStore
 const KEY_SECRET_NAME = "history-mirror-key";
 // Bound what one pass holds in memory and how long it keeps a database reader.
 const EVENT_PAGE_SIZE = 200;
+const BACKFILL_PAGE_SIZE = 100;
 const BATCH_MAX_RECORDS = 100;
 const BATCH_MAX_SEALED_CHARS = 1_048_576;
 
@@ -30,7 +33,7 @@ const BATCH_MAX_SEALED_CHARS = 1_048_576;
 export class HistoryMirrorSink extends Context.Service<
   HistoryMirrorSink,
   {
-    readonly acknowledgedSequence: Effect.Effect<number, HistoryMirrorSinkError>;
+    readonly state: Effect.Effect<HistoryMirrorState, HistoryMirrorSinkError>;
     readonly upload: (batch: HistoryMirrorBatch) => Effect.Effect<void, HistoryMirrorSinkError>;
   }
 >()("t3/historyMirror/HistoryMirrorPublisher/HistoryMirrorSink") {}
@@ -53,24 +56,11 @@ export class HistoryMirrorPublishError extends Schema.TaggedError<HistoryMirrorP
   }
 }
 
-/** Events the mirror has not seen were pruned, so it has to be filled from the rows again. */
-export class HistoryMirrorBackfillRequiredError extends Schema.TaggedError<HistoryMirrorBackfillRequiredError>()(
-  "HistoryMirrorBackfillRequiredError",
-  { acknowledgedSequence: Schema.Int, prunedThrough: Schema.Int },
-) {
-  override get message(): string {
-    return "The history mirror is older than the event log and needs a backfill.";
-  }
-}
-
 export class HistoryMirrorPublisher extends Context.Service<
   HistoryMirrorPublisher,
   {
     /** Sends every change the mirror does not have yet and returns the sequence it now holds. */
-    readonly publishPending: Effect.Effect<
-      number,
-      HistoryMirrorPublishError | HistoryMirrorBackfillRequiredError
-    >;
+    readonly publishPending: Effect.Effect<number, HistoryMirrorPublishError>;
   }
 >()("t3/historyMirror/HistoryMirrorPublisher") {}
 
@@ -104,6 +94,7 @@ interface Change {
 
 interface Row {
   readonly id: string;
+  readonly threadId: string;
   readonly content: string;
   readonly ordinal: number | null;
   readonly removed: number;
@@ -128,7 +119,7 @@ const make = Effect.gen(function* () {
 
   // Tool output can be large and is uploaded separately, so it is left out here without
   // decoding the row. Rows the timeline draws inline keep theirs.
-  const readRows = (kind: HistoryMirrorRecordKind, ids: ReadonlyArray<string>) => {
+  const selectRows = (kind: HistoryMirrorRecordKind) => {
     const { table, id } = TABLES[kind];
     const content =
       kind === "turn-item"
@@ -139,15 +130,25 @@ const make = Effect.gen(function* () {
             ELSE payload_json
           END`
         : sql`payload_json`;
-    return sql<Row>`
+    return sql`
       SELECT
         ${sql(id)} AS id,
+        ${sql(kind === "context-transfer" ? "target_thread_id" : "thread_id")} AS "threadId",
         ${content} AS content,
         json_extract(payload_json, '$.ordinal') AS ordinal,
         ${kind === "thread" ? sql`deleted_at IS NOT NULL` : sql`0`} AS removed
-      FROM ${sql(`orchestration_v2_projection_${table}`)}
-      WHERE ${sql(id)} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
+      FROM ${sql(`orchestration_v2_projection_${table}`)}`;
   };
+
+  const readRows = (kind: HistoryMirrorRecordKind, ids: ReadonlyArray<string>) =>
+    sql<Row>`${selectRows(kind)}
+      WHERE ${sql(TABLES[kind].id)} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
+
+  const readPrunedThrough = sql<{ through: number }>`
+    SELECT last_sequence AS through FROM orchestration_v2_projection_metadata
+    WHERE projection_name = ${EVENT_LOG_PRUNED_THROUGH}`.pipe(
+    Effect.map((rows) => rows[0]?.through ?? 0),
+  );
 
   /** The last change of each row in the next page of events, with the rows as they are now. */
   const readPage = (afterSequence: number) =>
@@ -155,15 +156,7 @@ const make = Effect.gen(function* () {
       .withTransaction(
         Effect.gen(function* () {
           // Read with the events, so pruning cannot slip between the two.
-          const [pruned] = yield* sql<{ through: number }>`
-            SELECT last_sequence AS through FROM orchestration_v2_projection_metadata
-            WHERE projection_name = ${EVENT_LOG_PRUNED_THROUGH}`;
-          if (pruned !== undefined && afterSequence < pruned.through) {
-            return yield* new HistoryMirrorBackfillRequiredError({
-              acknowledgedSequence: afterSequence,
-              prunedThrough: pruned.through,
-            });
-          }
+          if (afterSequence < (yield* readPrunedThrough)) return undefined;
           const events = yield* sql<{
             sequence: number;
             eventType: string;
@@ -224,47 +217,126 @@ const make = Effect.gen(function* () {
     return { ...change, ordinal: row.ordinal, sealed };
   });
 
+  /** Sends records in bounded batches. `batchState` says what the mirror holds after each. */
+  const uploadRecords = Effect.fnUntraced(function* (
+    records: ReadonlyArray<HistoryMirrorRecord>,
+    batchState: (batch: ReadonlyArray<HistoryMirrorRecord>, last: boolean) => HistoryMirrorState,
+  ) {
+    let start = 0;
+    do {
+      let end = start;
+      let chars = 0;
+      while (end < records.length && end - start < BATCH_MAX_RECORDS) {
+        chars += records[end]!.sealed?.length ?? 0;
+        if (end > start && chars > BATCH_MAX_SEALED_CHARS) break;
+        end += 1;
+      }
+      const batch = records.slice(start, end);
+      const { acknowledgedSequence, backfill } = batchState(batch, end === records.length);
+      yield* sink.upload({
+        version: 1,
+        environmentId,
+        throughSequence: acknowledgedSequence,
+        backfill,
+        records: batch,
+      });
+      start = end;
+    } while (start < records.length);
+  });
+
+  /** Publishes the next page of events, or returns why there is none to publish. */
   const publishPage = Effect.fnUntraced(function* (afterSequence: number) {
-    const { throughSequence, changes, rows } = yield* readPage(afterSequence);
-    if (throughSequence === undefined) return undefined;
-    let records: Array<HistoryMirrorRecord> = [];
-    let chars = 0;
-    // Only the page's last batch moves the cursor, so a failure part way sends the page again.
-    const upload = (through: number) =>
-      sink.upload({ version: 1, environmentId, throughSequence: through, records });
+    const page = yield* readPage(afterSequence);
+    if (page === undefined) return "pruned" as const;
+    const { throughSequence, changes, rows } = page;
+    if (throughSequence === undefined) return "caught-up" as const;
+    const records: Array<HistoryMirrorRecord> = [];
     for (const [key, change] of changes) {
       const record = yield* toRecord(change, rows.get(key));
-      if (record === undefined) continue;
-      const size = record.sealed?.length ?? 0;
-      if (
-        records.length > 0 &&
-        (records.length >= BATCH_MAX_RECORDS || chars + size > BATCH_MAX_SEALED_CHARS)
-      ) {
-        yield* upload(afterSequence);
-        records = [];
-        chars = 0;
-      }
-      records.push(record);
-      chars += size;
+      if (record !== undefined) records.push(record);
     }
-    yield* upload(throughSequence);
+    // Only the page's last batch moves the cursor, so a failure part way sends the page again.
+    yield* uploadRecords(records, (_batch, last) => ({
+      acknowledgedSequence: last ? throughSequence : afterSequence,
+      backfill: null,
+    }));
+    return throughSequence;
+  });
+
+  /**
+   * Sends every row, a page at a time, for what the event log no longer covers. Events after
+   * the starting sequence are published afterwards, so changes made meanwhile are not lost.
+   */
+  const backfill = Effect.fnUntraced(function* (
+    acknowledgedSequence: number,
+    resume: HistoryMirrorBackfill | null,
+  ) {
+    const throughSequence =
+      resume?.throughSequence ??
+      (yield* sql<{ sequence: number }>`
+        SELECT COALESCE(MAX(sequence), 0) AS sequence FROM orchestration_events`)[0]!.sequence;
+    const kinds = HistoryMirrorRecordKind.literals;
+    for (
+      let index = resume === null ? 0 : kinds.indexOf(resume.kind);
+      index < kinds.length;
+      index++
+    ) {
+      const kind = kinds[index]!;
+      const { id } = TABLES[kind];
+      // Rows of a deleted thread wait for cleanup on the host; the mirror must not get them back.
+      const live =
+        kind === "thread"
+          ? sql``
+          : sql`AND ${sql(kind === "context-transfer" ? "target_thread_id" : "thread_id")} NOT IN (
+              SELECT thread_id FROM orchestration_v2_projection_threads
+              WHERE deleted_at IS NOT NULL)`;
+      let afterId = resume?.kind === kind ? resume.afterId : "";
+      for (;;) {
+        const rows = yield* sql<Row>`${selectRows(kind)}
+          WHERE ${sql(id)} > ${afterId} ${live}
+          ORDER BY ${sql(id)} LIMIT ${BACKFILL_PAGE_SIZE}`.pipe(NodeSqliteClient.readOnly);
+        if (rows.length === 0) break;
+        const records: Array<HistoryMirrorRecord> = [];
+        for (const row of rows) {
+          const change = {
+            kind,
+            id: row.id,
+            threadId: ThreadId.make(row.threadId),
+            revision: throughSequence,
+          };
+          const record = yield* toRecord(change, row);
+          if (record !== undefined) records.push(record);
+        }
+        yield* uploadRecords(records, (batch) => ({
+          acknowledgedSequence,
+          backfill: { throughSequence, kind, afterId: batch.at(-1)!.id },
+        }));
+        afterId = rows.at(-1)!.id;
+        yield* Effect.yieldNow;
+      }
+    }
+    yield* uploadRecords([], () => ({
+      acknowledgedSequence: throughSequence,
+      backfill: null,
+    }));
     return throughSequence;
   });
 
   const publishPending = Effect.gen(function* () {
-    let cursor = yield* sink.acknowledgedSequence;
+    const state = yield* sink.state;
+    let cursor = state.acknowledgedSequence;
+    // A new mirror needs the rows too: the log never held everything.
+    if (state.backfill !== null || cursor === 0) {
+      cursor = yield* backfill(cursor, state.backfill);
+    }
     for (;;) {
       const next = yield* publishPage(cursor);
-      if (next === undefined) return cursor;
-      cursor = next;
+      if (next === "caught-up") return cursor;
+      cursor = next === "pruned" ? yield* backfill(cursor, null) : next;
       yield* Effect.yieldNow;
     }
   }).pipe(
-    Effect.mapError((cause) =>
-      cause._tag === "HistoryMirrorBackfillRequiredError"
-        ? cause
-        : new HistoryMirrorPublishError({ cause }),
-    ),
+    Effect.mapError((cause) => new HistoryMirrorPublishError({ cause })),
     Effect.withSpan("HistoryMirrorPublisher.publishPending"),
   );
 

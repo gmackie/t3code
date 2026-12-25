@@ -41,7 +41,7 @@ const bundleRelay = Effect.fn("relay.bundle")(function* (output: string) {
           resolveId: (id) => (id === "public.js" || id === "worker.js" ? id : null),
           load: (id) =>
             id === "public.js"
-              ? 'export { default, HookInboxObject } from "worker.js";'
+              ? 'export { default, HistoryMirrorObject, HookInboxObject } from "worker.js";'
               : id === "worker.js"
                 ? content
                 : null,
