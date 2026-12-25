@@ -1,3 +1,4 @@
+import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import Constants from "expo-constants";
 import { relayClerkTokenOptions } from "@t3tools/shared/relayAuth";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
@@ -39,9 +40,11 @@ type UntrustedSection<T> = {
 };
 
 type ExpoExtra =
-  | {
+  | ({
       readonly [Section in keyof CloudPublicConfig]?: UntrustedSection<CloudPublicConfig[Section]>;
-    }
+    } & {
+      readonly hostedAppUrl?: unknown;
+    })
   | undefined;
 
 function trimNonEmpty(value: unknown): string | null {
@@ -59,6 +62,23 @@ function normalizeSecureUrl(value: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+function normalizeSecureOrigin(value: unknown): string | null {
+  const raw = trimNonEmpty(value);
+  if (raw === null) {
+    return null;
+  }
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveHostedAppUrl(extra: ExpoExtra = Constants.expoConfig?.extra): string {
+  return normalizeSecureOrigin(extra?.hostedAppUrl) ?? DEFAULT_HOSTED_APP_URL;
 }
 
 export function resolveCloudPublicConfig(extra: ExpoExtra = Constants.expoConfig?.extra) {

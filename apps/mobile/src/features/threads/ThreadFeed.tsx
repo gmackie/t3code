@@ -127,6 +127,7 @@ import {
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { ComposerContextSheet } from "../../components/ComposerContextSheet";
 import { writeComposerContextClipboard } from "../../lib/composerContextClipboard";
+import { resolveHostedAppUrl } from "../cloud/publicConfig";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
 import { codexArtifactTemplatePresentationLabel } from "@t3tools/shared/codexArtifactTemplatesCopy";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
@@ -3873,15 +3874,15 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       path: fileRoutePathSegments(path),
     });
   };
-  // The message's own server serves T3 Code, so its thread routes open here too.
+  // The configured hosted app and the message's own server serve T3 Code, so their thread routes open here too.
   const parseMessageThreadLink = (href: string) => {
     const connection = appAtomRegistry.get(
       environmentSession.preparedConnectionValueAtom(props.environmentId),
     );
-    return parseThreadLinkHref(
-      href,
-      Option.isSome(connection) ? [connection.value.httpBaseUrl] : [],
-    );
+    return parseThreadLinkHref(href, [
+      resolveHostedAppUrl(),
+      ...(Option.isSome(connection) ? [connection.value.httpBaseUrl] : []),
+    ]);
   };
   const resolveLinkedThread = (href: string) => {
     const link = parseMessageThreadLink(href);
@@ -4283,7 +4284,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         if (actionId === "open-thread") onMarkdownLinkPress(href);
         else if (actionId === "copy-thread-link") {
           cancelPendingWorkRowCopy();
-          copyTextWithHaptic(hostedThreadLink(thread));
+          copyTextWithHaptic(hostedThreadLink(thread, resolveHostedAppUrl()));
         }
         return;
       }

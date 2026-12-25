@@ -58,7 +58,10 @@ const configuredDesktopUpdateRepository =
   process.env.GITHUB_REPOSITORY?.trim() ||
   "";
 const configuredHostedAppUrl = (() => {
-  const explicitHostedAppUrl = process.env.VITE_HOSTED_APP_URL?.trim();
+  const explicitHostedAppUrl =
+    process.env.VITE_HOSTED_APP_URL?.trim() ||
+    process.env.T3CODE_HOSTED_APP_URL?.trim() ||
+    repoEnv.T3CODE_HOSTED_APP_URL?.trim();
   if (explicitHostedAppUrl) {
     return explicitHostedAppUrl;
   }

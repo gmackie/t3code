@@ -520,10 +520,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     });
   });
 
-  it("switches the bundled splash and favicon branding for nightly versions", () => {
+  it("switches the bundled splash and favicon branding for nightly and gmacko versions", () => {
     assert.equal(resolveDesktopWebAssetBrand("0.0.17"), "production");
     assert.equal(resolveDesktopWebAssetBrand("0.0.17-nightly.20260413.42"), "nightly");
-    assert.equal(resolveDesktopWebAssetBrand("0.0.20-gmacko.202604170930"), "production");
+    assert.equal(resolveDesktopWebAssetBrand("0.0.20-gmacko.202604170930"), "gmacko");
   });
 
   it.effect("resolves GitHub desktop publish config from Effect config", () =>

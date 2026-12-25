@@ -27,9 +27,16 @@ export const BRAND_ASSET_PATHS = {
   nightlyWebIcon192Png: "assets/nightly/nightly-web-icon-192x192.png",
   nightlyWebIcon512Png: "assets/nightly/nightly-web-icon-512x512.png",
 
+  gmackoIconComposerProject: "assets/gmacko/app-icon.icon",
   gmackoMacIconPng: "assets/gmacko/blueprint-gmacko-macos-1024.png",
   gmackoLinuxIconPng: "assets/gmacko/blueprint-gmacko-universal-1024.png",
   gmackoWindowsIconIco: "assets/gmacko/blueprint-gmacko-windows.ico",
+  gmackoWebFaviconIco: "assets/gmacko/blueprint-gmacko-web-favicon.ico",
+  gmackoWebFavicon16Png: "assets/gmacko/blueprint-gmacko-web-favicon-16x16.png",
+  gmackoWebFavicon32Png: "assets/gmacko/blueprint-gmacko-web-favicon-32x32.png",
+  gmackoWebAppleTouchIconPng: "assets/gmacko/blueprint-gmacko-web-apple-touch-180.png",
+  gmackoWebIcon192Png: "assets/gmacko/blueprint-gmacko-web-icon-192x192.png",
+  gmackoWebIcon512Png: "assets/gmacko/blueprint-gmacko-web-icon-512x512.png",
 
   developmentDesktopIconPng: "assets/dev/blueprint-macos-1024.png",
   developmentWindowsIconIco: "assets/dev/blueprint-windows.ico",
@@ -41,7 +48,7 @@ export const BRAND_ASSET_PATHS = {
   developmentWebIcon512Png: "assets/dev/blueprint-web-icon-512x512.png",
 } as const;
 
-export type WebAssetBrand = "development" | "nightly" | "production";
+export type WebAssetBrand = "development" | "gmacko" | "nightly" | "production";
 
 export const WEB_ASSET_CHANNELS = ["latest", "nightly"] as const;
 
@@ -73,6 +80,14 @@ const WEB_ICON_SOURCE_PATHS_BY_BRAND = {
     appleTouchIconPng: BRAND_ASSET_PATHS.developmentWebAppleTouchIconPng,
     icon192Png: BRAND_ASSET_PATHS.developmentWebIcon192Png,
     icon512Png: BRAND_ASSET_PATHS.developmentWebIcon512Png,
+  },
+  gmacko: {
+    faviconIco: BRAND_ASSET_PATHS.gmackoWebFaviconIco,
+    favicon16Png: BRAND_ASSET_PATHS.gmackoWebFavicon16Png,
+    favicon32Png: BRAND_ASSET_PATHS.gmackoWebFavicon32Png,
+    appleTouchIconPng: BRAND_ASSET_PATHS.gmackoWebAppleTouchIconPng,
+    icon192Png: BRAND_ASSET_PATHS.gmackoWebIcon192Png,
+    icon512Png: BRAND_ASSET_PATHS.gmackoWebIcon512Png,
   },
   nightly: {
     faviconIco: BRAND_ASSET_PATHS.nightlyWebFaviconIco,

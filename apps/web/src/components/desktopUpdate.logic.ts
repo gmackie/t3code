@@ -7,12 +7,14 @@ import type {
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { mSource, msg } from "gt-react";
 
+import { IS_GMACKO_BUILD } from "../branding";
 import type { MessageResolver } from "../i18n/messages";
 import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
 
 const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "pingdotgg/t3code";
+const GMACKO_DESKTOP_RELEASE_REPOSITORY = "gmackie/t3code";
 const GITHUB_REPOSITORY_SEGMENT = /^[A-Za-z0-9._-]+$/u;
 
 function isValidRepositorySegment(value: string | undefined): value is string {
@@ -21,13 +23,16 @@ function isValidRepositorySegment(value: string | undefined): value is string {
   );
 }
 
-function desktopReleaseRepositoryUrl(repository: string | undefined): string {
+function desktopReleaseRepositoryUrl(
+  repository: string | undefined,
+  defaultRepository = DEFAULT_DESKTOP_RELEASE_REPOSITORY,
+): string {
   const configuredRepository = repository?.trim() ?? "";
   const [owner, name, ...extra] = configuredRepository.split("/");
   const releaseRepository =
     isValidRepositorySegment(owner) && isValidRepositorySegment(name) && extra.length === 0
       ? configuredRepository
-      : DEFAULT_DESKTOP_RELEASE_REPOSITORY;
+      : defaultRepository;
   return `https://github.com/${releaseRepository}/releases`;
 }
 
@@ -42,13 +47,20 @@ export function getDesktopUpdateReleaseUrl(
 ): string | null {
   const normalizedVersion = version?.trim();
   if (!normalizedVersion) return null;
-  return `${desktopReleaseRepositoryUrl(repository)}/tag/v${encodeURIComponent(normalizedVersion)}`;
+  const defaultRepository =
+    IS_GMACKO_BUILD || /-gmacko\.\d+$/.test(normalizedVersion)
+      ? GMACKO_DESKTOP_RELEASE_REPOSITORY
+      : DEFAULT_DESKTOP_RELEASE_REPOSITORY;
+  return `${desktopReleaseRepositoryUrl(repository, defaultRepository)}/tag/v${encodeURIComponent(normalizedVersion)}`;
 }
 
 export function getDesktopUpdateReleaseHistoryUrl(
   repository: string | undefined = import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY,
 ): string {
-  return desktopReleaseRepositoryUrl(repository);
+  return desktopReleaseRepositoryUrl(
+    repository,
+    IS_GMACKO_BUILD ? GMACKO_DESKTOP_RELEASE_REPOSITORY : DEFAULT_DESKTOP_RELEASE_REPOSITORY,
+  );
 }
 
 export function resolveDesktopUpdateButtonAction(

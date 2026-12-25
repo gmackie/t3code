@@ -16,7 +16,7 @@ import {
 } from "react";
 
 import { copyThreadReference } from "../../lib/copyThreadReference";
-
+import { resolveHostedAppUrl } from "../cloud/publicConfig";
 import {
   firstWorkspaceDetailOpen,
   workspaceHasColumns,
@@ -69,6 +69,7 @@ export function HardwareKeyboardCommandProvider({
             {
               threadRef: activeThreadRef,
               title: activeThread?.title ?? "",
+              hostedAppUrl: resolveHostedAppUrl(),
               pullRequests: activeThread?.pullRequests,
               linkedPullRequestUrl:
                 (activeThread?.linkedPullRequest ?? activeThread?.branchPullRequest)?.url ?? null,
