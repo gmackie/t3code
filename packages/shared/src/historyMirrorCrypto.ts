@@ -1,6 +1,8 @@
 import type { EnvironmentId, HistoryMirrorRecord } from "@t3tools/contracts";
 
 const NONCE_BYTES = 12;
+// The server compiles without the DOM library, which is what names `CryptoKey` globally.
+type HistoryMirrorKey = Awaited<ReturnType<typeof crypto.subtle.importKey>>;
 
 type RecordIdentity = Pick<HistoryMirrorRecord, "kind" | "id" | "threadId" | "revision">;
 
@@ -15,7 +17,7 @@ export const importHistoryMirrorKey = (bytes: Uint8Array) =>
 
 /** AES-256-GCM as base64 of the nonce followed by the ciphertext and tag. */
 export async function sealHistoryMirrorContent(
-  key: CryptoKey,
+  key: HistoryMirrorKey,
   environmentId: EnvironmentId,
   record: RecordIdentity,
   content: string,
@@ -39,7 +41,7 @@ export async function sealHistoryMirrorContent(
 }
 
 export async function openHistoryMirrorContent(
-  key: CryptoKey,
+  key: HistoryMirrorKey,
   environmentId: EnvironmentId,
   record: RecordIdentity,
   sealed: string,
