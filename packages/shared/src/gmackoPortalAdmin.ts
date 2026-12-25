@@ -13,6 +13,9 @@ export const portalMachineTools: ReadonlySet<string> = new Set([
   "portal_describe",
   "portal_call",
   "code_mode",
+  "search",
+  "execute",
+  "send_feedback",
 ]);
 
 const supportsReadStart = Schema.is(

@@ -497,8 +497,11 @@ it.effect("checks current T3 mode and OAuth permissions before authorizing a fle
     expect(yield* route("launch")).toBe(true);
     const batch = portal.call(scope, "gmacko.code_mode", { code: "return 1" }, false);
     expect(yield* Effect.isFailure(batch)).toBe(true);
+    const execute = portal.call(scope, "gmacko.execute", { code: "return 1" }, false);
+    expect(yield* Effect.isFailure(execute)).toBe(true);
     allowBatch = true;
     expect(yield* Effect.isSuccess(batch)).toBe(true);
+    expect(yield* Effect.isSuccess(execute)).toBe(true);
     readOnly = true;
     expect(yield* route("launch")).toBe(false);
     expect(yield* route("read")).toBe(true);
@@ -519,6 +522,7 @@ it.effect("checks current T3 mode and OAuth permissions before authorizing a fle
                   annotations: { readOnlyHint: true },
                 },
                 { name: "code_mode", inputSchema: {} },
+                { name: "execute", inputSchema: {} },
               ]),
             callTool: () => Effect.succeed({ content: [] }),
             readResource: () => Effect.die("unexpected read"),
