@@ -3,6 +3,7 @@ import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";
 const DOWNLOAD_URL = "https://t3.codes/download";
 const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";
+const GMACKO_REPOSITORY_URL = "https://github.com/gmackie/t3code";
 const LAST_FAILURE_KEY = "t3code:boot-failed-at";
 const REPEAT_FAILURE_MS = 5 * 60_000;
 const MAX_CAUSES = 3;
@@ -353,7 +354,8 @@ export function showBootError(error: unknown) {
     ),
   );
 
-  const issue = new URL(ISSUE_URL);
+  const gmacko = /-gmacko\.\d+$/.test(environment.version);
+  const issue = new URL(gmacko ? `${GMACKO_REPOSITORY_URL}/issues/new` : ISSUE_URL);
   issue.searchParams.set("template", "bug_report.yml");
   issue.searchParams.set("title", "T3 Code failed to start");
   issue.searchParams.set("area", "apps/web");
@@ -368,7 +370,11 @@ export function showBootError(error: unknown) {
     ...(bridge
       ? [
           link(
-            nightly ? `${DOWNLOAD_URL}?channel=nightly` : DOWNLOAD_URL,
+            gmacko
+              ? `${GMACKO_REPOSITORY_URL}/releases`
+              : nightly
+                ? `${DOWNLOAD_URL}?channel=nightly`
+                : DOWNLOAD_URL,
             nightly
               ? "Download and reinstall the latest nightly build"
               : "Download and reinstall T3 Code",

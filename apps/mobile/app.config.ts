@@ -139,6 +139,13 @@ const RELEASE_ASSETS = {
   androidNotificationColor: "#FFFFFF",
 } as const;
 
+const GMACKO_ASSETS = {
+  ...DEVELOPMENT_ASSETS,
+  appIcon: fromRepoRoot(BRAND_ASSET_PATHS.gmackoLinuxIconPng),
+  iosIcon: fromRepoRoot(BRAND_ASSET_PATHS.gmackoIconComposerProject),
+  androidAdaptiveForeground: "./assets/android-icon-foreground-gmacko.png",
+} as const;
+
 const VARIANT_CONFIG = {
   development: {
     appName: "T3 Code Dev",
@@ -171,8 +178,9 @@ const VARIANT_CONFIG = {
     scheme: "t3code-gmacko",
     iosBundleIdentifier: "com.gmacko.t3code",
     androidPackage: "com.gmacko.t3code",
-    relyingParty: "clerk.t3.codes",
-    assets: PREVIEW_ASSETS,
+    // Signs in with id.gmac.io in a browser session, so it needs no Clerk domain.
+    relyingParty: null,
+    assets: GMACKO_ASSETS,
   },
   // Simulator-only launch checks on Runway. Ad-hoc signed so Keychain works; never uploaded.
   proof: {
@@ -203,6 +211,21 @@ function resolveAppVariant(value: string | undefined): AppVariant {
 const variant = VARIANT_CONFIG[APP_VARIANT];
 // Copied thread links open the app. app.t3.codes/.well-known lists every variant's identifiers.
 const HOSTED_APP_HOST = "app.t3.codes";
+const configuredHostedAppUrl = (() => {
+  const raw = repoEnv.T3CODE_HOSTED_APP_URL?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+})();
+const customHostedAppHost = (() => {
+  if (!configuredHostedAppUrl) return null;
+  const host = new URL(configuredHostedAppUrl).host;
+  return host === HOSTED_APP_HOST ? null : host;
+})();
 const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
   : variant.iosBundleIdentifier;
@@ -358,9 +381,11 @@ const config: ExpoConfig = {
     associatedDomains: isProof
       ? []
       : [
-          `applinks:${variant.relyingParty}`,
-          `webcredentials:${variant.relyingParty}`,
+          ...(variant.relyingParty
+            ? [`applinks:${variant.relyingParty}`, `webcredentials:${variant.relyingParty}`]
+            : []),
           `applinks:${HOSTED_APP_HOST}`,
+          ...(customHostedAppHost ? [`applinks:${customHostedAppHost}`] : []),
         ],
     entitlements: {
       "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
@@ -421,7 +446,12 @@ const config: ExpoConfig = {
           {
             action: "VIEW",
             autoVerify: true,
-            data: [{ scheme: "https", host: HOSTED_APP_HOST, pathPrefix: "/threads/" }],
+            data: [
+              { scheme: "https", host: HOSTED_APP_HOST, pathPrefix: "/threads/" },
+              ...(customHostedAppHost
+                ? [{ scheme: "https", host: customHostedAppHost, pathPrefix: "/threads/" }]
+                : []),
+            ],
             category: ["BROWSABLE", "DEFAULT"],
           },
         ],
@@ -603,6 +633,7 @@ const config: ExpoConfig = {
   extra: {
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
+    hostedAppUrl: configuredHostedAppUrl,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },

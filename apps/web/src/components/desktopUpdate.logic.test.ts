@@ -4,6 +4,7 @@ import type { DesktopUpdateState } from "@t3tools/contracts";
 import {
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateActionError,
+  getDesktopUpdateReleaseUrl,
   installDesktopUpdate,
   resolveDesktopUpdateButtonAction,
 } from "./desktopUpdate.logic";
@@ -99,5 +100,14 @@ describe("desktop update button state", () => {
       downloadedVersion: "1.1.0",
     };
     expect(resolveDesktopUpdateButtonAction(state)).toBe("download");
+  });
+
+  it("defaults gmacko release links to gmackie/t3code when no update repository is set", () => {
+    expect(getDesktopUpdateReleaseUrl("0.0.45-gmacko.202612230100", "")).toBe(
+      "https://github.com/gmackie/t3code/releases/tag/v0.0.45-gmacko.202612230100",
+    );
+    expect(getDesktopUpdateReleaseUrl("0.0.45", "")).toBe(
+      "https://github.com/pingdotgg/t3code/releases/tag/v0.0.45",
+    );
   });
 });
