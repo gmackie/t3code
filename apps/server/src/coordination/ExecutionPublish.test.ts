@@ -62,6 +62,7 @@ const fixture = Effect.gen(function* () {
           }),
   });
   const publish = Publish.publish({
+    grant: { mode: "reviewed", remoteUrl: `${root}/origin.git`, repository, branch: BRANCH },
     cwd,
     branch: BRANCH,
     baseRevision: base,
@@ -156,12 +157,20 @@ describe("ExecutionPublish", () => {
     }).pipe(Effect.scoped, Effect.provide(live)),
   );
 
-  it.effect("reports a push failure without a published head", () =>
+  it.effect("refuses a changed origin and an additional push URL before committing", () =>
     Effect.gen(function* () {
       const { fs, cwd, root, git, forge, publish } = yield* fixture;
-      yield* git(["remote", "set-url", "origin", `${root}/missing.git`]);
+      yield* git(["remote", "set-url", "--add", "--push", "origin", `${root}/missing.git`]);
       yield* fs.writeFileString(`${cwd}/work.txt`, "work\n");
-      assert.deepStrictEqual(yield* publish, { publishSkippedReason: "push failed" });
+      const denial = {
+        publishSkippedReason:
+          "publication authority does not match the configured origin or branch",
+      };
+      assert.deepStrictEqual(yield* publish, denial);
+      yield* git(["config", "--unset-all", "remote.origin.pushurl"]);
+      yield* git(["remote", "set-url", "origin", `${root}/missing.git`]);
+      assert.deepStrictEqual(yield* publish, denial);
+      assert.include(yield* git(["status", "--porcelain"]), "?? work.txt");
       assert.equal(forge.created.length, 0);
     }).pipe(Effect.scoped, Effect.provide(live)),
   );
