@@ -8,6 +8,7 @@ import { accountHistoryMirror, hostHistoryMirror } from "../http/historyMirrorAp
 import * as HistoryMirrorStore from "./HistoryMirrorStore.ts";
 import * as HistoryMirrors from "./HistoryMirrors.ts";
 
+const request = { device: "", proof: "", nonce: "", issuedAt: 0, after: 0 };
 const environmentId = EnvironmentId.make("environment-1");
 
 const record = (
@@ -69,6 +70,41 @@ describe("HistoryMirrorStore", () => {
     ),
   );
 
+  it.effect("keeps the newest page while paging a long history across a rewind", () =>
+    withStore(
+      Effect.gen(function* () {
+        const threadId = ThreadId.make("thread-1");
+        const rows = Array.from({ length: 250 }, (_, n) => ({
+          ...record("message", "m-" + n, 1),
+          runId: n >= 240 ? "later" : "earlier",
+        }));
+        yield* publish(rows, 1);
+        const newest = yield* HistoryMirrorStore.changes({ threadId, after: 0, before: 0 });
+        expect(newest.records[0]?.id).toBe("m-249");
+        expect(newest.records.length).toBe(200);
+        const older = yield* HistoryMirrorStore.changes({
+          threadId,
+          after: newest.cursor,
+          before: newest.before,
+        });
+        expect(older.records.at(-1)?.id).toBe("m-0");
+        expect(older.hasMore).toBe(false);
+        yield* publish([record("run", "later", 2, null)], 2);
+        yield* publish([record("run", "later", 2), ...rows.slice(-10)], 2);
+        const rewind = yield* HistoryMirrorStore.changes({
+          threadId,
+          after: newest.cursor,
+          before: newest.before,
+        });
+        expect(rewind.records.map((r) => [r.id, r.sealed])).toEqual([["later", null]]);
+        expect(rewind.before).toBe(newest.before);
+        const repaired = yield* HistoryMirrorStore.changes({ threadId, after: 9999 });
+        expect(repaired.reset).toBe(true);
+        expect(repaired.records.some((r) => r.runId === "later")).toBe(false);
+      }),
+    ),
+  );
+
   it.effect("lets only the host write and only its linked account read", () =>
     Effect.gen(function* () {
       const opened: Array<string> = [];
@@ -101,7 +137,7 @@ describe("HistoryMirrorStore", () => {
             records: [],
           }),
         ),
-        Effect.flip(accountHistoryMirror(mirrors, links, "stranger", environmentId, { after: 0 })),
+        Effect.flip(accountHistoryMirror(mirrors, links, "stranger", environmentId, request)),
       ]);
       expect(refused.map((error) => error._tag)).toEqual([
         "Unauthorized",
@@ -109,7 +145,7 @@ describe("HistoryMirrorStore", () => {
         "Unauthorized",
       ]);
       expect(opened).toEqual([]);
-      yield* accountHistoryMirror(mirrors, links, "owner", environmentId, { after: 0 });
+      yield* accountHistoryMirror(mirrors, links, "owner", environmentId, request);
       expect(opened).toEqual([HistoryMirrors.historyMirrorName(host)]);
     }),
   );

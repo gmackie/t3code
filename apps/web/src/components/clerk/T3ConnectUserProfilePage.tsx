@@ -1,3 +1,4 @@
+import { SavedHistory } from "./SavedHistory";
 import { findErrorTraceId, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -131,6 +132,7 @@ function T3ConnectEnvironmentRow(props: {
           </div>
         </CollapsiblePanel>
       </Collapsible>
+      <SavedHistory key={environment.linkedAt} environment={environment} />
     </ClerkUserProfileRow>
   );
 }

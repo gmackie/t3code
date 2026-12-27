@@ -35,6 +35,7 @@ import {
   type RelayHostRequest,
   type RelayHostRequestId,
 } from "@t3tools/contracts/relay";
+import type { HistoryMirrorRead } from "@t3tools/contracts/historyMirror";
 import { encodeOAuthScope, oauthScopeSetEquals } from "@t3tools/shared/oauthScope";
 import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
@@ -602,6 +603,30 @@ export const gmackoPortal = Effect.fn("clientRuntime.managedRelay.gmackoPortal")
   return yield* send({ headers: bearerHeaders(input.clerkToken), payload: input.payload }).pipe(
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
     Effect.timeout(40_000),
+  );
+}, withRelayClientTracing);
+
+export const readHistory = Effect.fn("clientRuntime.managedRelay.readHistory")(function* (input: {
+  readonly clerkToken: string;
+  readonly environmentId: RelayClientEnvironmentRecord["environmentId"];
+  readonly payload: HistoryMirrorRead;
+}) {
+  const { relayUrl } = yield* ManagedRelayClient;
+  const baseUrl = normalizeSecureRelayUrl(relayUrl);
+  if (!baseUrl) return yield* new ManagedRelayUrlInvalidError({ relayUrl });
+  const send = yield* HttpApiClient.endpoint(RelayApi, {
+    group: "client",
+    endpoint: "historyMirrorChanges",
+    baseUrl,
+    httpClient: yield* HttpClient.HttpClient,
+  });
+  return yield* send({
+    headers: bearerHeaders(input.clerkToken),
+    params: { environmentId: input.environmentId },
+    payload: input.payload,
+  }).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error", cache: "no-store" }),
+    Effect.timeout(15000),
   );
 }, withRelayClientTracing);
 

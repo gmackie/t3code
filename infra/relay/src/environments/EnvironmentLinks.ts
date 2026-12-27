@@ -319,6 +319,7 @@ const make = Effect.gen(function* () {
         .select({
           environmentId: relayEnvironmentLinks.environmentId,
           environmentLabel: relayEnvironmentLinks.environmentLabel,
+          environmentPublicKey: relayEnvironmentLinks.environmentPublicKey,
           endpointHttpBaseUrl: relayEnvironmentLinks.endpointHttpBaseUrl,
           endpointWsBaseUrl: relayEnvironmentLinks.endpointWsBaseUrl,
           endpointProviderKind: relayEnvironmentLinks.endpointProviderKind,
@@ -348,6 +349,7 @@ const make = Effect.gen(function* () {
                   : { connectorLeaseId: row.endpointConnectorLeaseId }),
               },
               linkedAt: row.createdAt,
+              environmentPublicKey: row.environmentPublicKey,
             })),
           ),
           Effect.mapError(

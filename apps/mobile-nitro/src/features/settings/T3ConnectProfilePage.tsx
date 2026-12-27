@@ -1,3 +1,4 @@
+import { SavedHistory } from "./SavedHistory.tsx";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage, findErrorTraceId } from "@t3tools/client-runtime/errors";
 import {
@@ -376,6 +377,10 @@ Trace ID: ${{ traceId }}`)
               </Pressable>
             )
           }
+        />,
+        <SavedHistory
+          key={environment.environmentId + environment.linkedAt}
+          environment={environment}
         />,
       );
     }

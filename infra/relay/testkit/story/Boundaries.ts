@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 // oxlint-disable effecttsgo/node-builtin-import -- Deterministic UUIDs for fake APNs/credential IDs.
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -796,6 +797,18 @@ const makeFakeExternalHttp = (
 };
 
 const makeRealSqliteHistoryMirrors = () => {
+  const outputs = new Map<string, string>();
+  const archiveFor = (owner: HistoryMirrors.HistoryMirrorOwner) => {
+    const prefix = HistoryMirrors.historyMirrorName(owner);
+    return {
+      get: (id: string) => Effect.sync(() => outputs.get(prefix + id) ?? null),
+      put: (id: string, data: string) => Effect.sync(() => outputs.set(prefix + id, data)),
+      remove: (ids: string[]) =>
+        Effect.sync(() => {
+          for (const id of ids) outputs.delete(prefix + id);
+        }),
+    };
+  };
   const stores = new Map<string, Context.Context<SqlClient.SqlClient>>();
 
   const layer = Layer.effect(
@@ -817,8 +830,17 @@ const makeRealSqliteHistoryMirrors = () => {
         }).pipe(Effect.orDie, Effect.provideService(Scope.Scope, scope));
       return HistoryMirrors.HistoryMirrors.of({
         state: (owner) => run(owner, HistoryMirrorStore.state),
-        publish: (owner, batch) => run(owner, HistoryMirrorStore.publish(batch)),
-        changes: (owner, query) => run(owner, HistoryMirrorStore.changes(query)),
+        publish: (owner, batch) => run(owner, HistoryMirrorStore.publish(batch, archiveFor(owner))),
+        changes: (owner, userId, query) =>
+          run(
+            owner,
+            HistoryMirrorStore.read(
+              EnvironmentId.make(owner.environmentId),
+              userId,
+              query,
+              archiveFor(owner),
+            ),
+          ),
         clear: (owner) => run(owner, HistoryMirrorStore.clear),
       });
     }),
