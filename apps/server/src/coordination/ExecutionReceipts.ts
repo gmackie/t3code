@@ -23,6 +23,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as Bob from "./BobCoordination.ts";
+import { makeLatestControl } from "./ExecutionControls.ts";
 import { boundToProject, digest, makeSessionCheck } from "./ExecutionPolicy.ts";
 import * as ExecutionBundle from "./ExecutionBundle.ts";
 import * as ExecutionPublish from "./ExecutionPublish.ts";
@@ -81,6 +82,7 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
   const http = yield* HttpClient.HttpClient;
   const publishPort = yield* ExecutionPublish.ExecutionPublishPort;
   const checkSession = yield* makeSessionCheck;
+  const latestControl = yield* makeLatestControl;
   const mutex = yield* Semaphore.make(1);
   const unavailable = () =>
     new BobCoordinationError({
@@ -174,9 +176,7 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
     // A normal interrupt can still resume. Only a confirmed stop requested by
     // the controller closes a managed execution as cancelled.
     if (run.status === "interrupted") {
-      const [control] = yield* sql<{
-        action: string;
-      }>`SELECT action FROM bob_execution_controls WHERE request_id=${row.request_id} AND run_id=${run.id} AND acknowledged=1 ORDER BY rowid DESC LIMIT 1`;
+      const control = yield* latestControl(row, run.id);
       if (control?.action !== "cancel") return;
       const { turnItems, providerTurns } = yield* threads.getThreadRecords(
         threadId,

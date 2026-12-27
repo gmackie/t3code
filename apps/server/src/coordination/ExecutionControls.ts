@@ -38,11 +38,42 @@ const unavailable = () =>
 const isBobError = Schema.is(BobCoordinationError);
 const wrap = (error: unknown) => (isBobError(error) ? error : unavailable());
 
+const nativeCommandId = (owner: string, id: string) =>
+  CommandId.make("bob-control-" + digest([owner, id]));
+
+export const makeLatestControl = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  return Effect.fn("ExecutionControls.latestControl")(function* (
+    row: Pick<AdmissionRow, "request_id" | "owner">,
+    runId: string,
+  ) {
+    const controls = yield* sql<{
+      command_id: string;
+      action: BobControl["action"];
+      acknowledged: number;
+    }>`SELECT command_id,action,acknowledged FROM bob_execution_controls
+       WHERE request_id=${row.request_id} AND run_id=${runId} AND action<>'answer'
+       ORDER BY rowid DESC`;
+    // A restart can separate the native command commit from Bob's acknowledgement.
+    // Read the durable receipt without replaying the command or changing passive status.
+    for (const control of controls) {
+      if (
+        control.acknowledged ||
+        (yield* threads.hasAcceptedReceipt(nativeCommandId(row.owner, control.command_id)))
+      )
+        return control;
+    }
+    return undefined;
+  });
+});
+
 export const makeObservation = Effect.fn("ExecutionControls.makeObservation")(function* (
   storeId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const latestControl = yield* makeLatestControl;
   return Effect.fn("ExecutionControls.observe")(function* (
     row: AdmissionRow,
     admission: SubmitExecutionOutput,
@@ -166,9 +197,7 @@ export const makeObservation = Effect.fn("ExecutionControls.makeObservation")(fu
               scope.cwd === thread.worktreePath,
           ),
       )?.id ?? null;
-    const [requested] = yield* sql<{
-      action: string;
-    }>`SELECT action FROM bob_execution_controls WHERE request_id=${row.request_id} AND run_id=${latest.id} AND acknowledged=1 AND action<>'answer' ORDER BY rowid DESC LIMIT 1`;
+    const requested = yield* latestControl(row, latest.id);
     const workPending =
       children.some((child) => ["running", "pending", "waiting"].includes(child.status)) ||
       projection.providerThreads.some(
@@ -228,8 +257,6 @@ export const makeObservation = Effect.fn("ExecutionControls.makeObservation")(fu
   }, Effect.mapError(wrap));
 });
 
-const nativeCommandId = (owner: string, id: string) =>
-  CommandId.make("bob-control-" + digest([owner, id]));
 const dispatchCommand = (
   input: BobControl,
   status: BobExecutionStatus,

@@ -596,6 +596,7 @@ it.effect(
 it.effect.each([
   { status: "failed", expected: "failed", label: "reports failed" },
   { status: "cancelled", expected: "cancelled", label: "reports cancelled" },
+  { status: "interrupted", expected: "cancelled", label: "requires a committed cancel" },
   { status: "completed", expected: null, label: "sends nothing" },
 ] as const)("run $status before any checkpoint $label", ({ status, expected }) =>
   Effect.gen(function* () {
@@ -644,6 +645,7 @@ it.effect.each([
     };
     const publishCalls: Array<ReadonlyArray<string>> = [];
     const bodies: Array<string> = [];
+    const accepted = new Set<string>();
     const live = Layer.effect(Receipts.ExecutionReceipts, Receipts.make(false)).pipe(
       Layer.provide(
         Layer.mock(Publish.ExecutionPublishPort)({
@@ -669,6 +671,7 @@ it.effect.each([
       Layer.provide(
         Layer.mock(Threads.ThreadManagementService)({
           delegatedTaskResultPending: () => Effect.succeed(false),
+          hasAcceptedReceipt: (id) => Effect.succeed(accepted.has(id)),
           getThreadRecords: () =>
             Effect.succeed({
               // Workspace preparation failed: no worktree, no checkpoint.
@@ -677,6 +680,8 @@ it.effect.each([
               ],
               checkpoints: [],
               checkpointScopes: [],
+              providerTurns: [],
+              turnItems: [{ type: "run_interrupt_result", runId: "run", status: "interrupted" }],
               subagents: [],
               providerThreads: [],
               runtimeRequests: [],
@@ -708,6 +713,13 @@ it.effect.each([
       const sql = yield* SqlClient.SqlClient;
       const service = yield* Receipts.ExecutionReceipts;
       yield* sql`INSERT INTO bob_execution_admissions (request_id,attempt_id,owner,request_json,launch_json,admission_json,run_id,launched) VALUES ('request','attempt','bob',${yield* encodeJson(request)},'{}',${yield* encodeJson(admission)},'run',1)`;
+      if (status === "interrupted") {
+        yield* sql`INSERT INTO bob_execution_controls (command_id,request_id,action,run_id,fingerprint)
+                   VALUES ('cancel','request','cancel','run','pending')`;
+        yield* service.flush;
+        assert.equal((yield* sql`SELECT * FROM bob_execution_receipts`).length, 0);
+        accepted.add("bob-control-" + digest(["bob", "cancel"]));
+      }
       yield* service.flush;
       yield* service.flush;
       const rows = yield* sql<{

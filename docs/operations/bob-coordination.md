@@ -19,7 +19,7 @@ file private; credentials are never returned to clients or stored in execution p
       "target": {
         "environmentId": "<this T3 environment ID>",
         "projectId": "<T3 project ID>",
-        "repository": { "integrationId": "forgegraph", "repositoryId": "<repository ID>" }
+        "repository": { "integrationId": "forgejo", "repositoryId": "<owner>/<repository>" }
       },
       "issueProject": {
         "integrationId": "kanbanger",
@@ -40,6 +40,11 @@ file private; credentials are never returned to clients or stored in execution p
 }
 ```
 
+For the private Bob workbench, omit `coordinator` and `receiptCoordinator`.
+Bob reads the terminal receipt through passive status. Match the exact Forgejo
+owner and repository in Bob's issue grant and in T3. Use a disposable project
+without setup or settle scripts. Keep the T3 state directory across restarts.
+
 This restricted pilot uses the bundled local ACP replay provider. Its enabled
 `devReplay` instance must point to the server's Node executable with only the
 bundled `apps/server/scripts/dev-replay-agent.ts` argument, no extra environment
@@ -50,7 +55,7 @@ Unsupported providers, missing subjects and legacy profiles without publication
 policy fail closed. Existing private receipts remain readable. Reconcile old
 pending attempts before issuing new work.
 
-Bob's viewer and receipt principals must share the same owner/workspace policy.
+For coordinator push delivery, Bob's viewer and receipt principals must share the same owner/workspace policy.
 Only the receipt principal should allow `RecordExecutionReceipt`, and its trusted
 context must bind `receiptEnvironmentId` to this environment. Configure Bob's
 explicit `DispatchOnce` CLI with exact target bindings and a T3 service credential

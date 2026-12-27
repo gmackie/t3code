@@ -411,6 +411,7 @@ it.effect("rejects unsupported provider and shell policies before admission", ()
 
 it.effect("keeps answers and stops bound to the original question, run and checkpoint", () => {
   const commands: string[] = [];
+  const accepted = new Set<string>();
   let version = 11;
   let pending = true;
   let interrupted = false;
@@ -419,6 +420,7 @@ it.effect("keeps answers and stops bound to the original question, run and check
   let run = 1;
   const threadLayer = Layer.mock(Threads.ThreadManagementService)({
     getThreadEventSequence: () => Effect.succeed(version),
+    hasAcceptedReceipt: (id) => Effect.succeed(accepted.has(id)),
     delegatedTaskResultPending: () => Effect.succeed(false),
     getThreadRecords: (threadId) =>
       Effect.succeed({
@@ -486,6 +488,7 @@ it.effect("keeps answers and stops bound to the original question, run and check
     dispatch: (command) =>
       Effect.sync(() => {
         commands.push(command.type);
+        accepted.add(command.commandId);
         if (command.type === "runtime-request.respond") pending = false;
         if (command.type === "message.dispatch") {
           assert.equal(command.manualContinuationOfRunId, "run-1");
@@ -572,12 +575,23 @@ it.effect("keeps answers and stops bound to the original question, run and check
     );
     assert.deepStrictEqual(commands, ["runtime-request.respond"]);
     assert.equal((yield* send(command("pause"))).observed.state, "pause_requested");
+    // Simulate a restart after T3 accepted the interrupt but before Bob recorded its acknowledgement.
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE bob_execution_controls SET acknowledged=0 WHERE command_id='pause'`;
     interrupted = true;
     version++;
     assert.equal((yield* service.status("bob", lookup)).state, "pause_requested");
     confirmed = true;
     version++;
+    // A later cancel recorded before dispatch cannot supersede the accepted pause.
+    yield* sql`INSERT INTO bob_execution_controls (command_id,request_id,action,run_id,fingerprint)
+               VALUES ('never-sent',${request.requestId},'cancel','run-1','pending')`;
     assert.equal((yield* service.status("bob", lookup)).state, "paused");
+    assert.equal(
+      (yield* sql`SELECT acknowledged FROM bob_execution_controls WHERE command_id='pause'`)[0]
+        ?.acknowledged,
+      0,
+    );
     const resume = { ...command("resume"), checkpointId: "checkpoint-1" };
     assert.equal(
       (yield* Effect.flip(send({ ...resume, checkpointId: "wrong" }))).code,

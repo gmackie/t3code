@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   ProjectId,
+  ThreadId,
   ProviderDriverKind,
   ProviderInstanceId,
   EnvironmentId,
@@ -22,6 +23,9 @@ import type {
 } from "@t3tools/contracts/bobCoordination";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as Context from "effect/Context";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -33,6 +37,7 @@ import * as Etag from "effect/http/Etag";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -61,7 +66,7 @@ const layer = Layer.mergeAll(
   ProcessRunner.layer,
 ).pipe(Layer.provideMerge(AdapterHarness.testLayer()));
 const decode = Schema.decodeEffect(AcpRegistryDriver.configSchema);
-it.live("drives the restricted devReplay provider through the Bob execution routes", () =>
+it.live("reopens the Bob execution routes around a live restricted devReplay question", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -104,7 +109,11 @@ it.live("drives the restricted devReplay provider through the Bob execution rout
     const projectId = ProjectId.make("bob-test-project");
     const environmentId = EnvironmentId.make("env-local");
     const modelSelection = { instanceId, model: "question" };
+    const databaseLayer = SqlitePersistence.layerFromPath(path.join(root, "statev2.sqlite")).pipe(
+      Layer.provide(NodeServices.layer),
+    );
     const base = McpToolkitSupport.makeMcpTestBaseLayer({
+      databaseLayer,
       baseDir: cwd,
       prefix: "bob-execution-",
       runEffectWorker: true,
@@ -155,12 +164,15 @@ it.live("drives the restricted devReplay provider through the Bob execution rout
       Layer.provideMerge(base),
       Layer.provideMerge(FetchHttpClient.layer),
     );
+    const ctx = yield* Layer.build(dependencies);
     const services = Layer.mergeAll(
       Admission.layer,
       Layer.effect(Receipts.ExecutionReceipts, Receipts.make(false)),
       AuthHttp.layerAuthenticatedAuth,
-    ).pipe(Layer.provideMerge(dependencies));
-    const ctx = yield* Layer.build(services);
+    ).pipe(
+      Layer.provideMerge(Layer.fresh(databaseLayer)),
+      Layer.provide(Layer.succeedContext(ctx)),
+    );
     yield* Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       yield* projects.create({
@@ -181,42 +193,59 @@ it.live("drives the restricted devReplay provider through the Bob execution rout
         scopes: ["orchestration:read", "orchestration:operate"],
         method: "bearer-access-token",
       });
-      const routes = HttpApiBuilder.layer(ExecutionTestApi).pipe(
-        Layer.provide(Http.layer),
-        Layer.provide(Layer.succeedContext(ctx)),
-        Layer.provide(NodeServices.layer),
-      );
-      const web = yield* Effect.acquireRelease(
-        Effect.sync(() => HttpRouter.toWebHandler(routes, { disableLogger: true })),
-        (web) => Effect.promise(() => web.dispose()),
-      );
-      type Routes = {
-        "profiles/query": BobProfileResult;
-        requests: SubmitExecutionOutput;
-        "requests/status": BobExecutionStatus;
-        "requests/control": BobControlResult;
-      };
-      const post = Effect.fnUntraced(function* <K extends keyof Routes>(
-        route: K,
-        input: unknown,
-        key?: string,
-      ) {
-        const response = yield* Effect.promise(() =>
-          web.handler(
-            new Request("http://127.0.0.1/api/v1/execution/" + route, {
-              method: "POST",
-              headers: {
-                authorization: "Bearer " + session.token,
-                "content-type": "application/json",
-                ...(key ? { "idempotency-key": key } : {}),
-              },
-              body: JSON.stringify(input),
-            }),
-          ),
+      // Give the execution API its own SQLite connection. Keep the orchestrator and
+      // provider alive while closing the API, admission service and receipt outbox.
+      const open = Effect.gen(function* () {
+        const current = yield* Layer.build(services);
+        const routes = HttpApiBuilder.layer(ExecutionTestApi).pipe(
+          Layer.provide(Http.layer),
+          Layer.provide(Layer.succeedContext(current)),
+          Layer.provide(Layer.succeedContext(ctx)),
+          Layer.provide(NodeServices.layer),
         );
-        const value = yield* Effect.promise(() => response.json());
-        assert.equal(response.status, 200, JSON.stringify(value));
-        return value as Routes[K];
+        const web = yield* Effect.acquireRelease(
+          Effect.sync(() => HttpRouter.toWebHandler(routes, { disableLogger: true })),
+          (web) => Effect.promise(() => web.dispose()),
+        );
+        type Routes = {
+          "profiles/query": BobProfileResult;
+          requests: SubmitExecutionOutput;
+          "requests/query": SubmitExecutionOutput;
+          "requests/status": BobExecutionStatus;
+          "requests/control": BobControlResult;
+        };
+        const post = Effect.fnUntraced(function* <K extends keyof Routes>(
+          route: K,
+          input: unknown,
+          key?: string,
+          pin?: BobProfileResult,
+        ) {
+          const response = yield* Effect.promise(() =>
+            web.handler(
+              new Request("http://127.0.0.1/api/v1/execution/" + route, {
+                method: "POST",
+                headers: {
+                  authorization: "Bearer " + session.token,
+                  "content-type": "application/json",
+                  ...(key ? { "idempotency-key": key } : {}),
+                  ...(pin ? { "x-bob-store-id": pin.storeId } : {}),
+                  ...(pin && route === "requests"
+                    ? { "x-bob-policy-digest": pin.policyDigest }
+                    : {}),
+                },
+                body: JSON.stringify(input),
+              }),
+            ),
+          );
+          const value = yield* Effect.promise(() => response.json());
+          assert.equal(response.status, 200, JSON.stringify(value));
+          return value as Routes[K];
+        });
+        return {
+          post,
+          flush: Context.get(current, Receipts.ExecutionReceipts).flush,
+          sql: Context.get(current, SqlClient.SqlClient),
+        };
       });
       const request = {
         contractVersion: "1",
@@ -235,7 +264,9 @@ it.live("drives the restricted devReplay provider through the Bob execution rout
         workspace: { baseRevision, branch: "BOB-214-isolated" },
         executionProfileId: "planner",
       };
-      const pin = yield* post("profiles/query", {
+      const firstScope = yield* Scope.fork(yield* Effect.scope);
+      const first = yield* open.pipe(Scope.provide(firstScope));
+      const pin = yield* first.post("profiles/query", {
         contractVersion: "1",
         environmentId,
         executionProfileId: "planner",
@@ -243,7 +274,7 @@ it.live("drives the restricted devReplay provider through the Bob execution rout
       });
       assert.deepEqual(pin.target, target);
       assert.equal(pin.publication, "disabled");
-      const admission = yield* post("requests", request, "request");
+      const admission = yield* first.post("requests", request, "request", pin);
       const lookup = { contractVersion: "1", environmentId, requestId: "request" };
       const threads = yield* Threads.ThreadManagementService;
       const events = threads
@@ -256,8 +287,29 @@ it.live("drives the restricted devReplay provider through the Bob execution rout
         ),
         Stream.runHead,
       );
-      const status = yield* post("requests/status", lookup);
-      assert.equal(status.state, "waiting_for_input");
+      const waiting = yield* first.post("requests/status", lookup, undefined, pin);
+      assert.equal(waiting.state, "waiting_for_input");
+      const threadId = ThreadId.make(admission.thread.threadId);
+      const checkout = (yield* threads.getThreadRecords(threadId, [])).thread.worktreePath;
+      assert.isNotNull(checkout);
+      const worktrees = yield* git(["worktree", "list", "--porcelain"]);
+      assert.equal(yield* git(["-C", checkout!, "rev-parse", "HEAD"]), baseRevision);
+      assert.equal(
+        yield* git(["-C", checkout!, "branch", "--show-current"]),
+        request.workspace.branch,
+      );
+      assert.lengthOf(worktrees.match(/^worktree /gm) ?? [], 2);
+      yield* Scope.close(firstScope, Exit.void);
+      const { post, flush, sql } = yield* open;
+      assert.notStrictEqual(sql, first.sql);
+      const status = yield* post("requests/status", lookup, undefined, pin);
+      assert.deepEqual(status, waiting);
+      assert.deepEqual(status.admission, admission);
+      assert.deepEqual(yield* post("requests/query", lookup, undefined, pin), admission);
+      assert.deepEqual(yield* post("requests", request, "request", pin), admission);
+      assert.equal(yield* git(["worktree", "list", "--porcelain"]), worktrees);
+      assert.deepEqual(yield* post("requests/status", lookup, undefined, pin), status);
+      assert.equal((yield* threads.getThreadRecords(threadId, [])).thread.worktreePath, checkout);
       assert.equal(status.storeId, pin.storeId);
       const question = status.questions[0]!;
       const answer = {
@@ -272,11 +324,10 @@ it.live("drives the restricted devReplay provider through the Bob execution rout
         answers: { [question.questions[0]!.id]: "UI flexibility" },
         expiresAt: "2099-01-01T00:00:00Z",
       };
-      yield* post("requests/control", answer, "answer");
+      yield* post("requests/control", answer, "answer", pin);
       // Simulate losing the Bob acknowledgement after the native answer committed.
-      const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE bob_execution_controls SET acknowledged=0 WHERE command_id='answer'`;
-      yield* post("requests/control", answer, "answer");
+      yield* post("requests/control", answer, "answer", pin);
       yield* events.pipe(
         Stream.filter(
           (event) =>
@@ -286,9 +337,18 @@ it.live("drives the restricted devReplay provider through the Bob execution rout
         ),
         Stream.runHead,
       );
-      yield* (yield* Receipts.ExecutionReceipts).flush;
-      const final = yield* post("requests/status", lookup);
+      yield* flush;
+      const final = yield* post("requests/status", lookup, undefined, pin);
       assert.equal(final.receipt?.outcome, "succeeded");
+      assert.equal(final.runId, waiting.runId);
+      assert.deepEqual(final.admission, admission);
+      const [counts] = yield* sql`SELECT
+        (SELECT count(*) FROM bob_execution_admissions) AS admissions,
+        (SELECT count(*) FROM orchestration_v2_projection_threads) AS threads,
+        (SELECT count(*) FROM orchestration_v2_projection_runs) AS runs,
+        (SELECT count(*) FROM bob_execution_controls WHERE acknowledged=1) AS controls,
+        (SELECT count(*) FROM bob_execution_receipts) AS receipts`;
+      assert.deepEqual(counts, { admissions: 1, threads: 1, runs: 1, controls: 1, receipts: 1 });
       assert.isUndefined(final.receipt?.publishedHead);
       assert.equal(final.receipt?.thread.threadId, admission.thread.threadId);
       assert.isTrue(
