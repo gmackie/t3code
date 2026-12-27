@@ -7,9 +7,16 @@ type HistoryMirrorKey = Awaited<ReturnType<typeof crypto.subtle.importKey>>;
 type RecordIdentity = Pick<HistoryMirrorRecord, "kind" | "id" | "threadId" | "revision">;
 
 // Authenticated but not encrypted, so a mirror cannot pass one record off as another.
-const identityBytes = (environmentId: EnvironmentId, record: RecordIdentity) =>
+const identityBytes = (environmentId: EnvironmentId, record: RecordIdentity, blob = false) =>
   new TextEncoder().encode(
-    JSON.stringify([environmentId, record.threadId, record.kind, record.id, record.revision]),
+    JSON.stringify([
+      environmentId,
+      record.threadId,
+      record.kind,
+      record.id,
+      record.revision,
+      ...(blob ? ["output"] : []),
+    ]),
   );
 
 export const importHistoryMirrorKey = (bytes: Uint8Array) =>
@@ -21,11 +28,12 @@ export async function sealHistoryMirrorContent(
   environmentId: EnvironmentId,
   record: RecordIdentity,
   content: string,
+  blob = false,
 ): Promise<string> {
   const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
   const sealed = new Uint8Array(
     await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: identityBytes(environmentId, record) },
+      { name: "AES-GCM", iv: nonce, additionalData: identityBytes(environmentId, record, blob) },
       key,
       new TextEncoder().encode(content),
     ),

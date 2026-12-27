@@ -209,6 +209,8 @@
         // The isolated relay builder and its module entrypoint are loaded by path.
         "scripts/bundle.ts!",
         "src/packageWorker.ts!",
+        // test-history.sh bundles this workerd fixture directly.
+        "testkit/historyWorker.ts!",
       ],
       "vitest": { "entry": ["{src,stories}/**/*.{test,story}.ts"] },
     },

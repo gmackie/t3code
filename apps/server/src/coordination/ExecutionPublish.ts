@@ -1,3 +1,4 @@
+import type { BobPublicationGrant } from "@t3tools/contracts/bobCoordination";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -38,6 +39,7 @@ export const PublishResult = Schema.Struct({
 export type PublishResult = typeof PublishResult.Type;
 
 export interface PublishInput {
+  readonly grant: BobPublicationGrant;
   readonly cwd: string;
   readonly branch: string;
   readonly baseRevision: string;
@@ -134,6 +136,29 @@ const publishExecution = Effect.fn("ExecutionPublish.publish")(function* (input:
   const port = yield* ExecutionPublishPort;
   const git = (args: ReadonlyArray<string>, reason: string) => port.git(input.cwd, args, reason);
   const issue = issueIdentifier(input.branch);
+  const grant = input.grant;
+  const refused = "publication authority does not match the configured origin or branch";
+  if (
+    grant?.mode !== "reviewed" ||
+    grant.branch !== input.branch ||
+    grant.repository.integrationId !== input.repository.integrationId ||
+    grant.repository.repositoryId !== input.repository.repositoryId ||
+    !grant.remoteUrl ||
+    /[\r\n]/.test(grant.remoteUrl)
+  )
+    return yield* new ExecutionPublishError({ reason: refused });
+  // The forge uses the stored URL. Git may apply URL rewrites and multiple push URLs.
+  const validateOrigin = Effect.gen(function* () {
+    for (const args of [
+      ["config", "--get-all", "remote.origin.url"],
+      ["remote", "get-url", "--all", "origin"],
+      ["remote", "get-url", "--push", "--all", "origin"],
+    ]) {
+      if ((yield* git(args, refused)) !== grant.remoteUrl)
+        return yield* new ExecutionPublishError({ reason: refused });
+    }
+  });
+  yield* validateOrigin;
 
   const current = yield* git(
     ["symbolic-ref", "--quiet", "--short", "HEAD"],
@@ -201,6 +226,7 @@ const publishExecution = Effect.fn("ExecutionPublish.publish")(function* (input:
     });
 
   // 3. Push. The branch belongs to this attempt, so lease against what origin has now.
+  yield* validateOrigin;
   const ref = `refs/heads/${input.branch}`;
   const remote = (yield* git(["ls-remote", "origin", ref], "push failed")).split(/\s/)[0] ?? "";
   if (remote !== head)
@@ -217,6 +243,7 @@ const publishExecution = Effect.fn("ExecutionPublish.publish")(function* (input:
     );
 
   // Receipt consumers need a reviewable PR before trusting publishedHead.
+  yield* validateOrigin;
   const source = { cwd: input.cwd, branch: input.branch };
   let pullRequest = yield* port.findOpenPullRequest(source);
   if (!pullRequest) {

@@ -23,6 +23,9 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as Bob from "./BobCoordination.ts";
+import { makeLatestControl } from "./ExecutionControls.ts";
+import { boundToProject, digest, makeSessionCheck } from "./ExecutionPolicy.ts";
+import * as ExecutionBundle from "./ExecutionBundle.ts";
 import * as ExecutionPublish from "./ExecutionPublish.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { runOutcome } from "../orchestration-v2/RestartBackgroundNote.ts";
@@ -52,6 +55,9 @@ const awaitsAnswer = (request: OrchestrationV2RuntimeRequest) =>
   request.responseCapability.type !== "not_resumable";
 
 interface Row {
+  readonly session_id: string | null;
+  readonly owner: string;
+  readonly policy_digest: string | null;
   readonly request_id: string;
   readonly admission_json: string;
   readonly request_json: string;
@@ -75,6 +81,8 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
   const config = yield* Bob.BobConfiguration;
   const http = yield* HttpClient.HttpClient;
   const publishPort = yield* ExecutionPublish.ExecutionPublishPort;
+  const checkSession = yield* makeSessionCheck;
+  const latestControl = yield* makeLatestControl;
   const mutex = yield* Semaphore.make(1);
   const unavailable = () =>
     new BobCoordinationError({
@@ -107,14 +115,28 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
     if (stored[0]) return yield* decodePublishResultJson(stored[0].result_json);
     const result = yield* decodeRequestJson(row.request_json).pipe(
       Effect.flatMap((request) =>
-        ExecutionPublish.publish({
-          cwd,
-          branch: request.workspace.branch,
-          baseRevision: request.workspace.baseRevision,
-          title: request.work.title,
-          acceptanceCriteria: request.work.acceptanceCriteria,
-          itemId: request.itemId,
-          repository: request.target.repository,
+        Effect.gen(function* () {
+          const settings = yield* config.read;
+          const profile = settings.executionProfiles[request.executionProfileId];
+          if (
+            !profile?.subjects?.includes(row.owner) ||
+            !boundToProject(settings, request) ||
+            digest(profile) !== row.policy_digest ||
+            profile.publication?.mode !== "reviewed"
+          )
+            return { publishSkippedReason: "publication disabled by execution policy" };
+          if (!(yield* Effect.isSuccess(checkSession(row.owner, row.session_id, true))))
+            return { publishSkippedReason: "publication grant revoked" };
+          return yield* ExecutionPublish.publish({
+            grant: profile.publication,
+            cwd,
+            branch: request.workspace.branch,
+            baseRevision: request.workspace.baseRevision,
+            title: request.work.title,
+            acceptanceCriteria: request.work.acceptanceCriteria,
+            itemId: request.itemId,
+            repository: request.target.repository,
+          });
         }),
       ),
       Effect.orElseSucceed((): ExecutionPublish.PublishResult => ({
@@ -150,7 +172,29 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
     if (state !== "result_available" || run === undefined) return;
     // A T3 restart ends that background work before the run that continues it exists.
     if (yield* threads.delegatedTaskResultPending(threadId)) return;
-    if (!run.completedAt || !["completed", "failed", "cancelled"].includes(run.status)) return;
+    if (!run.completedAt) return;
+    // A normal interrupt can still resume. Only a confirmed stop requested by
+    // the controller closes a managed execution as cancelled.
+    if (run.status === "interrupted") {
+      const control = yield* latestControl(row, run.id);
+      if (control?.action !== "cancel") return;
+      const { turnItems, providerTurns } = yield* threads.getThreadRecords(
+        threadId,
+        ["turnItems", "providerTurns"],
+        {
+          turnItemRunIds: [run.id],
+          turnItemTypes: ["run_interrupt_result"],
+          runningProviderTurnsOnly: true,
+        },
+      );
+      if (
+        providerTurns.length ||
+        !turnItems.some(
+          (item) => item.type === "run_interrupt_result" && item.status === "interrupted",
+        )
+      )
+        return;
+    } else if (!["completed", "failed", "cancelled"].includes(run.status)) return;
     const checkpoint = projection.checkpoints.find(
       (checkpoint) =>
         checkpoint.runId === run.id &&
@@ -161,7 +205,7 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
     );
     // Awaited work that was lost and not continued left the run unfinished.
     const outcome =
-      run.status === "cancelled"
+      run.status === "cancelled" || run.status === "interrupted"
         ? "cancelled"
         : runOutcome(run) === "completed"
           ? "succeeded"
@@ -241,25 +285,61 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
     const preservedHeads = yield* git(cwd, ["bundle", "list-heads", bundlePath]);
     if (!preservedHeads.split("\n").some((head) => head.startsWith(`${commitSha} `)))
       return yield* unavailable();
-    yield* sql`INSERT OR IGNORE INTO bob_execution_receipts (request_id,payload_json) VALUES (${row.request_id},${payloadJson})`;
+    const candidateRef =
+      outcome === "succeeded" && !receipt.publishedHead
+        ? yield* decodeRequestJson(row.request_json).pipe(
+            Effect.flatMap((request) =>
+              ExecutionBundle.prepare({
+                fs,
+                runner: process,
+                stateDir: server.stateDir,
+                bundlePath,
+                baseRevision: request.workspace.baseRevision,
+                commitSha,
+              }),
+            ),
+            // A large or unrelated history cannot be sent. Preserve the private checkpoint regardless.
+            Effect.orElseSucceed(() => null),
+          )
+        : null;
+    const finalPayload = candidateRef
+      ? yield* encodeReceiptPayloadJson({
+          ...receipt,
+          evidenceRefs: [...receipt.evidenceRefs, candidateRef],
+        })
+      : payloadJson;
+    yield* sql`INSERT OR IGNORE INTO bob_execution_receipts (request_id,payload_json) VALUES (${row.request_id},${finalPayload})`;
   });
   const reconcile = Effect.fn("ExecutionReceipts.reconcile")(
     function* (threadId: string | null = null) {
       const settings = yield* config.read;
-      if (!settings.receiptCoordinator) return;
+
       // Match by thread: a follow-up run or an answered question also settles the execution.
       const rows =
-        yield* sql<Row>`SELECT a.request_id,a.admission_json,a.request_json,a.run_id FROM bob_execution_admissions a LEFT JOIN bob_execution_receipts r ON a.request_id=r.request_id WHERE a.launched=1 AND a.run_id IS NOT NULL AND r.request_id IS NULL AND (${threadId} IS NULL OR json_extract(a.admission_json,'$.thread.threadId')=${threadId})`;
+        yield* sql<Row>`SELECT a.request_id,a.owner,a.session_id,a.policy_digest,a.admission_json,a.request_json,a.run_id FROM bob_execution_admissions a LEFT JOIN bob_execution_receipts r ON a.request_id=r.request_id WHERE a.launched=1 AND a.run_id IS NOT NULL AND r.request_id IS NULL AND (${threadId} IS NULL OR json_extract(a.admission_json,'$.thread.threadId')=${threadId})`;
       yield* Effect.forEach(
         rows,
         (row) =>
-          capture(row).pipe(
+          // A read-only coordinator can collect private receipts over status.
+          // Explicit publication still requires an enabled receipt coordinator.
+          (settings.receiptCoordinator
+            ? capture(row)
+            : decodeRequestJson(row.request_json).pipe(
+                Effect.flatMap((request) =>
+                  settings.executionProfiles[request.executionProfileId]?.publication?.mode ===
+                  "disabled"
+                    ? capture(row)
+                    : Effect.void,
+                ),
+              )
+          ).pipe(
             Effect.catch(() =>
               Effect.logWarning("Bob terminal checkpoint is not yet available for reconciliation."),
             ),
           ),
         { discard: true },
       );
+      if (!settings.receiptCoordinator) return;
       const pending =
         yield* sql<Outbox>`SELECT request_id,payload_json FROM bob_execution_receipts WHERE delivered=0`;
       yield* Effect.forEach(

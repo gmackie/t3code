@@ -10,6 +10,18 @@ T3 Connect links your host to your other devices without router port-forwarding.
 - **CLI / headless host**: Run `t3 up` (or `t3 connect` / `t3 up --connect --lan --yes` for non-interactive scripts) and complete the printed sign-in link on any device. Check status with `t3 status [--json]`.
 - **Other devices**: Sign in to the same T3 Connect account. Every environment on the account is added and connects by itself. To leave one out on a device, switch it off or remove it in **Settings → Environments**. A removed environment stays removed on that device until you add it again or sign out.
 
+### Read saved history when the host is asleep
+
+**Saved history** is an opt-in, owner-only preview for a compatible relay. It saves all threads in one environment, including messages, tool output, attachments, available checkpoint diffs and run details. Review them for private data before enabling it. The host encrypts content before upload. The relay sees account and device identifiers, the host public key, row and thread identifiers, types, sizes, ordering, timing and deletion markers. Access covers the whole environment.
+
+The relay retains the latest version of each row until deletion or unlink. Host disk cleanup and closing a reader leave the saved copy in place. Older content moves to encrypted object storage. The preview allows 512 MiB of archived rows and output per environment and 8 MiB per encoded output object. An attachment group over 4 MiB or an oversized encoded result can exceed the output limit. Pending, missing, truncated and over-limit results are marked. Check the saved time before relying on a status. Live actions require a fresh host connection.
+
+1. Sign in with the host owner’s account. Under **Registered servers**, choose **Saved history** for that host. On an unapproved device, copy the public device key shown. Verify the full key with the owner over a trusted channel. A Bob link or login alone cannot authorize the device.
+2. To consent, set `T3CODE_HISTORY_MIRROR=true` and `T3CODE_HISTORY_READERS` to the comma-separated public device keys in the host service environment. Restart the host at a safe time. Leave publishing disabled on hosts you have not approved. Check enrollment again after replacing the host key or changing accounts.
+3. Choose **Refresh**, then a thread, or **Paste saved thread link** for a Bob thread on that server. **Load more** pages earlier rows. Choose **Show full output** to retrieve the saved object. Closing the viewer drops its in-memory copy. The relay must be reachable even when the host is asleep.
+
+To revoke a device, remove its key from the list and restart the publisher while linked. To revoke all devices, set the list to an empty string and let the host sync before disabling publishing. The change takes effect after the relay accepts it. Remaining approved devices can read prior saved records and receive the new key for future records. Revoked readers lose access on their next request. Previously exported data cannot be recalled. Deregistering the host removes access and schedules cleanup. The host can approve a replacement device if you lose the last reader. If the host’s private key material and all approved devices are lost, the encrypted copy cannot be recovered through login or Bob.
+
 ### Add a machine without signing in on it
 
 On the machine you want to add, run this command with a verified email address on your T3 account. Check the address carefully. Whoever owns it can approve the request and control this machine.

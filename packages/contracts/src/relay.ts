@@ -15,7 +15,12 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { HistoryMirrorBatch, HistoryMirrorChanges, HistoryMirrorState } from "./historyMirror.ts";
+import {
+  HistoryMirrorBatch,
+  HistoryMirrorChanges,
+  HistoryMirrorRead,
+  HistoryMirrorState,
+} from "./historyMirror.ts";
 import {
   GmackoPortalConnectionChange,
   GmackoPortalConnections,
@@ -800,6 +805,7 @@ export class RelayDpopClientAuth extends HttpApiMiddleware.Service<
 }) {}
 
 export const RelayClientEnvironmentRecord = Schema.Struct({
+  environmentPublicKey: Schema.optional(Schema.String),
   environmentId: EnvironmentId,
   label: TrimmedNonEmptyString,
   endpoint: RelayManagedEndpoint,
@@ -1257,15 +1263,13 @@ const RelayPortalCallbackGroup = HttpApiGroup.make("portalCallback").add(
 
 const RelayClientGroup = HttpApiGroup.make("client")
   .add(
-    HttpApiEndpoint.get(
+    HttpApiEndpoint.post(
       "historyMirrorChanges",
       "/v1/environments/:environmentId/history-mirror/changes",
       {
         params: Schema.Struct({ environmentId: EnvironmentId }),
-        query: Schema.Struct({
-          after: Schema.NumberFromString,
-          threadId: Schema.optional(ThreadId),
-        }),
+        headers: RelayBearerRequestHeaders,
+        payload: HistoryMirrorRead,
         success: HistoryMirrorChanges,
         error: RelayAuthAndInternalErrors,
       },

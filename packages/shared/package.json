@@ -52,6 +52,7 @@
     "./semver": "./src/semver.ts",
     "./Net": "./src/Net.ts",
     "./DrainableWorker": "./src/DrainableWorker.ts",
+    "./historyMirrorDevice": "./src/historyMirrorDevice.ts",
     "./historyMirrorCrypto": "./src/historyMirrorCrypto.ts",
     "./KeyedCoalescingWorker": "./src/KeyedCoalescingWorker.ts",
     "./KeyedLock": "./src/KeyedLock.ts",
@@ -265,6 +266,7 @@
     }
   },
   "dependencies": {
+    "@noble/ciphers": "2.4.0",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
     "@sentry/core": "catalog:",

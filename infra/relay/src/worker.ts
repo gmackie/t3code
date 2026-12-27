@@ -398,8 +398,10 @@ export const layer = Api.make(
       publish: Effect.fn("HistoryMirrors.publish")(function (owner, batch) {
         return mirrorOf(owner).publish(batch).pipe(mirrorCall("publish"));
       }),
-      changes: Effect.fn("HistoryMirrors.changes")(function (owner, query) {
-        return mirrorOf(owner).changes(query).pipe(mirrorCall("changes"));
+      changes: Effect.fn("HistoryMirrors.changes")(function (owner, userId, query) {
+        return mirrorOf(owner)
+          .changes(owner.environmentId, userId, query)
+          .pipe(mirrorCall("changes"));
       }),
       clear: Effect.fn("HistoryMirrors.clear")(function (owner) {
         return mirrorOf(owner).clear().pipe(mirrorCall("clear"));
@@ -700,7 +702,9 @@ export const layer = Api.make(
         Layer.provideMerge(Cloudflare.R2.ReadBucketBinding),
         Layer.provideMerge(Cloudflare.Email.SendBinding),
         Layer.provideMerge(HookInboxObject.layer),
-        Layer.provideMerge(HistoryMirrorObject.layer),
+        Layer.provideMerge(
+          HistoryMirrorObject.layer.pipe(Layer.provide(Cloudflare.R2.ReadWriteBucketBinding)),
+        ),
         // Disable the duplicate runtime span; ours applies route/header/token redaction and rejects sender traceparent.
         Layer.provideMerge(
           Alchemy.Telemetry.layer(Layer.succeed(HttpMiddleware.TracerDisabledWhen)(() => true)),

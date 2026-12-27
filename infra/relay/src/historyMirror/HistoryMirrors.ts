@@ -1,5 +1,6 @@
 import type {
   HistoryMirrorBatch,
+  HistoryMirrorRead,
   HistoryMirrorChanges,
   HistoryMirrorState,
 } from "@t3tools/contracts/historyMirror";
@@ -37,8 +38,9 @@ export class HistoryMirrors extends Context.Service<
     ) => Effect.Effect<HistoryMirrorState, HistoryMirrorError>;
     readonly changes: (
       owner: HistoryMirrorOwner,
-      query: { readonly after: number; readonly threadId?: string | undefined },
-    ) => Effect.Effect<HistoryMirrorChanges, HistoryMirrorError>;
+      userId: string,
+      query: HistoryMirrorRead,
+    ) => Effect.Effect<HistoryMirrorChanges | null, HistoryMirrorError>;
     readonly clear: (owner: HistoryMirrorOwner) => Effect.Effect<void, HistoryMirrorError>;
   }
 >()("t3code-relay/historyMirror/HistoryMirrors") {}

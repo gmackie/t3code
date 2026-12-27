@@ -1269,14 +1269,14 @@ export const layerClientApi = HttpApiBuilder.group(
       .handle(
         "historyMirrorChanges",
         Effect.fn("relay.api.client.historyMirrorChanges")(
-          function* ({ params, query }) {
+          function* ({ params, payload }) {
             const { userId } = yield* RelayClientPrincipal;
             return yield* accountHistoryMirror(
               historyMirrors,
               links,
               userId,
               params.environmentId,
-              query,
+              payload,
             );
           },
           Effect.catchTags({

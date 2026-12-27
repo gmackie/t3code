@@ -1,15 +1,18 @@
 import type { HostPressure } from "@t3tools/contracts";
+import { approvalPrefix } from "@t3tools/shared/historyMirrorDevice";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { readRelayConnection } from "../cloud/config.ts";
+import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
+import { CLOUD_LINK_REVOKED, CLOUD_LINKED_USER_ID, readRelayConnection } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { makeRelayEnvironmentClient } from "../relay/relayEnvironmentClient.ts";
@@ -34,6 +37,13 @@ const layerRelaySink = Layer.effect(
     const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
     const environmentId = yield* environment.getEnvironmentId;
 
+    const signing = yield* EnvironmentSigningKey;
+    const devices = (yield* Config.String("T3CODE_HISTORY_READERS").pipe(Config.withDefault("")))
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .sort();
+
     const hostCalm = hostResources.readPressure.pipe(
       Effect.repeat({ while: isOverloaded, schedule: Schedule.spaced("10 seconds") }),
     );
@@ -53,6 +63,23 @@ const layerRelaySink = Layer.effect(
       new HistoryMirrorPublisher.HistoryMirrorSinkError({ cause });
 
     return HistoryMirrorPublisher.HistoryMirrorSink.of({
+      audience: Effect.gen(function* () {
+        const owner = yield* secrets.get(CLOUD_LINKED_USER_ID);
+        if (Option.isNone(owner) || Option.isSome(yield* secrets.get(CLOUD_LINK_REVOKED))) {
+          return yield* new HistoryMirrorPublisher.HistoryMirrorSinkError({ cause: "unlinked" });
+        }
+        const audience = {
+          owner: new TextDecoder().decode(owner.value),
+          hostKey: signing.publicKey.trim(),
+          environmentId,
+        };
+        const prefix = approvalPrefix(audience);
+        const approved = devices
+          .filter((d) => d.startsWith(prefix))
+          .map((d) => d.slice(prefix.length))
+          .filter((d) => /^[0-9a-f]{64}\.[0-9a-f]{64}$/.test(d));
+        return { ...audience, devices: [...new Set(approved)] };
+      }).pipe(Effect.mapError(toSinkError)),
       state: connect.pipe(
         Effect.flatMap((client) =>
           client.server
@@ -96,7 +123,7 @@ const sync = Effect.gen(function* () {
       const retryMs = Math.min(5_000 * 2 ** (failures - 1), MAX_RETRY_MS);
       // One warning per outage; the retries after it are noise.
       const log = failures === 1 ? Effect.logWarning : Effect.logDebug;
-      return log("Could not publish history to the mirror", { cause }).pipe(
+      return log("Could not publish history to the mirror", { failures }).pipe(
         Effect.andThen(Effect.sleep(retryMs)),
         Effect.andThen(Queue.offer(wake, undefined)),
       );

@@ -542,7 +542,12 @@ describe("migration ledger reconciliation", () => {
 
         assert.deepStrictEqual(
           yield* runMigrations(),
-          migrationManifest.filter(([id]) => id >= 136 && id <= 179),
+          manifestFrom(
+            136,
+            "BoundedShellLookups",
+            "BobExecutionAdmission",
+            "BobExecutionPublications",
+          ),
         );
 
         yield* assertLedgerMatchesManifest();
@@ -585,14 +590,19 @@ describe("migration ledger reconciliation", () => {
         assert.isTrue(Exit.isFailure(yield* Effect.exit(runMigrations())));
         assert.deepStrictEqual(
           (yield* readLedger).map((row) => row.migration_id),
-          migrationManifest.map(([id]) => id).filter((id) => id <= 176 || id >= 180),
+          migrationManifest.map(([id]) => id).filter((id) => id <= 176 || (id >= 180 && id <= 182)),
         );
         assert.strictEqual((yield* checkMigrations()).latest, 176);
 
         yield* sql`DROP TABLE provider_auto_update_releases`;
         assert.deepStrictEqual(
           yield* runMigrations(),
-          migrationManifest.filter(([id]) => id >= 177 && id <= 179),
+          manifestFrom(
+            177,
+            "BoundedShellLookups",
+            "BobExecutionAdmission",
+            "BobExecutionPublications",
+          ),
         );
         yield* assertLedgerMatchesManifest();
       }),

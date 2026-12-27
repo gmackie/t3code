@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { CommandId, ThreadId } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -30,3 +30,14 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(ThreadCommandExecutor, make);
+
+// A caller that observed a particular snapshot can opt into checking its
+// precondition under the thread lock. Cascaded commands have their own IDs.
+export const CommandPrecondition = Context.Reference<
+  | {
+      readonly commandId: CommandId;
+      readonly expectedSequence: number;
+      readonly expiresAtMillis: number;
+    }
+  | undefined
+>("t3/orchestration-v2/CommandPrecondition", { defaultValue: () => undefined });

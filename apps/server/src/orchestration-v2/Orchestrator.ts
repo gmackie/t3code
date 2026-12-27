@@ -19704,6 +19704,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* replayCommandReceipt(command, existingReceipt.value);
     }
 
+    const precondition = yield* ThreadCommandExecutor.CommandPrecondition;
+    if (precondition?.commandId === command.commandId) {
+      const threadId = commandThreadId(command);
+      const sequence = yield* eventSink
+        .latestSequence({ threadId })
+        .pipe(mapDispatchError(command));
+      if (
+        sequence !== precondition.expectedSequence ||
+        DateTime.toEpochMillis(yield* DateTime.now) >= precondition.expiresAtMillis
+      )
+        return yield* new OrchestratorCommandRejectedError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Command precondition is no longer current.",
+        });
+    }
+
     // Recheck under the lock; the user may have raised modes since sender preflight.
     const limit = yield* DispatchModeLimit;
     if (limit !== undefined) {

@@ -7,12 +7,18 @@ import {
 import * as NodeCrypto from "node:crypto";
 import {
   CommandId,
+  type AuthSessionId,
   ProjectId,
   ThreadId,
   OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts";
 import {
   BobCoordinationError,
+  BobProfileQuery,
+  type BobProfileResult,
+  type BobExecutionStatus,
+  type BobControlResult,
+  type BobBundle,
   type SubmitExecutionInput,
   type SubmitExecutionOutput,
   type GetCapabilitiesOutput,
@@ -20,6 +26,8 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -27,12 +35,22 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as BobCoordination from "./BobCoordination.ts";
 
-const canonical = (value: unknown): string =>
-  JSON.stringify(value, (_key, entry: unknown) =>
-    entry !== null && typeof entry === "object" && !Array.isArray(entry)
-      ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b)))
-      : entry,
-  );
+import {
+  canonical,
+  digest,
+  denied,
+  changed,
+  boundToProject,
+  invalid,
+  makeRuntimeCheck,
+  makeSessionCheck,
+} from "./ExecutionPolicy.ts";
+import { makeExport } from "./ExecutionBundle.ts";
+import { makeObservation, makeControl } from "./ExecutionControls.ts";
+
+const decodeProfileQuery = Schema.decodeUnknownEffect(BobProfileQuery, {
+  onExcessProperty: "error",
+});
 const BobExecutionRequestJson = Schema.fromJsonString(BobExecutionRequest);
 const ThreadLaunchInputJson = Schema.fromJsonString(OrchestrationV2ThreadLaunchInput);
 const BobExecutionAdmissionJson = Schema.fromJsonString(BobExecutionAdmission);
@@ -49,7 +67,10 @@ const decodeBobFindExecution = Schema.decodeUnknownEffect(BobFindExecution, {
 });
 const isBobCoordinationError = Schema.is(BobCoordinationError);
 
-interface AdmissionRow {
+export interface AdmissionRow {
+  readonly session_id: string | null;
+  readonly policy_digest: string | null;
+  readonly run_id: string | null;
   readonly request_id: string;
   readonly owner: string;
   readonly request_json: string;
@@ -70,11 +91,32 @@ export class ExecutionAdmission extends Context.Service<
       owner: string,
       input: unknown,
       key: string | undefined,
+      sessionId: AuthSessionId,
+      expectedDigest?: string,
     ) => Effect.Effect<SubmitExecutionOutput, BobCoordinationError>;
     readonly find: (
       owner: string,
       input: unknown,
     ) => Effect.Effect<SubmitExecutionOutput, BobCoordinationError>;
+    readonly storeId: string;
+    readonly bundle: (
+      owner: string,
+      input: unknown,
+    ) => Effect.Effect<BobBundle, BobCoordinationError>;
+    readonly control: (
+      owner: string,
+      input: unknown,
+      key: string | undefined,
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<BobControlResult, BobCoordinationError>;
+    readonly status: (
+      owner: string,
+      input: unknown,
+    ) => Effect.Effect<BobExecutionStatus, BobCoordinationError>;
+    readonly profile: (
+      owner: string,
+      input: unknown,
+    ) => Effect.Effect<BobProfileResult, BobCoordinationError>;
     readonly capabilities: Effect.Effect<GetCapabilitiesOutput, BobCoordinationError>;
   }
 >()("t3/coordination/ExecutionAdmission") {}
@@ -91,14 +133,58 @@ const make = Effect.gen(function* () {
       message:
         "Execution admission could not be confirmed. Retry with the same request identifier.",
     });
-  const policy = Effect.fn("ExecutionAdmission.policy")(function* (request: SubmitExecutionInput) {
+  const [store] = yield* sql<{ id: string }>`SELECT id FROM bob_execution_store`.pipe(
+    Effect.mapError(storageError),
+  );
+  if (!store) return yield* storageError();
+  const { id: storeId } = store;
+  const projects = yield* ProjectStore.make;
+  const present = Effect.fn("ExecutionAdmission.projectPresent")(function* (id: string) {
+    const project = yield* projects.get(ProjectId.make(id)).pipe(Effect.mapError(storageError));
+    return Option.isSome(project) && project.value.archivedAt === null;
+  });
+  const assertRuntime = yield* makeRuntimeCheck;
+  const checkSession = yield* makeSessionCheck;
+  const observe = yield* makeObservation(storeId);
+  const control = yield* makeControl;
+  const profileQuery = Effect.fn("ExecutionAdmission.profile")(function* (
+    owner: string,
+    raw: unknown,
+  ) {
+    const input = yield* decodeProfileQuery(raw).pipe(Effect.mapError(invalid));
+    if (input.environmentId !== (yield* environment.getEnvironmentId)) return yield* denied();
+    const config = yield* configuration.read;
+    const profile = config.executionProfiles[input.executionProfileId];
+    if (!profile?.subjects?.includes(owner) || !profile.publication) return yield* denied();
+    if (
+      input.target &&
+      (input.environmentId !== input.target.environmentId ||
+        canonical(config.projects[input.target.projectId]?.target) !== canonical(input.target) ||
+        !(yield* present(input.target.projectId)) ||
+        (profile.publication.mode === "reviewed" &&
+          canonical(profile.publication.repository) !== canonical(input.target.repository)))
+    )
+      return yield* denied();
+    yield* assertRuntime(profile);
+    return {
+      ...input,
+      storeId,
+      publication: profile.publication.mode,
+      policyDigest: digest(profile),
+      enforced: true,
+    };
+  });
+  const policy = Effect.fn("ExecutionAdmission.policy")(function* (
+    owner: string,
+    request: SubmitExecutionInput,
+    expectedDigest?: string | null,
+  ) {
     const config = yield* configuration.read;
     const environmentId = yield* environment.getEnvironmentId;
-    const binding = config.projects[request.target.projectId];
     if (
       request.target.environmentId !== environmentId ||
-      !binding ||
-      canonical(binding.target) !== canonical(request.target)
+      !boundToProject(config, request) ||
+      !(yield* present(request.target.projectId))
     )
       return yield* new BobCoordinationError({
         code: "TargetMismatch",
@@ -112,6 +198,20 @@ const make = Effect.gen(function* () {
         status: 501,
         message: "Execution profile is not configured in this environment.",
       });
+    if (!profile.subjects?.includes(owner) || !profile.publication) return yield* denied();
+    const grant = profile.publication;
+    if (
+      grant.mode === "reviewed" &&
+      (grant.branch !== request.workspace.branch ||
+        canonical(grant.repository) !== canonical(request.target.repository))
+    )
+      return yield* denied();
+    if (
+      (expectedDigest !== undefined || grant.mode === "reviewed") &&
+      expectedDigest !== digest(profile)
+    )
+      return yield* changed();
+    yield* assertRuntime(profile);
     return profile;
   });
   const recover = Effect.fn("ExecutionAdmission.recover")(function* (row: AdmissionRow) {
@@ -119,6 +219,8 @@ const make = Effect.gen(function* () {
       Effect.mapError(storageError),
     );
     if (!row.launched) {
+      const profile = yield* policy(row.owner, request, row.policy_digest);
+      yield* checkSession(row.owner, row.session_id, profile.publication?.mode === "reviewed");
       // The full launch (including the environment-local model selection) was
       // pinned before side effects. ThreadLaunchService replays its own durable
       // create/message receipts using these same IDs after any interruption.
@@ -135,7 +237,7 @@ const make = Effect.gen(function* () {
           modelSelection: launch.modelSelection,
           runtimeMode: launch.runtimeMode,
           interactionMode: launch.interactionMode,
-          createdBy: "system",
+          createdBy: "agent",
           creationSource: "server",
           workspaceStrategy: {
             type: "worktree",
@@ -167,6 +269,8 @@ const make = Effect.gen(function* () {
     owner: string,
     raw: unknown,
     key: string | undefined,
+    sessionId: AuthSessionId,
+    expectedDigest?: string,
   ) {
     const request = yield* decodeBobExecutionRequest(raw).pipe(
       Effect.mapError(
@@ -183,7 +287,8 @@ const make = Effect.gen(function* () {
         status: 400,
         message: "Idempotency-Key must equal requestId.",
       });
-    const profile = yield* policy(request);
+    const profile = yield* policy(owner, request, expectedDigest);
+    yield* checkSession(owner, sessionId, profile.publication?.mode === "reviewed");
     const row = yield* sql
       .withTransaction(
         Effect.gen(function* () {
@@ -192,6 +297,7 @@ const make = Effect.gen(function* () {
           if (existing[0]) {
             if (existing[0].owner !== owner || existing[0].request_json !== canonical(request))
               return yield* conflict();
+            if (existing[0].policy_digest !== digest(profile)) return yield* changed();
             return existing[0];
           }
           const attempts =
@@ -223,7 +329,7 @@ const make = Effect.gen(function* () {
             modelSelection: profile.modelSelection,
             runtimeMode: profile.runtimeMode,
             interactionMode: "default",
-            createdBy: "system",
+            createdBy: "agent",
             creationSource: "server",
             workspaceStrategy: {
               type: "worktree",
@@ -240,20 +346,23 @@ const make = Effect.gen(function* () {
           const admissionJson = yield* encodeBobExecutionAdmissionJson(admission);
           const stored: AdmissionRow = {
             request_id: request.requestId,
+            session_id: sessionId,
             owner,
             request_json: canonical(request),
             launch_json: launchJson,
             admission_json: admissionJson,
             launched: 0,
+            run_id: null,
+            policy_digest: digest(profile),
           };
-          yield* sql`INSERT INTO bob_execution_admissions (request_id,attempt_id,owner,request_json,launch_json,admission_json) VALUES (${request.requestId},${request.attemptId},${owner},${stored.request_json},${stored.launch_json},${stored.admission_json})`;
+          yield* sql`INSERT INTO bob_execution_admissions (request_id,attempt_id,owner,request_json,launch_json,admission_json,policy_digest,session_id) VALUES (${request.requestId},${request.attemptId},${owner},${stored.request_json},${stored.launch_json},${stored.admission_json},${stored.policy_digest},${sessionId})`;
           return stored;
         }),
       )
       .pipe(Effect.mapError((error) => (isBobCoordinationError(error) ? error : storageError())));
     return yield* recover(row);
   });
-  const find = Effect.fn("ExecutionAdmission.find")(function* (owner: string, raw: unknown) {
+  const lookup = Effect.fn("ExecutionAdmission.lookup")(function* (owner: string, raw: unknown) {
     const input = yield* decodeBobFindExecution(raw).pipe(
       Effect.mapError(
         BobCoordination.mapBobError({
@@ -270,7 +379,7 @@ const make = Effect.gen(function* () {
         message: "Lookup names another environment.",
       });
     const rows =
-      yield* sql<AdmissionRow>`SELECT * FROM bob_execution_admissions WHERE request_id=${input.requestId} AND owner=${owner}`.pipe(
+      yield* sql<AdmissionRow>`SELECT * FROM bob_execution_admissions WHERE request_id=${input.requestId}`.pipe(
         Effect.mapError(storageError),
       );
     if (!rows[0])
@@ -279,7 +388,12 @@ const make = Effect.gen(function* () {
         status: 404,
         message: "Execution request not found.",
       });
-    return yield* recover(rows[0]);
+    if (rows[0].owner !== owner) return yield* denied();
+    const request = yield* decodeBobExecutionRequestJson(rows[0].request_json).pipe(
+      Effect.mapError(storageError),
+    );
+    if (request.target.environmentId !== input.environmentId) return yield* denied();
+    return rows[0];
   });
   const pendingRecovery =
     sql<AdmissionRow>`SELECT * FROM bob_execution_admissions WHERE launched=0`.pipe(
@@ -305,16 +419,56 @@ const make = Effect.gen(function* () {
     );
   yield* Effect.forkScoped(pendingRecovery);
   return ExecutionAdmission.of({
-    submit: Effect.fn("ExecutionAdmission.submit")((owner, input, key) =>
-      mutex.withPermits(1)(submit(owner, input, key)),
+    storeId,
+    bundle: yield* makeExport,
+    profile: profileQuery,
+    control: Effect.fn("ExecutionAdmission.control")((owner, raw, key, sessionId) =>
+      mutex.withPermits(1)(
+        control(owner, raw, key, (input) =>
+          Effect.gen(function* () {
+            const row = yield* lookup(owner, {
+              contractVersion: input.contractVersion,
+              environmentId: input.environmentId,
+              requestId: input.requestId,
+            });
+            const request = yield* decodeBobExecutionRequestJson(row.request_json).pipe(
+              Effect.mapError(storageError),
+            );
+            const profile = yield* policy(owner, request, row.policy_digest);
+            yield* checkSession(owner, sessionId, profile.publication?.mode === "reviewed");
+            const admission = yield* decodeBobExecutionAdmissionJson(row.admission_json).pipe(
+              Effect.mapError(storageError),
+            );
+            return yield* observe(row, admission, profile);
+          }),
+        ),
+      ),
+    ),
+    status: Effect.fn("ExecutionAdmission.status")(function* (owner, input) {
+      const row = yield* lookup(owner, input);
+      const admission = yield* decodeBobExecutionAdmissionJson(row.admission_json).pipe(
+        Effect.mapError(storageError),
+      );
+      return yield* observe(row, admission);
+    }),
+    submit: Effect.fn("ExecutionAdmission.submit")((owner, input, key, sessionId, expectedDigest) =>
+      mutex.withPermits(1)(submit(owner, input, key, sessionId, expectedDigest)),
     ),
     find: Effect.fn("ExecutionAdmission.find")((owner, input) =>
-      mutex.withPermits(1)(find(owner, input)),
+      mutex.withPermits(1)(lookup(owner, input).pipe(Effect.flatMap(recover))),
     ),
     capabilities: configuration.read.pipe(
       Effect.map((config) => ({
         contractVersion: "1",
-        operations: ["SubmitExecution", "FindExecution", "GetCapabilities"],
+        operations: [
+          "SubmitExecution",
+          "FindExecution",
+          "GetCapabilities",
+          "GetExecutionStatus",
+          "GetExecutionProfile",
+          "ControlExecution",
+          "ExportExecutionBundle",
+        ],
         executionProfiles: Object.keys(config.executionProfiles),
         validationProfiles: [],
         eventResume: false,

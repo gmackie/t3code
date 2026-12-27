@@ -2,7 +2,13 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { type OrchestrationV2ThreadProjection, type Project } from "@t3tools/contracts";
+import {
+  ProviderInstanceId,
+  EnvironmentId,
+  AuthSessionId,
+  type OrchestrationV2ThreadProjection,
+  type Project,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -16,7 +22,12 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Bob from "./BobCoordination.ts";
+import { digest } from "./ExecutionPolicy.ts";
 import * as Publish from "./ExecutionPublish.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { makeExport } from "./ExecutionBundle.ts";
+import type { RecordExecutionReceiptInput } from "@t3tools/contracts/bobCoordination";
+import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as Receipts from "./ExecutionReceipts.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -25,9 +36,9 @@ const projectAt = (workspaceRoot: string) =>
     getById: () => Effect.succeedSome({ workspaceRoot } as unknown as Project),
   });
 
-it.effect(
-  "preserves terminal checkpoint evidence and replays the outbox unchanged after delivery failure",
-  () =>
+it.effect.each([false, true])(
+  "preserves terminal checkpoint evidence across restarts (reviewed publication %s)",
+  (publishEnabled) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const process = yield* ProcessRunner.ProcessRunner;
@@ -79,13 +90,28 @@ it.effect(
         workspace: { baseRevision: base, branch: "BOB-82-work" },
         executionProfileId: "default",
       };
+      const profile = {
+        modelSelection: { instanceId: ProviderInstanceId.make("devReplay"), model: "question" },
+        runtimeMode: "approval-required" as const,
+        subjects: ["bob"],
+        publication: publishEnabled
+          ? {
+              mode: "reviewed" as const,
+              remoteUrl: `${cwd}/origin.git`,
+              repository: admission.target.repository,
+              branch: request.workspace.branch,
+            }
+          : { mode: "disabled" as const },
+      };
       const forgeCalls = { push: 0, create: 0 };
+      const expectedCalls = publishEnabled ? { push: 1, create: 1 } : { push: 0, create: 0 };
       const publishPort = Layer.effect(
         Publish.ExecutionPublishPort,
         Effect.map(ProcessRunner.ProcessRunner, (runner) => {
           let opened = false;
           return Publish.ExecutionPublishPort.of({
             git: (at, args, reason) => {
+              assert.isTrue(publishEnabled);
               if (args[0] === "push") forgeCalls.push++;
               return Publish.runGit(runner)(at, args, reason);
             },
@@ -113,8 +139,18 @@ it.effect(
           Layer.provide(
             Layer.succeed(Bob.BobConfiguration, {
               read: Effect.succeed({
-                projects: {},
-                executionProfiles: {},
+                projects: {
+                  project: {
+                    target: admission.target,
+                    issueProject: {
+                      integrationId: "issues",
+                      workspaceId: "ws",
+                      teamId: "team",
+                      projectId: "project",
+                    },
+                  },
+                },
+                executionProfiles: { default: profile },
                 receiptCoordinator: { baseUrl: "http://bob.invalid", authToken: "receipt-token" },
               }),
             }),
@@ -177,9 +213,26 @@ it.effect(
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const service = yield* Receipts.ExecutionReceipts;
+        const sessions = yield* AuthSessions.make;
+        yield* sessions.create({
+          sessionId: AuthSessionId.make("controller-session"),
+          subject: "bob",
+          scopes: ["orchestration:read", "orchestration:operate", "source-control:write"],
+          method: "bearer-access-token",
+          client: {
+            label: null,
+            ipAddress: null,
+            userAgent: null,
+            deviceType: "unknown",
+            os: null,
+            browser: null,
+          },
+          issuedAt: yield* DateTime.now,
+          expiresAt: DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
+        });
         const json = yield* encodeJson(admission);
         const requestJson = yield* encodeJson(request);
-        yield* sql`INSERT INTO bob_execution_admissions (request_id,attempt_id,owner,request_json,launch_json,admission_json,run_id,launched) VALUES ('request','attempt','bob',${requestJson},'{}',${json},'run',1)`;
+        yield* sql`INSERT INTO bob_execution_admissions (request_id,attempt_id,owner,request_json,launch_json,admission_json,run_id,launched,policy_digest,session_id) VALUES ('request','attempt','bob',${requestJson},'{}',${json},'run',1,${digest(profile)},'controller-session')`;
         yield* service.flush;
         const first = yield* sql<{
           payload_json: string;
@@ -187,18 +240,101 @@ it.effect(
         }>`SELECT * FROM bob_execution_receipts`;
         assert.equal(first[0]!.delivered, 0);
         assert.include(first[0]!.payload_json, commit);
-        const payload = JSON.parse(first[0]!.payload_json) as Record<string, unknown>;
+        const payload = JSON.parse(first[0]!.payload_json) as RecordExecutionReceiptInput;
         assert.equal(payload.outcome, "succeeded");
-        assert.deepStrictEqual(payload.publishedHead, {
-          branch: "BOB-82-work",
-          commitSha: commit,
-          pullRequest: {
+        if (!publishEnabled) {
+          assert.isUndefined(payload.publishedHead);
+          assert.equal(payload.publishSkippedReason, "publication disabled by execution policy");
+          const artifactDigest = payload.evidenceRefs
+            .find((ref) => ref.startsWith("t3-private-candidate:sha256:"))
+            ?.split(":")[2];
+          assert.match(artifactDigest ?? "", /^[0-9a-f]{64}$/);
+          const input = {
+            contractVersion: "1" as const,
+            requestId: request.requestId,
+            attemptId: request.attemptId,
+            executionId: admission.executionId,
+            environmentId: "mini",
+            audience: "verifier",
             repository: admission.target.repository,
-            number: 9,
-            url: "https://git.example.invalid/9",
-          },
-        });
-        assert.deepStrictEqual(forgeCalls, { push: 1, create: 1 });
+            baseRevision: base,
+            commitSha: commit,
+            treeDigest: payload.sourceSnapshot.treeDigest,
+          };
+          let expiresAt = "2099-01-01T00:00:00Z";
+          const send = yield* makeExport.pipe(
+            Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
+              getEnvironmentId: Effect.succeed(EnvironmentId.make("mini")),
+            }),
+            Effect.provideService(Bob.BobConfiguration, {
+              read: Effect.sync(() => ({
+                projects: {
+                  project: {
+                    target: admission.target,
+                    issueProject: {
+                      integrationId: "issues",
+                      workspaceId: "ws",
+                      teamId: "team",
+                      projectId: "project",
+                    },
+                  },
+                },
+                executionProfiles: { default: profile },
+                verifierGrants: [{ ...input, expiresAt, artifactDigest: artifactDigest! }],
+              })),
+            }),
+          );
+          assert.equal((yield* Effect.flip(send("bob", input))).code, "Forbidden");
+          assert.equal(
+            (yield* Effect.flip(send("verifier", { ...input, baseRevision: "a".repeat(40) }))).code,
+            "Forbidden",
+          );
+          const exported = yield* send("verifier", input);
+          assert.deepStrictEqual(yield* send("verifier", input), exported);
+          const bytes = Buffer.from(exported.bundleBase64, "base64");
+          const verifier = yield* fs.makeTempDirectoryScoped();
+          const candidatePath = `${verifier}/candidate.bundle`;
+          const basePath = `${verifier}/base.bundle`;
+          yield* fs.writeFile(candidatePath, bytes);
+          yield* git(["bundle", "create", basePath, "refs/heads/main"]);
+          yield* git(["init", "-q", "--template=", verifier]);
+          const beforeBase = yield* process.run({
+            command: "git",
+            cwd: verifier,
+            args: ["bundle", "verify", candidatePath],
+          });
+          assert.notEqual(beforeBase.code, 0);
+          yield* git(["-C", verifier, "bundle", "unbundle", basePath]);
+          yield* git(["-C", verifier, "bundle", "unbundle", candidatePath]);
+          yield* git(["-C", verifier, "checkout", "--quiet", "--detach", commit]);
+          assert.equal(yield* fs.readFileString(`${verifier}/work.txt`), "terminal content\n");
+          assert.equal(yield* git(["-C", verifier, "rev-parse", "HEAD"]), commit);
+          assert.equal(
+            NodeCrypto.createHash("sha256")
+              .update("git-tree:" + (yield* git(["-C", verifier, "rev-parse", "HEAD^{tree}"])))
+              .digest("hex"),
+            input.treeDigest,
+          );
+          expiresAt = "1970-01-01T00:00:00Z";
+          assert.equal((yield* Effect.flip(send("verifier", input))).code, "Forbidden");
+          expiresAt = "2099-01-01T00:00:00Z";
+          const server = yield* ServerConfig.ServerConfig;
+          yield* fs.writeFileString(
+            `${server.stateDir}/bob-candidates/${artifactDigest}.bundle`,
+            "substituted",
+          );
+          assert.equal((yield* Effect.flip(send("verifier", input))).code, "CandidateMismatch");
+        } else
+          assert.deepStrictEqual(payload.publishedHead, {
+            branch: "BOB-82-work",
+            commitSha: commit,
+            pullRequest: {
+              repository: admission.target.repository,
+              number: 9,
+              url: "https://git.example.invalid/9",
+            },
+          });
+        assert.deepStrictEqual(forgeCalls, expectedCalls);
         const config = yield* ServerConfig.ServerConfig;
         const bundles = yield* fs.readDirectory(`${config.stateDir}/bob-evidence`);
         assert.equal(bundles.length, 1);
@@ -234,7 +370,7 @@ it.effect(
         yield* service.flush;
         assert.equal(bodies.length, 3);
         // Rebuilding the receipt reused the stored publication: no second push or PR.
-        assert.deepStrictEqual(forgeCalls, { push: 1, create: 1 });
+        assert.deepStrictEqual(forgeCalls, expectedCalls);
       }).pipe(Effect.provide(live()), Effect.scoped);
     }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
 );
@@ -460,6 +596,7 @@ it.effect(
 it.effect.each([
   { status: "failed", expected: "failed", label: "reports failed" },
   { status: "cancelled", expected: "cancelled", label: "reports cancelled" },
+  { status: "interrupted", expected: "cancelled", label: "requires a committed cancel" },
   { status: "completed", expected: null, label: "sends nothing" },
 ] as const)("run $status before any checkpoint $label", ({ status, expected }) =>
   Effect.gen(function* () {
@@ -508,6 +645,7 @@ it.effect.each([
     };
     const publishCalls: Array<ReadonlyArray<string>> = [];
     const bodies: Array<string> = [];
+    const accepted = new Set<string>();
     const live = Layer.effect(Receipts.ExecutionReceipts, Receipts.make(false)).pipe(
       Layer.provide(
         Layer.mock(Publish.ExecutionPublishPort)({
@@ -533,6 +671,7 @@ it.effect.each([
       Layer.provide(
         Layer.mock(Threads.ThreadManagementService)({
           delegatedTaskResultPending: () => Effect.succeed(false),
+          hasAcceptedReceipt: (id) => Effect.succeed(accepted.has(id)),
           getThreadRecords: () =>
             Effect.succeed({
               // Workspace preparation failed: no worktree, no checkpoint.
@@ -541,6 +680,8 @@ it.effect.each([
               ],
               checkpoints: [],
               checkpointScopes: [],
+              providerTurns: [],
+              turnItems: [{ type: "run_interrupt_result", runId: "run", status: "interrupted" }],
               subagents: [],
               providerThreads: [],
               runtimeRequests: [],
@@ -572,6 +713,13 @@ it.effect.each([
       const sql = yield* SqlClient.SqlClient;
       const service = yield* Receipts.ExecutionReceipts;
       yield* sql`INSERT INTO bob_execution_admissions (request_id,attempt_id,owner,request_json,launch_json,admission_json,run_id,launched) VALUES ('request','attempt','bob',${yield* encodeJson(request)},'{}',${yield* encodeJson(admission)},'run',1)`;
+      if (status === "interrupted") {
+        yield* sql`INSERT INTO bob_execution_controls (command_id,request_id,action,run_id,fingerprint)
+                   VALUES ('cancel','request','cancel','run','pending')`;
+        yield* service.flush;
+        assert.equal((yield* sql`SELECT * FROM bob_execution_receipts`).length, 0);
+        accepted.add("bob-control-" + digest(["bob", "cancel"]));
+      }
       yield* service.flush;
       yield* service.flush;
       const rows = yield* sql<{
