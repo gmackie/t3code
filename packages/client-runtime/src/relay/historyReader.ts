@@ -39,6 +39,7 @@ export type SavedRow = {
   readonly expanded?: string | undefined;
   readonly truncated: boolean;
   readonly projectId?: string | undefined;
+  readonly messageKey?: string | undefined;
 };
 export interface HistoryView {
   readonly status:
@@ -65,7 +66,8 @@ const parse = Schema.decodeUnknownSync(
 );
 const show = (value: unknown) =>
   typeof value === "string" ? value : JSON.stringify(value, null, 2);
-const rowId = (row: HistoryMirrorRecord) => JSON.stringify([row.threadId, row.kind, row.id]);
+const rowId = (row: Pick<HistoryMirrorRecord, "threadId" | "kind" | "id">) =>
+  JSON.stringify([row.threadId, row.kind, row.id]);
 
 function decodeRow(
   key: Uint8Array,
@@ -74,11 +76,14 @@ function decodeRow(
 ): SavedRow {
   const content = readHistoryContent(key, audience.environmentId, record, record.sealed!);
   const row = parse(content);
-  const text = show(
+  const label = show(
     row.text ??
+      row.markdown ??
       row.title ??
       row.command ??
+      row.toolName ??
       row.name ??
+      (row.type === "command_execution" ? row.input : undefined) ??
       row.status ??
       row.type ??
       row.id ??
@@ -87,10 +92,52 @@ function decodeRow(
   return {
     key: rowId(record),
     record,
-    text,
+    text:
+      record.kind === "turn-item" && row.output !== undefined
+        ? label + "\n" + show(row.output)
+        : label,
+    messageKey:
+      record.kind === "turn-item" &&
+      (row.type === "user_message" || row.type === "assistant_message") &&
+      typeof row.messageId === "string"
+        ? rowId({ threadId: record.threadId, kind: "message", id: row.messageId })
+        : undefined,
     truncated: row.truncated === true || row.outputTruncated === true,
     projectId: typeof row.projectId === "string" ? row.projectId : undefined,
   };
+}
+
+// The publisher sends messages and their timeline items independently, sometimes on
+// different pages. Keep both in the cache so output expansion still uses its sealed row.
+function visibleRows(records: ReadonlyMap<string, SavedRow>, threadId?: ThreadId) {
+  const all = Array.from(records.values());
+  if (!threadId) return all.filter((row) => row.record.kind === "thread");
+  const items = new Map<string, SavedRow>();
+  for (const row of all) {
+    if (!row.messageKey) continue;
+    const current = items.get(row.messageKey);
+    if (!current || (row.record.ordinal ?? 0) < (current.record.ordinal ?? 0)) {
+      items.set(row.messageKey, row);
+    }
+  }
+  const rows = all.filter((row) => {
+    const { record, messageKey } = row;
+    if (record.kind === "message") return !items.has(row.key);
+    if (messageKey) return items.get(messageKey) === row;
+    return record.kind === "turn-item" || record.kind === "run" || record.kind === "checkpoint";
+  });
+  return rows
+    .sort((a, b) => (a.record.ordinal ?? 0) - (b.record.ordinal ?? 0))
+    .map((item) => {
+      if (!item.messageKey) return item;
+      const message = records.get(item.messageKey);
+      if (!message || item.expanded !== undefined) return item;
+      if (message.expanded !== undefined || message.record.blob?.status === "available")
+        return message;
+      if (item.record.blob) return item;
+      if (message.record.blob || message.record.revision >= item.record.revision) return message;
+      return item.text ? item : message;
+    });
 }
 
 export type HistoryTransport = (payload: HistoryMirrorRead) => Promise<HistoryMirrorChanges | null>;
@@ -218,14 +265,6 @@ export function createHistoryReader(input: {
           records.set(key, decodeRow(keyFor(row), audience, row));
         }
       }
-      const rows = Array.from(records.values()).filter((row) =>
-        threadId
-          ? row.record.kind === "message" ||
-            row.record.kind === "run" ||
-            row.record.kind === "turn-item" ||
-            row.record.kind === "checkpoint"
-          : row.record.kind === "thread",
-      );
       if (
         projectId &&
         !Array.from(records.values()).some(
@@ -248,7 +287,7 @@ export function createHistoryReader(input: {
         savedAt: page.savedAt,
         bytes: page.bytes,
         hasMore: page.hasMore,
-        rows: rows.sort((a, b) => (a.record.ordinal ?? 0) - (b.record.ordinal ?? 0)),
+        rows: visibleRows(records, threadId),
       };
       commit(snapshotView);
     } catch {

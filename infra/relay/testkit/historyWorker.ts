@@ -259,10 +259,76 @@ export default {
     await archived.load(threadId, saved);
     if (!archived.snapshot().rows.some((row) => row.expanded === "synthetic-test-output"))
       throw new Error("Archived output unavailable.");
+    // A paged message may reach the reader before its timeline item.
+    const before = archived.snapshot().rows.length;
+    const nextKey = historyKey(root, audience, rotated.epoch);
+    const nextAes = await importHistoryMirrorKey(nextKey);
+    const turn = async (ordinal: number, body: unknown) => {
+      const record = {
+        ...metadata,
+        epoch: rotated.epoch,
+        revision: 2,
+        ordinal,
+        id: "turn-" + ordinal,
+      };
+      return {
+        ...record,
+        sealed: await sealHistoryMirrorContent(
+          nextAes,
+          environmentId,
+          record,
+          JSON.stringify(body),
+        ),
+      };
+    };
+    const reply = { ...msg, id: "reply", epoch: rotated.epoch, revision: 2, ordinal: null };
+    const attachment = JSON.stringify({ attachments: [{ id: "image", data: "AQ==" }] });
+    const attachmentId = historyBlobId(nextKey, reply, attachment);
+    const update = { ...base, epoch: rotated.epoch, throughSequence: 2 };
+    await mirror.publish({
+      ...update,
+      records: [
+        await turn(210, { type: "user_message", messageId: msg.id, text: "synthetic-message" }),
+        await turn(211, { type: "proposed_plan", title: "Plan", markdown: "Step one" }),
+        await turn(212, { type: "dynamic_tool", toolName: "verify", output: { ok: true } }),
+        await turn(213, { type: "assistant_message", messageId: reply.id, text: "done" }),
+        {
+          ...reply,
+          blob: { id: attachmentId, status: "pending" },
+          sealed: await sealHistoryMirrorContent(
+            nextAes,
+            environmentId,
+            reply,
+            JSON.stringify({ text: "done" }),
+          ),
+        },
+      ],
+    });
+    await mirror.publish({
+      ...update,
+      output: {
+        id: attachmentId,
+        sealed: await sealHistoryMirrorContent(nextAes, environmentId, reply, attachment, true),
+      },
+    });
+    await archived.load(threadId);
+    const visible = archived.snapshot().rows;
+    if (
+      visible.length !== before + 3 ||
+      visible.at(-4)?.text !== "synthetic-message" ||
+      !visible.at(-3)?.text.includes("Step one") ||
+      !visible.at(-2)?.text.includes('"ok": true') ||
+      visible.at(-1)?.text !== "done"
+    )
+      throw new Error("Saved timeline duplicated messages or dropped inline content.");
+    const response = visible.at(-1)!;
+    await archived.load(threadId, response);
+    if (!archived.snapshot().rows.at(-1)?.expanded?.includes("AQ=="))
+      throw new Error("Message attachment unavailable after merging its timeline item.");
     await mirror.publish({
       ...base,
       epoch: rotated.epoch,
-      throughSequence: 2,
+      throughSequence: 3,
       records: [
         {
           kind: "thread",
@@ -270,7 +336,7 @@ export default {
           id: threadId,
           ordinal: null,
           epoch: rotated.epoch,
-          revision: 2,
+          revision: 3,
           sealed: null,
         },
       ],
