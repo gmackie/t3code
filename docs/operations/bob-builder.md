@@ -16,7 +16,10 @@ produces a private checkpoint and a receipt on the original Bob thread.
 2. Set the project override
    `projectSettingsOverrides.<projectId>.providerInstances.bobBuilder.enabled`
    to `true`. Leave the global `providerInstances.bobBuilder` entry absent.
-   The server supplies this private adapter.
+   An ordinary registration under this name takes precedence and blocks
+   Builder admission. The managed driver policy must also permit Builder.
+   This build excludes the private adapter when a managed allowlist names
+   only ordinary provider drivers. Preserve the administrator's policy.
 3. Get approval for the file, source disclosure, payer, current upper-bound
    price, token limits, deadline and maximum spend. Configure the same limits
    and approved base in Bob. Its budget covers all admitted attempts. T3
@@ -64,14 +67,25 @@ resumed after a restart.
 
 Approval permits an input count and at most one generation request. Both
 send the same assignment and Markdown over HTTPS to `api.openai.com`.
-Generation requests set `store` to `false`. Check the passive execution
-status against the original request, thread and store. Collect the receipt
+Generation requests set `store` to `false`. T3 checks the working tree,
+index, untracked files, live policy and accepted cancellation controls before
+generation. A rejected Stop has no effect. Check the passive execution
+status against the original request, thread and store.
+
+T3 records the approved path and the Git blob ID of the exact returned
+bytes before replacing the file. A successful checkpoint must have the
+approved base as its only parent and contain only that edit in mode
+`100644`. A different path, mode, output or extra change fails the receipt
+and prevents candidate export. Usage remains available. Collect the receipt
 and verify the candidate and file diff independently before any further use.
 
 - A terminal attempt that stopped before generation reports zero usage.
 - A settled generation reports the provider response ID, actual token
   counts and the charge computed at the reviewed rates. The provider invoice
   may be lower. An unusable result can still incur a charge.
+- A report outside the grant leaves usage in `conflict`. T3 preserves
+  the reported counts, response ID and calculated cost when representable,
+  refuses the edit and keeps the attempt on hold for billing review.
 - An in-flight or lost generation response leaves usage `unknown`. Retain
   the full reservation. Reconcile with the provider and the original T3
   store before approving further work. Never resend the job to recover a

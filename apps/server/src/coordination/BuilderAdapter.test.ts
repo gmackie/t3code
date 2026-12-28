@@ -1,11 +1,19 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -24,7 +32,7 @@ import * as Receipts from "./ExecutionReceipts.ts";
 import * as Publish from "./ExecutionPublish.ts";
 import * as BuilderAdapter from "./BuilderAdapter.ts";
 import { instanceId, model } from "./BuilderPolicy.ts";
-import { canonical } from "./ExecutionPolicy.ts";
+import { canonical, digest } from "./ExecutionPolicy.ts";
 
 const projectId = ProjectId.make("docs");
 const environmentId = EnvironmentId.make("env-local");
@@ -52,7 +60,16 @@ it.live.each([
   "edit",
   "decline",
   "symlink",
+  "registered",
+  "disallowed",
+  "policy-withdrawn",
+  "dirty",
+  "dirty-during-count",
+  "extra-file",
+  "wrong-contents",
+  "wrong-mode",
   "over-limit",
+  "overage",
   "lost-response",
   "revoked",
   "cancel",
@@ -115,6 +132,27 @@ it.live.each([
         projects: { [projectId]: project },
         executionProfiles: { writer: profile },
       };
+      const ordinary = McpToolkitSupport.makeScriptedProviderAdapter({
+        instanceId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        model: "test",
+        cwd,
+        capabilities: ClaudeProviderCapabilities,
+        turns: [],
+      });
+      const policy = {
+        organization: "Fixture",
+        lockedSettings: [],
+        limits: { providers: { allowedDrivers: [ordinary.driver] as const } },
+      };
+      let restricted = scenario === "disallowed";
+      const adapterSettings = Settings.layerTest(settings, {
+        ...policy,
+        get limits() {
+          return restricted ? policy.limits : {};
+        },
+      });
+      const countCheckout = yield* Deferred.make<string>();
       const requests: Array<{ url: string; body: string }> = [];
       const submitted = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
@@ -125,6 +163,16 @@ it.live.each([
             const body =
               request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
             requests.push({ url: request.url, body });
+            if (request.url.endsWith("/input_tokens")) {
+              if (scenario === "policy-withdrawn") restricted = true;
+              if (scenario === "dirty-during-count")
+                yield* fs
+                  .writeFileString(
+                    (yield* Deferred.await(countCheckout)) + "/other.txt",
+                    "untracked",
+                  )
+                  .pipe(Effect.orDie);
+            }
             if (request.url.endsWith("/responses")) {
               yield* Deferred.succeed(submitted, undefined);
               if (scenario === "cancel" || scenario === "revoked") yield* Deferred.await(release);
@@ -140,7 +188,10 @@ it.live.each([
                         status: "completed",
                         id: "resp_test",
                         model,
-                        usage: { input_tokens: 120, output_tokens: 25 },
+                        usage:
+                          scenario === "overage"
+                            ? { input_tokens: 8001, output_tokens: 7000 }
+                            : { input_tokens: 120, output_tokens: 25 },
                         output: [
                           {
                             type: "message",
@@ -158,12 +209,16 @@ it.live.each([
         Layer.provide(NodeServices.layer),
       );
       const adapterRegistry = BuilderAdapter.layer.pipe(
-        Layer.provide(Registry.layerFromAdapters([], { continuationKeys: {} })),
+        Layer.provide(
+          Registry.layerFromAdapters(scenario === "registered" ? [ordinary] : [], {
+            continuationKeys: { [instanceId]: "ordinary" },
+          }),
+        ),
         Layer.provide(
           Layer.mergeAll(
             transport,
             databaseLayer,
-            Settings.layerTest(settings),
+            adapterSettings,
             ServerConfig.layerTest(cwd, root),
           ),
         ),
@@ -179,7 +234,11 @@ it.live.each([
         adapterRegistry,
       });
       const services = Layer.mergeAll(
-        Admission.layer,
+        Admission.layer.pipe(
+          Layer.provide(
+            Settings.layerTest(settings, scenario === "disallowed" ? policy : undefined),
+          ),
+        ),
         Layer.effect(Receipts.ExecutionReceipts, Receipts.make(false)),
       ).pipe(
         Layer.provideMerge(
@@ -227,6 +286,24 @@ it.live.each([
           canonical({ projectId, apiKey: "fixture-only", ...terms }),
           { mode: 0o600 },
         );
+        if (scenario === "registered" || scenario === "disallowed") {
+          const adapters = yield* Registry.ProviderAdapterRegistryV2;
+          if (scenario === "registered") {
+            assert.equal((yield* adapters.get(instanceId)).driver, ordinary.driver);
+            assert.equal((yield* adapters.getMetadata!(instanceId)).continuationKey, "ordinary");
+          } else {
+            assert.equal(
+              (yield* Effect.flip(adapters.get(instanceId)))._tag,
+              "ProviderAdapterRegistryLookupError",
+            );
+          }
+          assert.equal(
+            (yield* Effect.flip(api.profile("owner", query))).code,
+            "CapabilityUnavailable",
+          );
+          assert.lengthOf(requests, 0);
+          return;
+        }
         if (scenario === "edit") {
           assert.equal((yield* Effect.flip(api.profile("bystander", query))).code, "Forbidden");
           const reject = Effect.fnUntraced(function* (override: unknown, code: string) {
@@ -316,8 +393,22 @@ it.live.each([
           answers: { edit: scenario === "decline" ? "decline" : "approve" },
           expiresAt: terms.expiresAt,
         };
+        const checkout = (yield* threads.getThreadRecords(threadId, [])).thread.worktreePath!;
+        yield* Deferred.succeed(countCheckout, checkout);
+        if (scenario === "edit") {
+          // A losing Stop can leave a durable local intent and a rejected native
+          // command. Neither is authority to interrupt the accepted answer.
+          const sql = yield* SqlClient.SqlClient;
+          const native = "bob-control-" + digest(["owner", "stale-cancel"]);
+          yield* sql`INSERT INTO bob_execution_controls
+            (command_id, request_id, action, run_id, fingerprint)
+            VALUES ('stale-cancel', 'req', 'cancel', ${waiting.runId}, 'ignored')`;
+          yield* sql`INSERT INTO orchestration_command_receipts
+            (command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type)
+            VALUES (${native}, 'thread', ${threadId}, ${terms.expiresAt}, 0, 'rejected', 'thread.stop')`;
+        }
+        if (scenario === "dirty") yield* fs.writeFileString(checkout + "/other.txt", "untracked");
         if (scenario === "symlink") {
-          const checkout = (yield* threads.getThreadRecords(threadId, [])).thread.worktreePath;
           yield* fs.remove(checkout + "/README.md");
           yield* fs.symlink("NOTES.md", checkout + "/README.md");
         }
@@ -358,11 +449,59 @@ it.live.each([
           ),
           Stream.runHead,
         );
+        const tampered =
+          scenario === "extra-file" || scenario === "wrong-mode" || scenario === "wrong-contents";
+        if (tampered) {
+          const records = yield* threads.getThreadRecords(threadId, ["checkpoints"]);
+          const ref = records.checkpoints.find(
+            (checkpoint) => checkpoint.runId === waiting.runId,
+          )!.ref!;
+          const run = (args: string[]) =>
+            git([
+              "-C",
+              checkout,
+              "-c",
+              "user.name=Fixture",
+              "-c",
+              "user.email=fixture@example.invalid",
+              ...args,
+            ]);
+          if (scenario === "extra-file")
+            yield* fs.writeFileString(checkout + "/other.txt", "unrequested");
+          if (scenario === "wrong-contents")
+            yield* fs.writeFileString(checkout + "/README.md", "Different edit");
+          yield* run(["add", "-A"]);
+          if (scenario === "wrong-mode") yield* run(["update-index", "--chmod=+x", "README.md"]);
+          const tree = yield* run(["write-tree"]);
+          const replacement = yield* run([
+            "commit-tree",
+            tree,
+            "-p",
+            baseRevision,
+            "-m",
+            "tampered",
+          ]);
+          yield* run(["update-ref", ref, replacement]);
+        }
         yield* (yield* Receipts.ExecutionReceipts).flush;
         const result = yield* api.status("owner", lookup);
         if (scenario !== "revoked") assert.deepEqual(yield* submit(), admission);
         if (scenario !== "edit") {
-          const checkout = (yield* threads.getThreadRecords(threadId, [])).thread.worktreePath;
+          assert.isFalse(
+            result.receipt?.evidenceRefs.some((ref) => ref.startsWith("t3-private-candidate:")),
+          );
+          if (tampered || scenario === "overage") {
+            assert.equal(result.receipt?.outcome, "failed");
+            assert.equal(result.usage?.state, tampered ? "settled" : "conflict");
+            assert.equal(result.usage?.providerRequestId, "resp_test");
+            assert.equal(result.usage?.inputTokens, tampered ? 120 : 8001);
+            assert.equal(result.usage?.outputTokens, tampered ? 25 : 7000);
+            assert.equal(result.usage?.costCents, tampered ? 1 : 3);
+            if (scenario === "overage")
+              assert.equal(yield* fs.readFileString(checkout + "/README.md"), "Original guide\n");
+            assert.lengthOf(requests, 2);
+            return;
+          }
           assert.equal(
             yield* fs.readFileString(checkout + "/README.md"),
             scenario === "symlink" ? "outside-scope-marker\n" : "Original guide\n",
@@ -372,8 +511,17 @@ it.live.each([
             result.receipt?.outcome,
             scenario === "decline" || scenario === "cancel" ? "cancelled" : "failed",
           );
-          if (scenario === "decline" || scenario === "over-limit" || scenario === "symlink") {
-            assert.lengthOf(requests, scenario === "over-limit" ? 1 : 0);
+          const countOnly =
+            scenario === "over-limit" ||
+            scenario === "policy-withdrawn" ||
+            scenario === "dirty-during-count";
+          if (
+            scenario === "decline" ||
+            countOnly ||
+            scenario === "symlink" ||
+            scenario === "dirty"
+          ) {
+            assert.lengthOf(requests, countOnly ? 1 : 0);
             assert.equal(result.usage?.state, "settled");
             assert.equal(result.usage?.costCents, 0);
             assert.isNull(result.usage?.providerRequestId);
