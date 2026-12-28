@@ -113,7 +113,8 @@ in desktop mode with browser startup disabled. Use this entry point for
 each restart. The general web and `serve` commands may print pairing links.
 For a remote controller, restrict authenticated private TLS ingress to
 the approved controller and exact routes. Disable header and body logging.
-Initially permit only these two POSTs with the scoped bearer and pinned
+Allow the server to finish startup before probing. An early 503 is a temporary
+readiness failure. Initially permit only these two POSTs with the scoped bearer and pinned
 `x-bob-store-id` header.
 
 1. Send `{"contractVersion":"1"}` to `/api/v1/coordination/capabilities/query`.
@@ -231,6 +232,12 @@ drain and resume. Refresh status after restart. A saved question can
 continue on a new run within the original thread. Resume requires the
 original checkpoint ref and matching checkout. Changed or missing files
 require operator reconciliation.
+
+If the server restarts again after accepting an answer but before the
+provider starts its follow-up, status shows a paused run without a checkpoint.
+Cancel the original attempt through Bob or review and release its existing
+queue in T3. Never submit the answer a second time. A private Builder approval
+is valid only on its original live run.
 
 Agents use `bob_coordination` through T3 MCP, including the existing
 `acp-mcp-call bob_coordination '<operation JSON>'` CLI transport. It restricts
