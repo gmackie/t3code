@@ -46,6 +46,7 @@ import {
   makeSessionCheck,
 } from "./ExecutionPolicy.ts";
 import { makeExport } from "./ExecutionBundle.ts";
+import * as Builder from "./BuilderPolicy.ts";
 import { makeObservation, makeControl } from "./ExecutionControls.ts";
 
 const decodeProfileQuery = Schema.decodeUnknownEffect(BobProfileQuery, {
@@ -145,7 +146,21 @@ const make = Effect.gen(function* () {
   });
   const assertRuntime = yield* makeRuntimeCheck;
   const checkSession = yield* makeSessionCheck;
-  const observe = yield* makeObservation(storeId);
+  const observation = yield* makeObservation(storeId);
+  const observe = Effect.fn("ExecutionAdmission.observe")(function* (
+    ...args: Parameters<typeof observation>
+  ) {
+    const status = yield* observation(...args);
+    const [row] = yield* sql<{
+      usage_json: string;
+      claimed: number;
+    }>`SELECT usage_json,claimed FROM bob_builder_usage WHERE request_id=${args[0].request_id}`.pipe(
+      Effect.mapError(storageError),
+    );
+    if (!row || (!row.claimed && !status.receipt)) return status;
+    const usage = yield* Builder.decodeUsage(row.usage_json).pipe(Effect.mapError(storageError));
+    return { ...status, usage };
+  });
   const control = yield* makeControl;
   const profileQuery = Effect.fn("ExecutionAdmission.profile")(function* (
     owner: string,
@@ -165,7 +180,7 @@ const make = Effect.gen(function* () {
           canonical(profile.publication.repository) !== canonical(input.target.repository)))
     )
       return yield* denied();
-    yield* assertRuntime(profile);
+    yield* assertRuntime(profile, input.target?.projectId);
     return {
       ...input,
       storeId,
@@ -207,11 +222,13 @@ const make = Effect.gen(function* () {
     )
       return yield* denied();
     if (
-      (expectedDigest !== undefined || grant.mode === "reviewed") &&
+      (expectedDigest !== undefined || grant.mode === "reviewed" || profile.builder) &&
       expectedDigest !== digest(profile)
     )
       return yield* changed();
-    yield* assertRuntime(profile);
+    if (profile.builder && request.workspace.baseRevision !== profile.builder.baseRevision)
+      return yield* changed();
+    yield* assertRuntime(profile, request.target.projectId);
     return profile;
   });
   const recover = Effect.fn("ExecutionAdmission.recover")(function* (row: AdmissionRow) {
@@ -356,6 +373,9 @@ const make = Effect.gen(function* () {
             policy_digest: digest(profile),
           };
           yield* sql`INSERT INTO bob_execution_admissions (request_id,attempt_id,owner,request_json,launch_json,admission_json,policy_digest,session_id) VALUES (${request.requestId},${request.attemptId},${owner},${stored.request_json},${stored.launch_json},${stored.admission_json},${stored.policy_digest},${sessionId})`;
+          if (profile.builder) {
+            yield* sql`INSERT INTO bob_builder_usage (request_id,thread_id,usage_json) VALUES (${request.requestId},${threadId},${canonical(Builder.initialUsage(profile.builder, false))})`;
+          }
           return stored;
         }),
       )
@@ -434,7 +454,28 @@ const make = Effect.gen(function* () {
             const request = yield* decodeBobExecutionRequestJson(row.request_json).pipe(
               Effect.mapError(storageError),
             );
+            if (input.action === "cancel") {
+              const [builder] =
+                yield* sql`SELECT request_id FROM bob_builder_usage WHERE request_id=${row.request_id}`.pipe(
+                  Effect.mapError(storageError),
+                );
+              if (builder) {
+                yield* checkSession(owner, sessionId, false);
+                return yield* observe(
+                  row,
+                  yield* decodeBobExecutionAdmissionJson(row.admission_json).pipe(
+                    Effect.mapError(storageError),
+                  ),
+                );
+              }
+            }
             const profile = yield* policy(owner, request, row.policy_digest);
+            if (
+              profile.builder &&
+              (input.action !== "answer" ||
+                (input.answers?.edit !== "approve" && input.answers?.edit !== "decline"))
+            )
+              return yield* denied();
             yield* checkSession(owner, sessionId, profile.publication?.mode === "reviewed");
             const admission = yield* decodeBobExecutionAdmissionJson(row.admission_json).pipe(
               Effect.mapError(storageError),
