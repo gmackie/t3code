@@ -1,3 +1,4 @@
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { CommandId, type RunId } from "@t3tools/contracts";
 import { causeErrorTag, errorTag } from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
@@ -754,6 +755,10 @@ export const layerExecutor: Layer.Layer<
                 reason: effect.request.reason,
               })
               .pipe(
+                Effect.provideService(
+                  ThreadCommandExecutor.CloseRecoveredInputs,
+                  effect.request.closeRecoveredInputs ? {} : undefined,
+                ),
                 Effect.mapError(
                   (cause) =>
                     new OrchestrationEffectExecutionError({

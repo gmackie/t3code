@@ -211,9 +211,8 @@ export const makeMcpTestBaseLayer = (options?: {
     {
       databaseLayer: layerDatabase,
       ...(options?.homeDirectory ? { homeDirectory: options.homeDirectory } : {}),
-      ...(options?.recoverOnStartup === true
-        ? { recoverOnStartup: true }
-        : { runEffectWorker: options?.runEffectWorker ?? false }),
+      recoverOnStartup: options?.recoverOnStartup ?? false,
+      runEffectWorker: options?.runEffectWorker ?? options?.recoverOnStartup ?? false,
       ...(options?.managedPolicy !== undefined ? { managedPolicy: options.managedPolicy } : {}),
       ...(options?.settings !== undefined ? { settings: options.settings } : {}),
       continuationRequests: Layer.succeed(

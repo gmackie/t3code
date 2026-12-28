@@ -488,9 +488,6 @@ export function layerWithRegistry<Error>(
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
-  if (options.runEffectWorker === false) {
-    return layerReplayRuntime;
-  }
   // Build recovery before runtime so it commits before the effect worker claims work.
   const layerStartupRecovery =
     options.recoverOnStartup === true
@@ -500,6 +497,8 @@ export function layerWithRegistry<Error>(
           ).pipe(Effect.orDie),
         ).pipe(Layer.provide(layerReplayRuntime))
       : Layer.empty;
+  if (options.runEffectWorker === false)
+    return layerReplayRuntime.pipe(Layer.provide(layerStartupRecovery));
   return Layer.effect(
     Orchestrator.OrchestratorV2,
     Effect.gen(function* () {
