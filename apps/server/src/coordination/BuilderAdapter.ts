@@ -1,7 +1,6 @@
 import {
   NodeId,
   type OrchestrationV2ProviderCapabilities,
-  ProviderDriverKind,
   ProviderThreadId,
   ProviderTurnId,
   RuntimeRequestId,
@@ -16,12 +15,12 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Settings from "../serverSettings.ts";
 import * as Registry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as Broker from "./BuilderBroker.ts";
 import * as Bob from "./BobCoordination.ts";
-import { instanceId, model } from "./BuilderPolicy.ts";
-
-const driver = ProviderDriverKind.make("bobBuilder");
+import { allowed, driver, instanceId, model } from "./BuilderPolicy.ts";
 
 const capabilities: OrchestrationV2ProviderCapabilities = {
   sessions: {
@@ -381,22 +380,53 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const host = yield* Registry.ProviderAdapterRegistryV2;
     const adapter = yield* make;
+    const settings = yield* Settings.ServerSettingsService;
+    const sql = yield* SqlClient.SqlClient;
+    const active = Effect.gen(function* () {
+      if (!allowed(settings) || (yield* host.list()).includes(instanceId)) return false;
+      const live = yield* settings.getSettings;
+      return (
+        !live.providerInstances[instanceId] &&
+        Object.values(live.projectSettingsOverrides).some(
+          (project) => project?.providerInstances?.[instanceId]?.enabled === true,
+        )
+      );
+    }).pipe(Effect.orElseSucceed(() => false));
     return Registry.ProviderAdapterRegistryV2.of({
       ...host,
-      get: Effect.fn("BuilderAdapter.get")((id: typeof instanceId) =>
-        id === instanceId ? Effect.succeed(adapter) : host.get(id),
-      ),
+      get: Effect.fn("BuilderAdapter.get")(function* (id: typeof instanceId) {
+        if (id !== instanceId) return yield* host.get(id);
+        if (yield* active) return adapter;
+        // An ordinary provider can own this name. If registration changed
+        // after admission, never hand it the private assignment.
+        const ordinary = yield* host.get(id);
+        return {
+          ...ordinary,
+          openSession: Effect.fn("BuilderAdapter.openOrdinary")(function* (
+            input: Adapter.ProviderAdapterOpenSessionInput,
+          ) {
+            const [admitted] = yield* sql`SELECT request_id FROM bob_builder_usage
+              WHERE thread_id=${input.threadId}`.pipe(Effect.orElseSucceed(() => [true]));
+            if (admitted) return yield* unsupported();
+            return yield* ordinary.openSession(input);
+          }),
+        };
+      }),
       ...(host.getMetadata
         ? {
             getMetadata: (id) =>
-              id === instanceId
-                ? Effect.succeed({
-                    driver,
-                    continuationKey: "bob-private-builder-v1",
-                    enabled: true,
-                    capabilities,
-                  })
-                : host.getMetadata!(id),
+              id !== instanceId
+                ? host.getMetadata!(id)
+                : Effect.flatMap(active, (enabled) =>
+                    enabled
+                      ? Effect.succeed({
+                          driver,
+                          continuationKey: "bob-private-builder-v1",
+                          enabled: true,
+                          capabilities,
+                        })
+                      : host.getMetadata!(id),
+                  ),
           }
         : {}),
     });

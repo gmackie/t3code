@@ -535,6 +535,7 @@ const migrationEntries = [
   [182, "BobExecutionPublications", () => import("./Migrations/182_BobExecutionPublications.ts")],
   [183, "BobExecutionPolicy", () => import("./Migrations/183_BobExecutionPolicy.ts")],
   [184, "BobBuilderUsage", () => import("./Migrations/184_BobBuilderUsage.ts")],
+  [185, "BobBuilderEvidence", () => import("./Migrations/185_BobBuilderEvidence.ts")],
 ] as const;
 
 const laneMigrations: ReadonlySet<string> = new Set([
@@ -543,6 +544,7 @@ const laneMigrations: ReadonlySet<string> = new Set([
   "BobExecutionPublications",
   "BobExecutionPolicy",
   "BobBuilderUsage",
+  "BobBuilderEvidence",
 ]);
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

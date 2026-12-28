@@ -64,7 +64,7 @@ export const BobBuilderGrant = Schema.Struct({
 export type BobBuilderGrant = typeof BobBuilderGrant.Type;
 
 export const BobBuilderUsage = Schema.Struct({
-  state: Schema.Literals(["settled", "unknown"]),
+  state: Schema.Literals(["settled", "unknown", "conflict"]),
   currency: Schema.Literal("USD"),
   priceId: builderIdentifier,
   payerId: builderIdentifier,

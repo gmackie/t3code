@@ -1,4 +1,4 @@
-import { ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import { ProjectId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import {
   BobBuilderUsage,
   BobCoordinationError,
@@ -14,8 +14,13 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Settings from "../serverSettings.ts";
+import * as ManagedProviders from "../policy/managedProviders.ts";
+import * as Registry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 
 export const instanceId = ProviderInstanceId.make("bobBuilder");
+export const driver = ProviderDriverKind.make("bobBuilder");
+export const allowed = (settings: Settings.ServerSettingsService["Service"]) =>
+  ManagedProviders.disallowedDriverReason(settings.managedPolicy, driver) === undefined;
 export const model = "gpt-4.1-mini-2025-04-14";
 export const decodeUsage = Schema.decodeEffect(Schema.fromJsonString(BobBuilderUsage));
 export const initialUsage = (grant: BobBuilderGrant, claimed: boolean): BobBuilderUsage => ({
@@ -60,6 +65,9 @@ export const makeCheck = Effect.gen(function* () {
   const server = yield* ServerConfig.ServerConfig;
   const settings = yield* Settings.ServerSettingsService;
   const projects = yield* ProjectStore.make;
+  // Admission sees the decorated registry, the running broker sees the host's
+  // registry. Both list only ordinary providers. A private launch needs a free ID.
+  const registry = yield* Effect.serviceOption(Registry.ProviderAdapterRegistryV2);
   const location = `${server.stateDir}/bob-builder.json`;
   return Effect.fn("BuilderPolicy.check")(function* (
     profile: BobExecutionProfile,
@@ -86,7 +94,10 @@ export const makeCheck = Effect.gen(function* () {
       Option.isNone(row) ||
       row.value.archivedAt ||
       row.value.scripts.length ||
+      !allowed(settings) ||
       live.providerInstances[instanceId] ||
+      Option.isNone(registry) ||
+      (yield* registry.value.list()).includes(instanceId) ||
       live.projectSettingsOverrides[projectId]?.providerInstances?.[instanceId]?.enabled !== true
     )
       return yield* unavailable();

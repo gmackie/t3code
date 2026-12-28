@@ -23,6 +23,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as Bob from "./BobCoordination.ts";
+import * as BuilderEvidence from "./BuilderEvidence.ts";
 import { makeLatestControl } from "./ExecutionControls.ts";
 import { boundToProject, digest, makeSessionCheck } from "./ExecutionPolicy.ts";
 import * as ExecutionBundle from "./ExecutionBundle.ts";
@@ -204,7 +205,7 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
         ),
     );
     // Awaited work that was lost and not continued left the run unfinished.
-    const outcome =
+    let outcome: RecordExecutionReceiptInput["outcome"] =
       run.status === "cancelled" || run.status === "interrupted"
         ? "cancelled"
         : runOutcome(run) === "completed"
@@ -231,6 +232,11 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
       return yield* unavailable();
     const treeDigest = NodeCrypto.createHash("sha256").update(`git-tree:${treeOid}`).digest("hex");
     const evidenceId = NodeCrypto.createHash("sha256").update(row.request_id).digest("hex");
+    if (
+      outcome === "succeeded" &&
+      !(yield* BuilderEvidence.valid(sql, row.request_id, commitSha, (args) => git(cwd, args)))
+    )
+      outcome = "failed";
     // Publishing never fails the receipt; its outcome stays the run's outcome.
     const published = outcome === "succeeded" ? yield* publication(row, cwd) : {};
     const receipt: RecordExecutionReceiptInput = {

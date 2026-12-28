@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -86,6 +87,21 @@ export const make = Effect.gen(function* () {
     if (!row) return yield* denied();
     const request = yield* requestFromJson(row.request_json);
     if (request.target.projectId !== turn.appThread.projectId) return yield* denied();
+    const accepted = Effect.fn("BuilderBroker.accepted")(function* (action: "answer" | "cancel") {
+      const controls = yield* sql<{ command_id: string; acknowledged: number }>`
+        SELECT command_id,acknowledged FROM bob_execution_controls
+        WHERE request_id=${row.request_id} AND run_id=${turn.runId} AND action=${action}`;
+      if (action === "cancel" && controls.some((control) => control.acknowledged)) return true;
+      if (controls.length === 0) return false;
+      const commands = controls.map(
+        (control) => "bob-control-" + digest([row.owner, control.command_id]),
+      );
+      const [receipt] = yield* sql`SELECT command_id FROM orchestration_command_receipts
+        WHERE ${sql.in("command_id", commands)} AND aggregate_id=${turn.threadId}
+        AND command_type=${action === "answer" ? "runtime-request.respond" : "thread.stop"}
+        AND status='accepted'`;
+      return receipt !== undefined;
+    });
     const authorize = Effect.fn("BuilderBroker.authorize")(function* () {
       const current = yield* config.read;
       const profile = current.executionProfiles[request.executionProfileId];
@@ -99,16 +115,14 @@ export const make = Effect.gen(function* () {
       )
         return yield* denied();
       yield* session(row.owner, row.session_id, false);
-      const [cancel] = yield* sql`SELECT command_id FROM bob_execution_controls
-        WHERE request_id=${row.request_id} AND action='cancel'`;
-      if (cancel) return yield* denied();
+      if (yield* accepted("cancel")) return yield* denied();
       return { grant: profile.builder, key: yield* check(profile, request.target.projectId) };
     });
     const { grant } = yield* authorize();
     const dest = path.join(cwd, grant.path);
-    const git = (args: string[]) =>
-      spawner
-        .string(
+    const git = Effect.fn("BuilderBroker.git")(
+      function* (args: string[], input?: Uint8Array) {
+        const child = yield* spawner.spawn(
           ChildProcess.make(
             "git",
             [
@@ -131,12 +145,18 @@ export const make = Effect.gen(function* () {
                 GIT_CONFIG_NOSYSTEM: "1",
                 GIT_NO_LAZY_FETCH: "1",
               },
-              stdin: "ignore",
+              stdin: input ? Stream.make(input) : "ignore",
               stderr: "ignore",
             },
           ),
-        )
-        .pipe(Effect.timeout("10 seconds"));
+        );
+        const output = yield* child.stdout.pipe(Stream.decodeText(), Stream.mkString);
+        if ((yield* child.exitCode) !== 0) return yield* denied();
+        return output;
+      },
+      Effect.scoped,
+      Effect.timeout("10 seconds"),
+    );
     const source = Effect.fn("BuilderBroker.source")(function* () {
       const stat = yield* fs.lstat(dest);
       if (
@@ -146,7 +166,16 @@ export const make = Effect.gen(function* () {
         (yield* fs.realPath(dest)) !== dest ||
         (yield* git(["rev-parse", "--verify", "HEAD"])).trim() !== grant.baseRevision ||
         (yield* git(["symbolic-ref", "--short", "HEAD"])).trim() !== request.workspace.branch ||
-        !(yield* git(["ls-tree", grant.baseRevision, "--", grant.path])).startsWith("100644 blob ")
+        !(yield* git(["ls-tree", grant.baseRevision, "--", grant.path])).startsWith(
+          "100644 blob ",
+        ) ||
+        (yield* git([
+          "status",
+          "--porcelain=v1",
+          "-z",
+          "--untracked-files=all",
+          "--ignore-submodules=none",
+        ])) !== ""
       )
         return yield* denied();
       const content = yield* fs.readFileString(dest);
@@ -160,18 +189,7 @@ export const make = Effect.gen(function* () {
     });
     const run = Effect.fn("BuilderBroker.run")(
       function* () {
-        const controls = yield* sql<{
-          command_id: string;
-        }>`SELECT command_id FROM bob_execution_controls
-          WHERE request_id=${row.request_id} AND run_id=${turn.runId} AND action='answer'`;
-        const commands = controls.map(
-          (control) => "bob-control-" + digest([row.owner, control.command_id]),
-        );
-        if (!commands.length) return yield* denied();
-        const [accepted] = yield* sql`SELECT command_id FROM orchestration_command_receipts
-          WHERE ${sql.in("command_id", commands)} AND aggregate_id=${turn.threadId}
-          AND command_type='runtime-request.respond' AND status='accepted'`;
-        if (!accepted) return yield* denied();
+        if (!(yield* accepted("answer"))) return yield* denied();
         const original = yield* source();
         const prompt = {
           model: Builder.model,
@@ -203,6 +221,7 @@ export const make = Effect.gen(function* () {
         const count = yield* countResponse(yield* post((yield* authorize()).key, true));
         if (count.input_tokens < 1 || count.input_tokens > grant.maxInputTokens)
           return yield* denied();
+        if ((yield* source()) !== original) return yield* denied();
         const key = (yield* authorize()).key;
         // Claim before the only billable operation. Losing the response leaves the
         // charge unknown on disk, even if the process dies before sending it.
@@ -212,27 +231,37 @@ export const make = Effect.gen(function* () {
         if (!claimed) return yield* denied();
         const response = yield* post(key, false);
         const { id, usage } = yield* usageResponse(response);
-        if (
+        const conflict =
           usage.input_tokens < 1 ||
           usage.input_tokens > grant.maxInputTokens ||
           usage.output_tokens < 0 ||
-          usage.output_tokens > grant.maxOutputTokens
-        )
-          return yield* refused();
+          usage.output_tokens > grant.maxOutputTokens;
+        const cents = Builder.charge(grant, usage.input_tokens, usage.output_tokens);
         const settlement: BobBuilderUsage = {
           ...Builder.initialUsage(grant, false),
+          state: conflict ? "conflict" : "settled",
           providerRequestId: id,
           inputTokens: usage.input_tokens,
           outputTokens: usage.output_tokens,
-          costCents: Builder.charge(grant, usage.input_tokens, usage.output_tokens),
+          costCents: Number.isSafeInteger(cents) && cents >= 0 ? cents : null,
         };
         yield* sql`UPDATE bob_builder_usage SET usage_json=${canonical(settlement)} WHERE request_id=${row.request_id}`;
+        if (conflict) return yield* refused();
         const value = (yield* editResponse(response)).output[0]!.content[0]!.text;
-        if (!value.trim() || value === original || value.includes("\0") || value.length > 262144)
+        const bytes = new TextEncoder().encode(value);
+        if (!value.trim() || value === original || value.includes("\0") || bytes.length > 262144)
           return yield* refused();
-        const file = yield* fs.makeTempFileScoped({ directory: cwd, prefix: ".bob-" });
-        yield* fs.writeFileString(file, value);
+        // Pin the intended Git blob from the provider's bytes, independently
+        // of the workspace and of whatever the checkpoint later captures.
+        const outputOid = (yield* git(["hash-object", "--no-filters", "--stdin"], bytes)).trim();
+        if (!/^[a-f0-9]{40}$/.test(outputOid)) return yield* denied();
         if ((yield* source()) !== original) return yield* denied();
+        const file = yield* fs.makeTempFileScoped({ directory: cwd, prefix: ".bob-" });
+        yield* fs.writeFile(file, bytes);
+        const [pinned] = yield* sql`UPDATE bob_builder_usage
+          SET approved_path=${grant.path},output_oid=${outputOid}
+          WHERE request_id=${row.request_id} AND claimed=1 AND output_oid IS NULL RETURNING request_id`;
+        if (!pinned) return yield* denied();
         yield* authorize();
         yield* fs.rename(file, dest);
       },
