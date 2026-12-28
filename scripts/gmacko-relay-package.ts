@@ -43,6 +43,7 @@ export const configuration = {
     RelayFcmDeliveryQueue: "queue",
     RelayTunnelReleaseQueue: "queue",
     MobileSourceMapsBucket: "r2_bucket",
+    HistoryArchive: "r2_bucket",
     ACCOUNT_EMAIL: "send_email",
     HOOK_RATE_LIMIT: "ratelimit",
     HOOK_ENDPOINT_RATE_LIMIT: "ratelimit",
