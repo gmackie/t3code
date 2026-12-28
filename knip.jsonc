@@ -72,6 +72,8 @@
         "src/systems-worker.ts!",
         // The engine PR lane (scripts/pr-lanes.ts) runs the contention bench directly.
         "scripts/engine-contention-bench.ts",
+        // Operator entry point for the disposable Bob replay host.
+        "scripts/bob-host.ts",
         // The server reads these scripts as text and embeds them in the CLI bundle.
         "src/**/*.raw.{js,mjs,cjs}!",
         "scripts/cli.ts",
