@@ -88,7 +88,8 @@ git rev-parse HEAD > "$root/source-revision"
 
 Keep a separate trusted copy of `host/pins.json` with the source revision.
 It records the environment, project, repository, base, store, binding,
-policy, replay digest and Node, Git and server versions. The protected
+policy, replay script and transcript digests, and Node, Git and server versions.
+The generated settings disable every default provider and enable only the local replay instance. The protected
 directory contains the checkout under `repo` and T3 home under `t3`.
 `init` refuses an existing directory. Run `check` while stopped. A
 different configuration, empty database, changed fixture or replacement

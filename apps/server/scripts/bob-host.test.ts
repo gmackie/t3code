@@ -1,6 +1,11 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { assert, it } from "@effect/vitest";
-import { EnvironmentHttpApi } from "@t3tools/contracts";
+import {
+  EnvironmentHttpApi,
+  resolveProviderInstanceEnabled,
+  ServerSettings,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -26,7 +31,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
 import * as Settings from "../src/serverSettings.ts";
 import * as ExternalLauncher from "../src/process/externalLauncher.ts";
+import { deriveProviderInstanceConfigMap } from "../src/provider/ProviderInstanceRegistryHydration.ts";
 import { hostLayer, prepareHost } from "./bob-host.ts";
+
+const decodeSettings = Schema.decodeEffect(Schema.fromJsonString(ServerSettings));
 
 class PrivateApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.execution) {}
 
@@ -46,7 +54,21 @@ it.live("reopens and restores the pinned private origin without launching or pai
     };
     const { pins, config } = yield* prepareHost(home, binding);
     assert.isTrue(Exit.isFailure(yield* Effect.exit(prepareHost(home, binding))));
+    const settings = yield* decodeSettings(yield* fs.readFileString(config.settingsPath));
+    const instances = deriveProviderInstanceConfigMap(settings);
+    assert.deepEqual(
+      Object.entries(instances)
+        .filter(([, entry]) => resolveProviderInstanceEnabled(entry))
+        .map(([id]) => id),
+      ["devReplay"],
+    );
+    assert.match(pins.transcriptDigest, /^[a-f0-9]{64}$/);
     yield* fs.copy(home, snapshot);
+    const pinsPath = path.join(home, "pins.json");
+    const saved = yield* fs.readFileString(pinsPath);
+    yield* fs.writeFileString(pinsPath, saved.replace(pins.transcriptDigest, "changed"));
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(prepareHost(home))));
+    yield* fs.writeFileString(pinsPath, saved);
     const verify = Effect.gen(function* () {
       const current = yield* prepareHost(home);
       assert.deepEqual(current.pins, pins);

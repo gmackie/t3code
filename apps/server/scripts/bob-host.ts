@@ -2,6 +2,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { BobLocalConfiguration } from "@t3tools/contracts/bobCoordination";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
@@ -24,6 +25,8 @@ import * as ServerConfig from "../src/config.ts";
 import { canonical, digest } from "../src/coordination/ExecutionPolicy.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
+import { deriveProviderInstanceConfigMap } from "../src/provider/ProviderInstanceRegistryHydration.ts";
+import { SCENARIOS } from "./dev-replay-agent.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
 
 const identifier = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/));
@@ -187,8 +190,18 @@ export const prepareHost = Effect.fn("BobHost.prepareHost")(function* (
     executionProfiles: { planner: profile },
   });
   const script = yield* path.fromFileUrl(new URL("./dev-replay-agent.ts", import.meta.url));
+  const scenario = SCENARIOS.find(({ id }) => id === profile.modelSelection.model);
+  if (!scenario) return yield* refuse("Missing replay scenario.");
+  const transcript = yield* path.fromFileUrl(new URL(scenario.file, import.meta.url));
+  const defaults = deriveProviderInstanceConfigMap(DEFAULT_SERVER_SETTINGS);
   const settings = {
     providerInstances: {
+      ...Object.fromEntries(
+        Object.entries(defaults).map(([id, instance]) => [
+          id,
+          { driver: instance.driver, enabled: false },
+        ]),
+      ),
       devReplay: {
         driver: "acpRegistry",
         enabled: true,
@@ -212,6 +225,7 @@ export const prepareHost = Effect.fn("BobHost.prepareHost")(function* (
     nodeVersion: nodeVersion.stdout.trim(),
     gitVersion: yield* git("--version"),
     replayDigest: digest(yield* fs.readFileString(script)),
+    transcriptDigest: digest(yield* fs.readFileString(transcript)),
   };
   for (const [file, value] of [
     [config.settingsPath, settings],
