@@ -194,6 +194,8 @@ export const enabledInstanceSettings = (variant: {
 });
 
 export interface ProviderReplayLayerOptions {
+  /** Keep a test-owned home across cold restarts, including the managed worktrees. */
+  readonly homeDirectory?: string;
   readonly databaseLayer?: Layer.Layer<
     SqlClient.SqlClient,
     MigrationError | PlatformError.PlatformError | SqlError
@@ -294,10 +296,11 @@ export function layerWithRegistry<Error>(
   >,
   options: ProviderReplayLayerOptions = {},
 ) {
-  const layerServerConfig = Layer.effect(
-    ServerConfig.ServerConfig,
-    makeReplayServerConfig(scenario.name).pipe(Effect.orDie),
-  ).pipe(Layer.provide(NodeServices.layer));
+  const layerServerConfig = (
+    options.homeDirectory
+      ? ServerConfig.layerTest(options.homeDirectory, options.homeDirectory)
+      : Layer.effect(ServerConfig.ServerConfig, makeReplayServerConfig(scenario.name))
+  ).pipe(Layer.orDie, Layer.provide(NodeServices.layer));
   // A thread without a worktree would otherwise fall back to process.cwd(), so checkpoints
   // would run git against the checkout running the tests and race its other users.
   const layerScenarioWorkspacePolicy = Layer.effect(

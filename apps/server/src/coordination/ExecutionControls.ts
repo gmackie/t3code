@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { CommandPrecondition } from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import type { AdmissionRow } from "./ExecutionAdmission.ts";
 import { canonical, changed, digest, invalid, stale } from "./ExecutionPolicy.ts";
 
@@ -225,6 +226,13 @@ export const makeObservation = Effect.fn("ExecutionControls.makeObservation")(fu
           : receipt.outcome === "cancelled"
             ? "cancelled"
             : "failed";
+    // Startup retires the lost run, but its saved question can still resume the assignment.
+    else if (
+      pendingRequestIds.length &&
+      latest.status === "cancelled" &&
+      requested?.action !== "cancel"
+    )
+      state = "waiting_for_input";
     else if (latest.status === "cancelled" && latest.completedAt && !workPending)
       state = "cancelled";
     else if (latest.status === "failed" && !workPending) state = "failed";
@@ -336,6 +344,7 @@ const dispatchCommand = (
 export const makeControl = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const runner = yield* ProcessRunner.ProcessRunner;
   return Effect.fn("ExecutionControls.control")(function* (
     owner: string,
     raw: unknown,
@@ -385,8 +394,75 @@ export const makeControl = Effect.gen(function* () {
       yield* sql`UPDATE bob_execution_controls SET acknowledged=1 WHERE command_id=${key}`;
       return response(yield* authorize(input));
     }
-    const command = dispatchCommand(input, status, owner);
+    let command = dispatchCommand(input, status, owner);
     if (!command) return yield* stale();
+    if (command.type === "message.dispatch") {
+      const { thread, checkpoints, providerSessions, providerThreads } =
+        yield* threads.getThreadRecords(command.threadId, [
+          "checkpoints",
+          "providerSessions",
+          "providerThreads",
+        ]);
+      const snapshot = checkpoints.find((item) => item.id === input.checkpointId);
+      if (!snapshot?.ref || !thread.worktreePath) return yield* stale();
+      const result = yield* runner.run({
+        command: "git",
+        cwd: thread.worktreePath,
+        args: [
+          "--no-optional-locks",
+          "diff",
+          "--quiet",
+          "--no-ext-diff",
+          "--no-textconv",
+          snapshot.ref,
+          "--",
+        ],
+      });
+      if (result.code !== 0) return yield* stale();
+      const extras = yield* runner.run({
+        command: "git",
+        cwd: thread.worktreePath,
+        args: ["--no-optional-locks", "ls-files", "--others", "--exclude-standard", "-z", "--"],
+      });
+      if (extras.code !== 0 || extras.stdout.length) return yield* stale();
+      if (
+        thread.modelSelection.instanceId === "devReplay" &&
+        thread.runtimeMode === "approval-required"
+      ) {
+        // The bundled replay accepts an ordinary next prompt, never native resume.
+        const { manualContinuationOfRunId: _, ...prompt } = command;
+        command = prompt;
+      } else {
+        const source = providerThreads.find((t) => t.id === thread.activeProviderThreadId);
+        const session = providerSessions.find((s) => s.id === source?.providerSessionId);
+        if (!session?.capabilities.turns.supportsNativeResume) return yield* changed();
+      }
+    }
+    if (command.type === "thread.stop" && status.state === "waiting_for_input") {
+      const { runs, runtimeRequests } = yield* threads.getThreadRecords(command.threadId, [
+        "runs",
+        "runtimeRequests",
+      ]);
+      if (runs.some((r) => r.id === status.runId && r.status === "cancelled")) {
+        // No provider remains to stop. Dismiss the recovered card so it cannot restart the job.
+        const pending = runtimeRequests.filter((r) => r.status === "pending");
+        const request = pending[0];
+        if (
+          pending.length !== 1 ||
+          request?.responseCapability.type !== "message" ||
+          !status.pendingRequestIds.includes(request.id) ||
+          status.children.some((c) => ["waiting", "running", "pending"].includes(c.status))
+        )
+          return yield* stale();
+        command = {
+          type: "runtime-request.respond",
+          commandId: command.commandId,
+          threadId: command.threadId,
+          requestId: request.id,
+          decision: "cancel",
+        };
+      }
+    }
     // Never store a second copy of the answers. A crash before acknowledgement
     // replays the same T3 command ID through the orchestrator's durable receipt.
     if (!previous)

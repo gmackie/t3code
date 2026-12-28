@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Exit from "effect/Exit";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as ProcessRunner from "../processRunner.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -110,6 +111,9 @@ const runtime = Layer.mergeAll(
     },
   }),
   Layer.mock(Threads.ThreadManagementService)({}),
+  Layer.mock(ProcessRunner.ProcessRunner)({
+    run: () => Effect.succeed({ code: 0, stdout: "" } as ProcessRunner.ProcessRunOutput),
+  }),
   NodeServices.layer,
 );
 const dependencies = Layer.mergeAll(
@@ -481,7 +485,15 @@ it.effect("keeps answers and stops bound to the original question, run and check
           },
         ],
         checkpoints: interrupted
-          ? [{ id: "checkpoint-" + run, runId: "run-" + run, scopeId: "scope", status: "ready" }]
+          ? [
+              {
+                id: "checkpoint-" + run,
+                runId: "run-" + run,
+                scopeId: "scope",
+                status: "ready",
+                ref: "refs/test",
+              },
+            ]
           : [],
         checkpointScopes: [{ id: "scope", kind: "root_run", cwd: "/checkout" }],
       } as unknown as OrchestrationV2ThreadProjection),
@@ -491,7 +503,7 @@ it.effect("keeps answers and stops bound to the original question, run and check
         accepted.add(command.commandId);
         if (command.type === "runtime-request.respond") pending = false;
         if (command.type === "message.dispatch") {
-          assert.equal(command.manualContinuationOfRunId, "run-1");
+          assert.isUndefined(command.manualContinuationOfRunId);
           interrupted = confirmed = false;
           run++;
         }

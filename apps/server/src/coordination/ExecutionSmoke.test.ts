@@ -30,6 +30,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpPlatform from "effect/http/HttpPlatform";
@@ -66,7 +67,21 @@ const layer = Layer.mergeAll(
   ProcessRunner.layer,
 ).pipe(Layer.provideMerge(AdapterHarness.testLayer()));
 const decode = Schema.decodeEffect(AcpRegistryDriver.configSchema);
-it.live("reopens the Bob execution routes around a live restricted devReplay question", () =>
+it.live.each([
+  {
+    restart: "api",
+    description: "recovers a restricted devReplay question after restarting the API",
+  },
+  {
+    restart: "server",
+    description: "recovers a restricted devReplay question after restarting the server",
+  },
+  {
+    restart: "controls",
+    description: "confirms pause, drain, prompted replay and actual cancellation",
+  },
+  { restart: "cancel", description: "cancels the recovered question without starting another run" },
+] as const)("$description", ({ restart }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -99,31 +114,12 @@ it.live("reopens the Bob execution routes around a live restricted devReplay que
         yield* path.fromFileUrl(new URL("../../scripts/dev-replay-agent.ts", import.meta.url)),
       ],
     };
-    const adapter = yield* makeAcpRegistryAdapter({
-      selfInvocation: yield* resolveSelfInvocation(),
-      instanceId,
-      settings: yield* decode(config),
-      environment: { T3_DEV_REPLAY_MAX_DELAY_MS: "20" },
-      continuationRequests: { offer: () => Effect.void },
-    });
     const projectId = ProjectId.make("bob-test-project");
     const environmentId = EnvironmentId.make("env-local");
     const modelSelection = { instanceId, model: "question" };
     const databaseLayer = SqlitePersistence.layerFromPath(path.join(root, "statev2.sqlite")).pipe(
       Layer.provide(NodeServices.layer),
     );
-    const base = McpToolkitSupport.makeMcpTestBaseLayer({
-      databaseLayer,
-      baseDir: cwd,
-      prefix: "bob-execution-",
-      runEffectWorker: true,
-      settings: {
-        providerInstances: {
-          [instanceId]: { driver: ProviderDriverKind.make("acpRegistry"), config },
-        },
-      },
-      adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([adapter]),
-    });
     const target = {
       projectId,
       environmentId,
@@ -149,31 +145,57 @@ it.live("reopens the Bob execution routes around a live restricted devReplay que
       },
       executionProfiles: { planner: profile },
     };
-    const dependencies = Layer.mergeAll(
-      Bob.configurationLayer,
-      Layer.fresh(ThreadLaunch.layer),
-      EnvironmentAuth.layer,
-      HttpPlatform.layer.pipe(Layer.provideMerge(Etag.layerWeak)),
-      Publish.layer,
-    ).pipe(
-      Layer.provideMerge(
-        Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
-          getEnvironmentId: Effect.succeed(environmentId),
-        }),
-      ),
-      Layer.provideMerge(base),
-      Layer.provideMerge(FetchHttpClient.layer),
-    );
-    const ctx = yield* Layer.build(dependencies);
-    const services = Layer.mergeAll(
-      Admission.layer,
-      Layer.effect(Receipts.ExecutionReceipts, Receipts.make(false)),
-      AuthHttp.layerAuthenticatedAuth,
-    ).pipe(
-      Layer.provideMerge(Layer.fresh(databaseLayer)),
-      Layer.provide(Layer.succeedContext(ctx)),
-    );
-    yield* Effect.gen(function* () {
+    const openServer = Effect.gen(function* () {
+      const adapter = yield* makeAcpRegistryAdapter({
+        selfInvocation: yield* resolveSelfInvocation(),
+        instanceId,
+        settings: yield* decode(config),
+        environment: { T3_DEV_REPLAY_MAX_DELAY_MS: "20" },
+        continuationRequests: { offer: () => Effect.void },
+      });
+      const base = McpToolkitSupport.makeMcpTestBaseLayer({
+        databaseLayer,
+        baseDir: cwd,
+        prefix: "bob-execution-",
+        recoverOnStartup: true,
+        homeDirectory: root,
+        settings: {
+          providerInstances: {
+            [instanceId]: { driver: ProviderDriverKind.make("acpRegistry"), config },
+          },
+        },
+        adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      });
+      const dependencies = Layer.mergeAll(
+        Bob.configurationLayer,
+        Layer.fresh(ThreadLaunch.layer),
+        EnvironmentAuth.layer,
+        HttpPlatform.layer.pipe(Layer.provideMerge(Etag.layerWeak)),
+        Publish.layer,
+      ).pipe(
+        Layer.provideMerge(
+          Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+            getEnvironmentId: Effect.succeed(environmentId),
+          }),
+        ),
+        Layer.provideMerge(base),
+        Layer.provideMerge(FetchHttpClient.layer),
+      );
+      const ctx = yield* Layer.build(dependencies);
+      const services = Layer.mergeAll(
+        Admission.layer,
+        Layer.effect(Receipts.ExecutionReceipts, Receipts.make(false)),
+        AuthHttp.layerAuthenticatedAuth,
+      ).pipe(
+        Layer.provideMerge(Layer.fresh(databaseLayer)),
+        Layer.provide(Layer.succeedContext(ctx)),
+      );
+      return { ctx, services };
+    });
+    const serverScope = yield* Scope.fork(yield* Effect.scope);
+    const original = yield* openServer.pipe(Scope.provide(serverScope));
+    const { ctx } = original;
+    const session = yield* Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       yield* projects.create({
         projectId,
@@ -188,172 +210,284 @@ it.live("reopens the Bob execution routes around a live restricted devReplay que
         path.join(server.stateDir, "bob-coordination.json"),
         JSON.stringify(settings),
       );
-      const session = yield* (yield* SessionStore.SessionStore).issue({
+      return yield* (yield* SessionStore.SessionStore).issue({
         subject: "bob",
         scopes: ["orchestration:read", "orchestration:operate"],
         method: "bearer-access-token",
       });
-      // Give the execution API its own SQLite connection. Keep the orchestrator and
-      // provider alive while closing the API, admission service and receipt outbox.
-      const open = Effect.gen(function* () {
-        const current = yield* Layer.build(services);
-        const routes = HttpApiBuilder.layer(ExecutionTestApi).pipe(
-          Layer.provide(Http.layer),
-          Layer.provide(Layer.succeedContext(current)),
-          Layer.provide(Layer.succeedContext(ctx)),
-          Layer.provide(NodeServices.layer),
+    }).pipe(Effect.provide(ctx));
+    const open = Effect.fnUntraced(function* ({ ctx, services }: typeof original) {
+      const current = yield* Layer.build(services);
+      const routes = HttpApiBuilder.layer(ExecutionTestApi).pipe(
+        Layer.provide(Http.layer),
+        Layer.provide(Layer.succeedContext(current)),
+        Layer.provide(Layer.succeedContext(ctx)),
+        Layer.provide(NodeServices.layer),
+      );
+      const web = yield* Effect.acquireRelease(
+        Effect.sync(() => HttpRouter.toWebHandler(routes, { disableLogger: true })),
+        (web) => Effect.promise(() => web.dispose()),
+      );
+      type Routes = {
+        "profiles/query": BobProfileResult;
+        requests: SubmitExecutionOutput;
+        "requests/query": SubmitExecutionOutput;
+        "requests/status": BobExecutionStatus;
+        "requests/control": BobControlResult;
+      };
+      const post = Effect.fnUntraced(function* <K extends keyof Routes>(
+        route: K,
+        input: unknown,
+        key?: string,
+        pin?: BobProfileResult,
+        expectedConflict?: string,
+      ) {
+        const response = yield* Effect.promise(() =>
+          web.handler(
+            new Request("http://127.0.0.1/api/v1/execution/" + route, {
+              method: "POST",
+              headers: {
+                authorization: "Bearer " + session.token,
+                "content-type": "application/json",
+                ...(key ? { "idempotency-key": key } : {}),
+                ...(pin ? { "x-bob-store-id": pin.storeId } : {}),
+                ...(pin && route === "requests" ? { "x-bob-policy-digest": pin.policyDigest } : {}),
+              },
+              body: JSON.stringify(input),
+            }),
+          ),
         );
-        const web = yield* Effect.acquireRelease(
-          Effect.sync(() => HttpRouter.toWebHandler(routes, { disableLogger: true })),
-          (web) => Effect.promise(() => web.dispose()),
+        const value = yield* Effect.promise(() => response.json());
+        assert.equal(response.status, expectedConflict ? 409 : 200, JSON.stringify(value));
+        if (expectedConflict) assert.propertyVal(value, "code", expectedConflict);
+        return value as Routes[K];
+      });
+      return {
+        post,
+        threads: Context.get(ctx, Threads.ThreadManagementService),
+        flush: Context.get(current, Receipts.ExecutionReceipts).flush,
+        sql: Context.get(current, SqlClient.SqlClient),
+      };
+    });
+    const request = {
+      contractVersion: "1",
+      requestId: "request",
+      attemptId: "attempt",
+      itemId: "item",
+      planId: "plan",
+      planVersion: 1,
+      issueSnapshotRef: "snapshot",
+      target,
+      work: {
+        title: "Planner",
+        instructions: "Choose a fixture preference.",
+        acceptanceCriteria: ["Choose"],
+      },
+      workspace: { baseRevision, branch: "BOB-214-isolated" },
+      executionProfileId: "planner",
+    };
+    const firstScope = yield* Scope.fork(yield* Effect.scope);
+    const first = yield* open(original).pipe(Scope.provide(firstScope));
+    const pin = yield* first.post("profiles/query", {
+      contractVersion: "1",
+      environmentId,
+      executionProfileId: "planner",
+      target,
+    });
+    assert.deepEqual(pin.target, target);
+    assert.equal(pin.publication, "disabled");
+    const admission = yield* first.post("requests", request, "request", pin);
+    const lookup = { contractVersion: "1", environmentId, requestId: "request" };
+    const events = first.threads
+      .streamDomainEventsFrom(0)
+      .pipe(Stream.filter((event) => event.threadId === admission.thread.threadId));
+    yield* events.pipe(
+      Stream.filter(
+        (event) =>
+          event.type === "turn-item.updated" && event.payload.type === "user_input_request",
+      ),
+      Stream.runHead,
+    );
+    const waiting = yield* first.post("requests/status", lookup, undefined, pin);
+    assert.equal(waiting.state, "waiting_for_input");
+    const threadId = ThreadId.make(admission.thread.threadId);
+    const checkout = (yield* first.threads.getThreadRecords(threadId, [])).thread.worktreePath;
+    assert.isNotNull(checkout);
+    const worktrees = yield* git(["worktree", "list", "--porcelain"]);
+    assert.equal(yield* git(["-C", checkout!, "rev-parse", "HEAD"]), baseRevision);
+    assert.equal(
+      yield* git(["-C", checkout!, "branch", "--show-current"]),
+      request.workspace.branch,
+    );
+    assert.lengthOf(worktrees.match(/^worktree /gm) ?? [], 2);
+    yield* Scope.close(firstScope, Exit.void);
+    const cold = restart === "server" || restart === "cancel";
+    if (cold) yield* Scope.close(serverScope, Exit.void);
+    const { post, flush, sql, threads } = yield* open(cold ? yield* openServer : original);
+    yield* flush;
+    assert.notStrictEqual(sql, first.sql);
+    const status = yield* post("requests/status", lookup, undefined, pin);
+    if (!cold) assert.deepEqual(status, waiting);
+    else {
+      assert.equal(status.state, "waiting_for_input");
+      assert.deepEqual(status.questions, waiting.questions);
+      assert.isAbove(status.version, waiting.version);
+      assert.isNull(status.receipt);
+    }
+    assert.deepEqual(status.admission, admission);
+    assert.deepEqual(yield* post("requests/query", lookup, undefined, pin), admission);
+    assert.deepEqual(yield* post("requests", request, "request", pin), admission);
+    assert.equal(yield* git(["worktree", "list", "--porcelain"]), worktrees);
+    assert.deepEqual(yield* post("requests/status", lookup, undefined, pin), status);
+    assert.equal((yield* threads.getThreadRecords(threadId, [])).thread.worktreePath, checkout);
+    assert.equal(status.storeId, pin.storeId);
+    const question = status.questions[0]!;
+    const baseControl = {
+      ...lookup,
+      expiresAt: "2099-01-01T00:00:00Z",
+      executionId: admission.executionId,
+      threadId,
+      attemptId: admission.attemptId,
+    };
+    if (restart === "controls" || restart === "cancel") {
+      let current = status;
+      const read = () => post("requests/status", lookup, undefined, pin);
+      const control = (action: string, commandId: string = action, expectedConflict?: string) =>
+        post(
+          "requests/control",
+          {
+            ...baseControl,
+            commandId,
+            action,
+            expectedVersion: current.version,
+            ...(action === "resume" ? { checkpointId: current.checkpointId } : {}),
+          },
+          commandId,
+          pin,
+          expectedConflict,
         );
-        type Routes = {
-          "profiles/query": BobProfileResult;
-          requests: SubmitExecutionOutput;
-          "requests/query": SubmitExecutionOutput;
-          "requests/status": BobExecutionStatus;
-          "requests/control": BobControlResult;
-        };
-        const post = Effect.fnUntraced(function* <K extends keyof Routes>(
-          route: K,
-          input: unknown,
-          key?: string,
-          pin?: BobProfileResult,
-        ) {
-          const response = yield* Effect.promise(() =>
-            web.handler(
-              new Request("http://127.0.0.1/api/v1/execution/" + route, {
-                method: "POST",
-                headers: {
-                  authorization: "Bearer " + session.token,
-                  "content-type": "application/json",
-                  ...(key ? { "idempotency-key": key } : {}),
-                  ...(pin ? { "x-bob-store-id": pin.storeId } : {}),
-                  ...(pin && route === "requests"
-                    ? { "x-bob-policy-digest": pin.policyDigest }
-                    : {}),
-                },
-                body: JSON.stringify(input),
-              }),
+      if (restart === "controls") {
+        for (const action of ["pause", "drain"]) {
+          yield* control(action);
+          yield* events.pipe(
+            Stream.filter(
+              (e) =>
+                e.type === "checkpoint.captured" &&
+                e.payload.runId === current.runId &&
+                e.payload.status === "ready",
             ),
+            Stream.runHead,
           );
-          const value = yield* Effect.promise(() => response.json());
-          assert.equal(response.status, 200, JSON.stringify(value));
-          return value as Routes[K];
-        });
-        return {
-          post,
-          flush: Context.get(current, Receipts.ExecutionReceipts).flush,
-          sql: Context.get(current, SqlClient.SqlClient),
-        };
-      });
-      const request = {
-        contractVersion: "1",
-        requestId: "request",
-        attemptId: "attempt",
-        itemId: "item",
-        planId: "plan",
-        planVersion: 1,
-        issueSnapshotRef: "snapshot",
-        target,
-        work: {
-          title: "Planner",
-          instructions: "Choose a fixture preference.",
-          acceptanceCriteria: ["Choose"],
-        },
-        workspace: { baseRevision, branch: "BOB-214-isolated" },
-        executionProfileId: "planner",
-      };
-      const firstScope = yield* Scope.fork(yield* Effect.scope);
-      const first = yield* open.pipe(Scope.provide(firstScope));
-      const pin = yield* first.post("profiles/query", {
-        contractVersion: "1",
-        environmentId,
-        executionProfileId: "planner",
-        target,
-      });
-      assert.deepEqual(pin.target, target);
-      assert.equal(pin.publication, "disabled");
-      const admission = yield* first.post("requests", request, "request", pin);
-      const lookup = { contractVersion: "1", environmentId, requestId: "request" };
-      const threads = yield* Threads.ThreadManagementService;
-      const events = threads
-        .streamDomainEventsFrom(0)
-        .pipe(Stream.filter((event) => event.threadId === admission.thread.threadId));
-      yield* events.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "turn-item.updated" && event.payload.type === "user_input_request",
-        ),
-        Stream.runHead,
-      );
-      const waiting = yield* first.post("requests/status", lookup, undefined, pin);
-      assert.equal(waiting.state, "waiting_for_input");
-      const threadId = ThreadId.make(admission.thread.threadId);
-      const checkout = (yield* threads.getThreadRecords(threadId, [])).thread.worktreePath;
-      assert.isNotNull(checkout);
-      const worktrees = yield* git(["worktree", "list", "--porcelain"]);
-      assert.equal(yield* git(["-C", checkout!, "rev-parse", "HEAD"]), baseRevision);
-      assert.equal(
-        yield* git(["-C", checkout!, "branch", "--show-current"]),
-        request.workspace.branch,
-      );
-      assert.lengthOf(worktrees.match(/^worktree /gm) ?? [], 2);
-      yield* Scope.close(firstScope, Exit.void);
-      const { post, flush, sql } = yield* open;
-      assert.notStrictEqual(sql, first.sql);
-      const status = yield* post("requests/status", lookup, undefined, pin);
-      assert.deepEqual(status, waiting);
-      assert.deepEqual(status.admission, admission);
-      assert.deepEqual(yield* post("requests/query", lookup, undefined, pin), admission);
-      assert.deepEqual(yield* post("requests", request, "request", pin), admission);
-      assert.equal(yield* git(["worktree", "list", "--porcelain"]), worktrees);
-      assert.deepEqual(yield* post("requests/status", lookup, undefined, pin), status);
-      assert.equal((yield* threads.getThreadRecords(threadId, [])).thread.worktreePath, checkout);
-      assert.equal(status.storeId, pin.storeId);
-      const question = status.questions[0]!;
-      const answer = {
-        ...lookup,
-        attemptId: admission.attemptId,
-        threadId: admission.thread.threadId,
-        executionId: admission.executionId,
-        commandId: "answer",
-        expectedVersion: status.version,
-        action: "answer",
-        questionId: question.requestId,
-        answers: { [question.questions[0]!.id]: "UI flexibility" },
-        expiresAt: "2099-01-01T00:00:00Z",
-      };
-      yield* post("requests/control", answer, "answer", pin);
-      // Simulate losing the Bob acknowledgement after the native answer committed.
-      yield* sql`UPDATE bob_execution_controls SET acknowledged=0 WHERE command_id='answer'`;
-      yield* post("requests/control", answer, "answer", pin);
-      yield* events.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "checkpoint.captured" &&
-            event.payload.status === "ready" &&
-            event.payload.runId === status.runId,
-        ),
-        Stream.runHead,
-      );
+          current = yield* read();
+          assert.equal(current.state, "paused");
+          assert.isNotNull(current.checkpointId);
+          const checkpoint = (yield* threads.getThreadRecords(threadId, [
+            "checkpoints",
+          ])).checkpoints.find((c) => c.id === current.checkpointId);
+          assert.isString(checkpoint?.ref);
+          const ref = checkpoint!.ref!;
+          const commit = yield* git(["rev-parse", ref]);
+          yield* git(["update-ref", "-d", ref, commit]);
+          yield* control("resume", "missing-" + action, "StaleControl");
+          yield* git(["update-ref", ref, commit]);
+          const extra = path.join(checkout!, "unexpected");
+          yield* fs.writeFileString(extra, "untracked");
+          yield* control("resume", "changed-" + action, "StaleControl");
+          yield* fs.remove(extra);
+          const resumed = yield* control("resume", "resume-" + action);
+          yield* events.pipe(
+            Stream.filter(
+              (e) =>
+                e.type === "turn-item.updated" &&
+                e.payload.type === "user_input_request" &&
+                e.payload.runId === resumed.observed.runId,
+            ),
+            Stream.runHead,
+          );
+          current = yield* read();
+          assert.equal(current.state, "waiting_for_input");
+          assert.deepEqual(current.questions[0]?.questions, question.questions);
+        }
+      }
+      yield* control("cancel");
+      yield* control("cancel");
+      if (!cold)
+        yield* events.pipe(
+          Stream.filter(
+            (e) =>
+              e.type === "checkpoint.captured" &&
+              e.payload.runId === current.runId &&
+              e.payload.status === "ready",
+          ),
+          Stream.runHead,
+        );
       yield* flush;
-      const final = yield* post("requests/status", lookup, undefined, pin);
-      assert.equal(final.receipt?.outcome, "succeeded");
-      assert.equal(final.runId, waiting.runId);
-      assert.deepEqual(final.admission, admission);
-      const [counts] = yield* sql`SELECT
+      const stopped = yield* read();
+      assert.equal(stopped.state, "cancelled");
+      assert.lengthOf(stopped.questions, 0);
+      assert.equal(stopped.receipt?.outcome, "cancelled");
+      assert.equal(stopped.runId, current.runId);
+      assert.lengthOf(
+        (yield* threads.getThreadRecords(threadId, ["providerTurns"], {
+          runningProviderTurnsOnly: true,
+        })).providerTurns,
+        0,
+      );
+      return;
+    }
+    const answer = {
+      ...baseControl,
+      commandId: "answer",
+      expectedVersion: status.version,
+      action: "answer",
+      questionId: question.requestId,
+      answers: { [question.questions[0]!.id]: "UI flexibility" },
+    };
+    const answered = yield* post("requests/control", answer, "answer", pin);
+    // Simulate losing the Bob acknowledgement after the native answer committed.
+    yield* sql`UPDATE bob_execution_controls SET acknowledged=0 WHERE command_id='answer'`;
+    yield* post("requests/control", answer, "answer", pin);
+    yield* post("requests/control", { ...answer, commandId: "late" }, "late", pin, "StaleControl");
+    const next = yield* threads.streamDomainEventsFrom(status.version).pipe(
+      Stream.filter(
+        (event) =>
+          event.threadId === threadId &&
+          ((event.type === "checkpoint.captured" &&
+            event.payload.status === "ready" &&
+            event.payload.runId === answered.observed.runId) ||
+            (event.type === "turn-item.updated" &&
+              event.payload.type === "user_input_request" &&
+              event.payload.status === "waiting")),
+      ),
+      Stream.runHead,
+    );
+    assert.equal(
+      Option.getOrThrow(next).type,
+      "checkpoint.captured",
+      "a recovered answer must not repeat the question",
+    );
+    yield* flush;
+    const final = yield* post("requests/status", lookup, undefined, pin);
+    assert.equal(final.receipt?.outcome, "succeeded");
+    assert.equal(final.runId, answered.observed.runId);
+    assert.deepEqual(final.admission, admission);
+    const [counts] = yield* sql`SELECT
         (SELECT count(*) FROM bob_execution_admissions) AS admissions,
         (SELECT count(*) FROM orchestration_v2_projection_threads) AS threads,
         (SELECT count(*) FROM orchestration_v2_projection_runs) AS runs,
         (SELECT count(*) FROM bob_execution_controls WHERE acknowledged=1) AS controls,
         (SELECT count(*) FROM bob_execution_receipts) AS receipts`;
-      assert.deepEqual(counts, { admissions: 1, threads: 1, runs: 1, controls: 1, receipts: 1 });
-      assert.isUndefined(final.receipt?.publishedHead);
-      assert.equal(final.receipt?.thread.threadId, admission.thread.threadId);
-      assert.isTrue(
-        final.receipt?.evidenceRefs.some((ref) => ref.startsWith("t3-private-candidate:sha256:")),
-      );
-    }).pipe(Effect.provide(ctx));
+    assert.deepEqual(counts, {
+      admissions: 1,
+      threads: 1,
+      runs: restart === "api" ? 1 : 2,
+      controls: 1,
+      receipts: 1,
+    });
+    assert.isUndefined(final.receipt?.publishedHead);
+    assert.equal(final.receipt?.thread.threadId, admission.thread.threadId);
+    assert.isTrue(
+      final.receipt?.evidenceRefs.some((ref) => ref.startsWith("t3-private-candidate:sha256:")),
+    );
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
