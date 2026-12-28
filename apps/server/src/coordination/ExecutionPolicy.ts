@@ -19,6 +19,7 @@ import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as Clock from "effect/Clock";
 import * as Option from "effect/Option";
 import * as Settings from "../serverSettings.ts";
+import * as Builder from "./BuilderPolicy.ts";
 
 export const canonical = (value: unknown): string =>
   JSON.stringify(value, (_key, entry: unknown) =>
@@ -62,13 +63,22 @@ export const boundToProject = (config: BobLocalConfiguration, request: SubmitExe
 // Check the operator-owned executable and exact argv, not just an instance label.
 export const makeRuntimeCheck = Effect.gen(function* () {
   const settings = yield* Settings.ServerSettingsService;
+  const checkBuilder = yield* Builder.makeCheck;
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
   const executable = yield* HostProcess.ExecutablePath;
   const script = yield* path
     .fromFileUrl(new URL("../../scripts/dev-replay-agent.ts", import.meta.url))
     .pipe(Effect.orElseSucceed(() => ""));
-  return Effect.fn("ExecutionPolicy.assertRuntime")(function* (profile: BobExecutionProfile) {
+  return Effect.fn("ExecutionPolicy.assertRuntime")(function* (
+    profile: BobExecutionProfile,
+    projectId?: string,
+  ) {
+    if (profile.builder || profile.modelSelection.instanceId === Builder.instanceId) {
+      if (!projectId) return yield* denied();
+      yield* checkBuilder(profile, projectId);
+      return;
+    }
     if (profile.publication?.mode === "reviewed" && profile.runtimeMode === "full-access") return;
     const unsupported = () =>
       new BobCoordinationError({

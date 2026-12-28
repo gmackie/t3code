@@ -55,6 +55,99 @@ Unsupported providers, missing subjects and legacy profiles without publication
 policy fail closed. Existing private receipts remain readable. Reconcile old
 pending attempts before issuing new work.
 
+## Disposable private replay host
+
+Use the operator script in a pinned source checkout on a dedicated Linux
+account or disposable VM. It creates one local fixture with no Git remote,
+hooks or setup scripts. The repository name binds the fixture to the
+private test grant. It does not fetch that repository or advertise a real
+provider. For a separately authorized model-backed trial, see
+[Private Builder](bob-builder.md). Give that trial its own state.
+
+Use a private volume and an empty login home, no shell startup files,
+no mounted agent sockets, no inherited credentials and no outbound network.
+Keep the source checkout read-only and separate from the volume. After
+installing the pinned dependencies with `vp i --frozen-lockfile`, record the source
+commit and choose a new directory under a trusted, owner-only parent.
+The following commands assume Bash, Node and Git in the indicated path.
+Replace the sample IDs with the approved disposable binding.
+
+```bash
+set -eu
+umask 077
+root=/srv/bob-fixture
+host="$root/host"
+mkdir -m 700 "$root/login"
+clean=(env -i HOME="$root/login" PATH=/usr/local/bin:/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null)
+git rev-parse HEAD > "$root/source-revision"
+"${clean[@]}" node apps/server/scripts/bob-host.ts init --home "$host" \
+  --repository fixture/demo --subject bob-fixture \
+  --workspace disposable --team test --issue-project pilot
+"${clean[@]}" node apps/server/scripts/bob-host.ts check --home "$host"
+```
+
+Keep a separate trusted copy of `host/pins.json` with the source revision.
+It records the environment, project, repository, base, store, binding,
+policy, replay script and transcript digests, and Node, Git and server versions.
+The generated settings disable every default provider and enable only the local replay instance. The protected
+directory contains the checkout under `repo` and T3 home under `t3`.
+`init` refuses an existing directory. Run `check` while stopped. A
+different configuration, empty database, changed fixture or replacement
+store fails closed. Never recreate identity files to match a previous grant.
+
+After authorization, issue a short-lived session for the exact subject.
+Redirect it directly to a new file on a private memory-backed volume outside
+the snapshot. Disable shell tracing. Do not pass bearer values as arguments.
+Use the same clean environment and pinned checkout on each start.
+
+```bash
+session=$(mktemp /run/user/"$(id -u)"/bob-session.XXXXXXXX)
+"${clean[@]}" node apps/server/src/bin.ts auth session issue \
+  --base-dir "$host/t3" --subject bob-fixture --ttl 1h \
+  --scope orchestration:read --scope orchestration:operate --token-only > "$session"
+"${clean[@]}" node apps/server/scripts/bob-host.ts start --home "$host" --port 4788
+```
+
+The foreground process validates the pins first. It binds to `127.0.0.1`
+in desktop mode with browser startup disabled. Use this entry point for
+each restart. The general web and `serve` commands may print pairing links.
+For a remote controller, restrict authenticated private TLS ingress to
+the approved controller and exact routes. Disable header and body logging.
+Allow the server to finish startup before probing. An early 503 is a temporary
+readiness failure. Initially permit only these two POSTs with the scoped bearer and pinned
+`x-bob-store-id` header.
+
+1. Send `{"contractVersion":"1"}` to `/api/v1/coordination/capabilities/query`.
+   Require a matching store response header, durable admission, `planner`
+   and the operations needed by the controller.
+2. Query `/api/v1/execution/profiles/query` with `planner` and the exact
+   target from `pins.json`. Require the exact target, store and policy digest, `enforced: true`
+   and publication disabled. A different authorized subject without the
+   grant or a different repository must receive 403. A different store
+   must receive 409. Stop on any mismatch. These checks submit no work.
+
+For a recovery drill, fence ingress, stop the process, revoke temporary
+sessions, and snapshot the whole host directory offline, including the
+SQLite files, environment identity, private key material, worktrees and Git
+metadata. Encrypt the snapshot. Restore with the same ownership and modes
+to the original absolute path, keeping the old host fenced. Compare
+`pins.json` and the source revision with the trusted copies, run `check`,
+rotate any restored sessions and repeat both probes before allowing work.
+A snapshot can resurrect revoked sessions or lose recent admissions.
+Reconcile the last accepted request with Bob before any retry. Never run
+two writable copies. On retirement remove ingress and controller grants,
+stop the host, revoke its sessions with `auth session revoke` using the
+explicit `--base-dir "$host/t3"`, then destroy only the disposable volume,
+private session file and approved snapshot copies. Leave other T3 homes and
+pairings untouched.
+
+Run `vp test run apps/server/scripts/bob-host.test.ts` for the isolated
+loopback drill. It starts the authenticated execution HTTP group twice,
+rejects a blank database, restores a snapshot at its original path, repeats
+the probes and removes the host without launching work.
+
+## Controller configuration
+
 For coordinator push delivery, Bob's viewer and receipt principals must share the same owner/workspace policy.
 Only the receipt principal should allow `RecordExecutionReceipt`, and its trusted
 context must bind `receiptEnvironmentId` to this environment. Configure Bob's
@@ -132,7 +225,19 @@ cannot retract existing external effects.
 To exercise the restricted path without a live service, run
 `vp test run apps/server/src/coordination/ExecutionSmoke.test.ts`. It uses a
 temporary project and a local in-process HTTP handler with real session
-validation, the T3 worker and the bundled replay subprocess.
+validation, the T3 worker and the bundled replay subprocess. It reopens
+the API alone and then the entire orchestration runtime with the saved
+question, checks answer retries and cancellation, and exercises pause,
+drain and resume. Refresh status after restart. A saved question can
+continue on a new run within the original thread. Resume requires the
+original checkpoint ref and matching checkout. Changed or missing files
+require operator reconciliation.
+
+If the server restarts again after accepting an answer but before the
+provider starts its follow-up, status shows a paused run without a checkpoint.
+Cancel the original attempt through Bob or review and release its existing
+queue in T3. Never submit the answer a second time. A private Builder approval
+is valid only on its original live run.
 
 Agents use `bob_coordination` through T3 MCP, including the existing
 `acp-mcp-call bob_coordination '<operation JSON>'` CLI transport. It restricts

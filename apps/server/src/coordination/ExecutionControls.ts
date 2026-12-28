@@ -5,6 +5,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2Run,
 } from "@t3tools/contracts";
 import { bobOperationSchemas } from "@t3tools/contracts/bobContract";
 import {
@@ -20,8 +21,12 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { CommandPrecondition } from "../orchestration-v2/ThreadCommandExecutor.ts";
+import {
+  CloseRecoveredInputs,
+  CommandPrecondition,
+} from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import type { AdmissionRow } from "./ExecutionAdmission.ts";
 import { canonical, changed, digest, invalid, stale } from "./ExecutionPolicy.ts";
 
@@ -68,12 +73,41 @@ export const makeLatestControl = Effect.gen(function* () {
   });
 });
 
+// Recovery can park a follow-up after the native answer committed but before
+// its first provider turn. Match the actual run.created event, never infer
+// ownership from a user message or the fact it followed a cancelled run.
+export const makeHeldAnswer = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return Effect.fn("ExecutionControls.heldAnswer")(function* (
+    row: Pick<AdmissionRow, "owner" | "request_id">,
+    threadId: ThreadId,
+    runs: ReadonlyArray<OrchestrationV2Run>,
+  ) {
+    const held = runs.filter(
+      (r) => r.status === "queued" && r.queueHeld && r.userMessageId.startsWith("async-answer:"),
+    );
+    if (!held.length) return;
+    const answers = yield* sql<{
+      command_id: string;
+    }>`SELECT command_id FROM bob_execution_controls WHERE request_id=${row.request_id} AND action='answer'`;
+    if (!answers.length) return;
+    const commands = answers.map((answer) => nativeCommandId(row.owner, answer.command_id));
+    const events = yield* sql<{
+      run_id: string;
+    }>`SELECT json_extract(metadata_json,'$.runId') AS run_id
+      FROM orchestration_events WHERE ${sql.in("command_id", commands)}
+        AND application_event_version=2 AND aggregate_kind='thread' AND stream_id=${threadId} AND event_type='run.created'`;
+    return held.find((r) => events.some((e) => e.run_id === r.id));
+  });
+});
+
 export const makeObservation = Effect.fn("ExecutionControls.makeObservation")(function* (
   storeId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const latestControl = yield* makeLatestControl;
+  const heldAnswer = yield* makeHeldAnswer;
   return Effect.fn("ExecutionControls.observe")(function* (
     row: AdmissionRow,
     admission: SubmitExecutionOutput,
@@ -131,9 +165,10 @@ export const makeObservation = Effect.fn("ExecutionControls.makeObservation")(fu
     const receipt = stored
       ? ((yield* decodeReceipt(stored.payload_json)) as RecordExecutionReceiptInput)
       : null;
-    const latest = projection.runs
-      .filter((run) => !run.queueHeld)
-      .sort((a, b) => b.ordinal - a.ordinal)[0];
+    const parked = yield* heldAnswer(row, threadId, projection.runs);
+    const latest =
+      parked ??
+      projection.runs.filter((run) => !run.queueHeld).sort((a, b) => b.ordinal - a.ordinal)[0];
     if (!latest || !projection.runs.some((run) => run.id === row.run_id && run.ordinal === 1))
       return { ...initial, version, state: "unknown" as const, receipt };
     const pendingRequestIds = projection.runtimeRequests
@@ -225,6 +260,16 @@ export const makeObservation = Effect.fn("ExecutionControls.makeObservation")(fu
           : receipt.outcome === "cancelled"
             ? "cancelled"
             : "failed";
+    // A held answer has no resumable checkpoint. The controller can cancel
+    // the original attempt or an operator can release the existing T3 queue.
+    else if (parked) state = "paused";
+    // Startup retires the lost run, but its saved question can still resume the assignment.
+    else if (
+      pendingRequestIds.length &&
+      latest.status === "cancelled" &&
+      requested?.action !== "cancel"
+    )
+      state = "waiting_for_input";
     else if (latest.status === "cancelled" && latest.completedAt && !workPending)
       state = "cancelled";
     else if (latest.status === "failed" && !workPending) state = "failed";
@@ -336,6 +381,7 @@ const dispatchCommand = (
 export const makeControl = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const runner = yield* ProcessRunner.ProcessRunner;
   return Effect.fn("ExecutionControls.control")(function* (
     owner: string,
     raw: unknown,
@@ -385,8 +431,50 @@ export const makeControl = Effect.gen(function* () {
       yield* sql`UPDATE bob_execution_controls SET acknowledged=1 WHERE command_id=${key}`;
       return response(yield* authorize(input));
     }
-    const command = dispatchCommand(input, status, owner);
+    let command = dispatchCommand(input, status, owner);
     if (!command) return yield* stale();
+    if (command.type === "message.dispatch") {
+      const { thread, checkpoints, providerSessions, providerThreads } =
+        yield* threads.getThreadRecords(command.threadId, [
+          "checkpoints",
+          "providerSessions",
+          "providerThreads",
+        ]);
+      const snapshot = checkpoints.find((item) => item.id === input.checkpointId);
+      if (!snapshot?.ref || !thread.worktreePath) return yield* stale();
+      const result = yield* runner.run({
+        command: "git",
+        cwd: thread.worktreePath,
+        args: [
+          "--no-optional-locks",
+          "diff",
+          "--quiet",
+          "--no-ext-diff",
+          "--no-textconv",
+          snapshot.ref,
+          "--",
+        ],
+      });
+      if (result.code !== 0) return yield* stale();
+      const extras = yield* runner.run({
+        command: "git",
+        cwd: thread.worktreePath,
+        args: ["--no-optional-locks", "ls-files", "--others", "--exclude-standard", "-z", "--"],
+      });
+      if (extras.code !== 0 || extras.stdout.length) return yield* stale();
+      if (
+        thread.modelSelection.instanceId === "devReplay" &&
+        thread.runtimeMode === "approval-required"
+      ) {
+        // The bundled replay accepts an ordinary next prompt, never native resume.
+        const { manualContinuationOfRunId: _, ...prompt } = command;
+        command = prompt;
+      } else {
+        const source = providerThreads.find((t) => t.id === thread.activeProviderThreadId);
+        const session = providerSessions.find((s) => s.id === source?.providerSessionId);
+        if (!session?.capabilities.turns.supportsNativeResume) return yield* changed();
+      }
+    }
     // Never store a second copy of the answers. A crash before acknowledgement
     // replays the same T3 command ID through the orchestrator's durable receipt.
     if (!previous)
@@ -397,6 +485,14 @@ export const makeControl = Effect.gen(function* () {
     )
       return yield* stale();
     yield* threads.dispatch(command).pipe(
+      Effect.provideService(
+        CloseRecoveredInputs,
+        command.type === "thread.stop"
+          ? status.state === "paused" && !status.checkpointId && status.runId
+            ? { heldAnswerRunId: RunId.make(status.runId) }
+            : {}
+          : undefined,
+      ),
       Effect.provideService(CommandPrecondition, {
         commandId: command.commandId,
         expectedSequence: input.expectedVersion,

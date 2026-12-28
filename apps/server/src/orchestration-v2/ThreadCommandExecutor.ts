@@ -1,4 +1,4 @@
-import type { CommandId, ThreadId } from "@t3tools/contracts";
+import type { CommandId, RunId, ThreadId } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -41,3 +41,10 @@ export const CommandPrecondition = Context.Reference<
     }
   | undefined
 >("t3/orchestration-v2/CommandPrecondition", { defaultValue: () => undefined });
+
+// A managed execution is terminal after Stop. Its detached questions and
+// held follow-ups cannot survive to restart it. Ordinary interactive Stop
+// preserves the user's pending inputs.
+export const CloseRecoveredInputs = Context.Reference<
+  { readonly heldAnswerRunId?: RunId } | undefined
+>("t3/orchestration-v2/CloseRecoveredInputs", { defaultValue: () => undefined });

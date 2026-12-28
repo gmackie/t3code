@@ -43,7 +43,40 @@ export const BobPublicationGrant = Schema.Struct({
 });
 export type BobPublicationGrant = typeof BobPublicationGrant.Type;
 
+const rate = Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(100_000_000));
+const builderIdentifier = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,128}$/));
+export const BobBuilderGrant = Schema.Struct({
+  path: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.md$/)),
+  baseRevision: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
+  payerId: builderIdentifier,
+  priceId: builderIdentifier,
+  currency: Schema.Literal("USD"),
+  inputMicrosPerToken: rate,
+  outputMicrosPerToken: rate,
+  maxInputTokens: Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(1_047_576)),
+  maxOutputTokens: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(16),
+    Schema.isLessThanOrEqualTo(32_768),
+  ),
+  maxCostCents: rate,
+  expiresAt: TrimmedNonEmptyString,
+});
+export type BobBuilderGrant = typeof BobBuilderGrant.Type;
+
+export const BobBuilderUsage = Schema.Struct({
+  state: Schema.Literals(["settled", "unknown", "conflict"]),
+  currency: Schema.Literal("USD"),
+  priceId: builderIdentifier,
+  payerId: builderIdentifier,
+  inputTokens: Schema.NullOr(Schema.Int),
+  outputTokens: Schema.NullOr(Schema.Int),
+  costCents: Schema.NullOr(Schema.Int),
+  providerRequestId: Schema.NullOr(builderIdentifier),
+});
+export type BobBuilderUsage = typeof BobBuilderUsage.Type;
+
 export const BobExecutionProfile = Schema.Struct({
+  builder: Schema.optionalKey(BobBuilderGrant),
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   // Legacy configuration still parses, but grants neither launch nor publication.
@@ -89,6 +122,7 @@ export const BobControl = Schema.Struct({
 export type BobControl = typeof BobControl.Type;
 
 export interface BobExecutionStatus {
+  readonly usage?: BobBuilderUsage;
   readonly contractVersion: "1";
   readonly storeId: string;
   readonly receipt: import("./bob/types.generated.ts").RecordExecutionReceiptInput | null;

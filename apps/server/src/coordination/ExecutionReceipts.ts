@@ -23,7 +23,8 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as Bob from "./BobCoordination.ts";
-import { makeLatestControl } from "./ExecutionControls.ts";
+import * as BuilderEvidence from "./BuilderEvidence.ts";
+import { makeLatestControl, makeHeldAnswer } from "./ExecutionControls.ts";
 import { boundToProject, digest, makeSessionCheck } from "./ExecutionPolicy.ts";
 import * as ExecutionBundle from "./ExecutionBundle.ts";
 import * as ExecutionPublish from "./ExecutionPublish.ts";
@@ -83,6 +84,7 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
   const publishPort = yield* ExecutionPublish.ExecutionPublishPort;
   const checkSession = yield* makeSessionCheck;
   const latestControl = yield* makeLatestControl;
+  const heldAnswer = yield* makeHeldAnswer;
   const mutex = yield* Semaphore.make(1);
   const unavailable = () =>
     new BobCoordinationError({
@@ -162,6 +164,7 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
     // execution is still open while that question can be answered: the answer starts
     // a follow-up run in this thread, which then carries the outcome.
     if (projection.runtimeRequests.some(awaitsAnswer)) return;
+    if (yield* heldAnswer(row, threadId, projection.runs)) return;
     if (!projection.runs.some((run) => run.id === row.run_id)) return;
     // An agent can also end its run to wait for background work that wakes it again. Bob
     // closes the item on the first receipt, so hold it like a delegated task's result.
@@ -173,11 +176,19 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
     // A T3 restart ends that background work before the run that continues it exists.
     if (yield* threads.delegatedTaskResultPending(threadId)) return;
     if (!run.completedAt) return;
-    // A normal interrupt can still resume. Only a confirmed stop requested by
-    // the controller closes a managed execution as cancelled.
-    if (run.status === "interrupted") {
-      const control = yield* latestControl(row, run.id);
-      if (control?.action !== "cancel") return;
+    // Recovery deliberately keeps an interrupted worktree setup retryable for
+    // an interactive user. Bob must never retry that setup in the base checkout.
+    const interruption =
+      run.status === "interrupted" ? yield* latestControl(row, run.id) : undefined;
+    const unbound =
+      interruption?.action !== "cancel" &&
+      run.status === "interrupted" &&
+      run.id === row.run_id &&
+      run.workspacePreparation?.type === "worktree" &&
+      projection.thread.worktreePath === null;
+    // Other interrupts can resume until Stop is confirmed.
+    if (run.status === "interrupted" && !unbound) {
+      if (interruption?.action !== "cancel") return;
       const { turnItems, providerTurns } = yield* threads.getThreadRecords(
         threadId,
         ["turnItems", "providerTurns"],
@@ -194,7 +205,7 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
         )
       )
         return;
-    } else if (!["completed", "failed", "cancelled"].includes(run.status)) return;
+    } else if (!unbound && !["completed", "failed", "cancelled"].includes(run.status)) return;
     const checkpoint = projection.checkpoints.find(
       (checkpoint) =>
         checkpoint.runId === run.id &&
@@ -204,8 +215,9 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
         ),
     );
     // Awaited work that was lost and not continued left the run unfinished.
-    const outcome =
-      run.status === "cancelled" || run.status === "interrupted"
+    let outcome: RecordExecutionReceiptInput["outcome"] = unbound
+      ? "failed"
+      : run.status === "cancelled" || run.status === "interrupted"
         ? "cancelled"
         : runOutcome(run) === "completed"
           ? "succeeded"
@@ -231,6 +243,11 @@ export const make = Effect.fn("ExecutionReceipts.make")(function* (startWorkers 
       return yield* unavailable();
     const treeDigest = NodeCrypto.createHash("sha256").update(`git-tree:${treeOid}`).digest("hex");
     const evidenceId = NodeCrypto.createHash("sha256").update(row.request_id).digest("hex");
+    if (
+      outcome === "succeeded" &&
+      !(yield* BuilderEvidence.valid(sql, row.request_id, commitSha, (args) => git(cwd, args)))
+    )
+      outcome = "failed";
     // Publishing never fails the receipt; its outcome stays the run's outcome.
     const published = outcome === "succeeded" ? yield* publication(row, cwd) : {};
     const receipt: RecordExecutionReceiptInput = {

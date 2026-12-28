@@ -220,6 +220,24 @@ function permissionRejectedToolCallId(request: LogicalFrame, answer: unknown): s
   return rejected ? params.toolCall?.toolCallId : undefined;
 }
 
+// A restored session receives the answer as a new prompt because the original
+// ACP request died with the process. Continue after that recorded question.
+function answersReplayQuestion(frame: LogicalFrame | undefined, prompt: unknown): boolean {
+  if (frame?.method !== "elicitation/create" || !Array.isArray(prompt)) return false;
+  const { requestedSchema } = frame.params as {
+    requestedSchema?: { properties?: Record<string, { description?: string; enum?: string[] }> };
+  };
+  const question = requestedSchema?.properties?.schema_vs_ui_flexibility;
+  return (
+    !!question?.description &&
+    prompt.some(
+      (part: { type?: string; text?: string }) =>
+        part?.type === "text" &&
+        question.enum?.some((option) => part.text?.includes(question.description + "\n" + option)),
+    )
+  );
+}
+
 function runAgent(): void {
   const scenarios: ReadonlyArray<{
     readonly id: string;
@@ -246,6 +264,7 @@ function runAgent(): void {
       cwd: string;
       model: string;
       promptCount: number;
+      loaded: boolean;
       cancel: (() => void) | undefined;
       /** Stops work a v2 turn left running. */
       readonly background: AbortController;
@@ -342,11 +361,12 @@ function runAgent(): void {
       options: scenarios.map((scenario) => ({ value: scenario.id, name: scenario.name })),
     },
   ];
-  const openSession = (sessionId: string, cwd: unknown) =>
+  const openSession = (sessionId: string, cwd: unknown, loaded: boolean) =>
     sessions.set(sessionId, {
       cwd: typeof cwd === "string" ? cwd : process.cwd(),
       model: defaultScenario.id,
       promptCount: 0,
+      loaded,
       cancel: undefined,
       background: new AbortController(),
     });
@@ -390,7 +410,7 @@ function runAgent(): void {
         // Loading after a restart keeps the thread usable; T3 already holds its history.
         const sessionId =
           message.method === "session/new" ? NodeCrypto.randomUUID() : String(params.sessionId);
-        openSession(sessionId, params.cwd);
+        openSession(sessionId, params.cwd, message.method !== "session/new");
         const setup = PROTOCOL_V2
           ? { configOptions: modelConfigOptions(defaultScenario.id) }
           : {
@@ -435,7 +455,17 @@ function runAgent(): void {
         let ended: "cancelled" | undefined;
         try {
           if (turn !== undefined) {
-            ended = await playTurn(sessionId, turn.frames, controller.signal, live);
+            const answered =
+              session.loaded &&
+              session.promptCount === 1 &&
+              session.model === "question" &&
+              answersReplayQuestion(turn.frames[0]?.frame, params.prompt);
+            ended = await playTurn(
+              sessionId,
+              answered ? turn.frames.slice(1) : turn.frames,
+              controller.signal,
+              live,
+            );
           }
         } finally {
           session.cancel = undefined;

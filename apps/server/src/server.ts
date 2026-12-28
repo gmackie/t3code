@@ -1055,7 +1055,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 const layerCoordinationDependencies = Layer.mergeAll(
   BobCoordination.layer,
   EngineGateway.layer,
-  ExecutionAdmission.layer,
+  ExecutionAdmission.layer.pipe(Layer.provide(ProcessRunner.layer)),
   ExecutionReceipts.layer.pipe(
     Layer.provide(ExecutionPublish.layer),
     Layer.provide(ProcessRunner.layer),
