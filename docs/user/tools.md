@@ -306,5 +306,6 @@ project on that environment, so it is useful for views that are not tied to one 
 
 On mobile, open **Plugin panels** from a thread's header, or choose a project in
 **Settings → Projects** to open its project panels without a thread. Panels use the plugins
-installed on that project's connected environment. If a panel asks you to sign in, complete the
+installed on that project's connected environment. A panel can offer a full-screen view, which hides
+T3 Code's bars and sidebar until you select **Exit full screen**. If a panel asks you to sign in, complete the
 sign-in in your browser and return to T3 Code. Installation and configuration stay on the server.

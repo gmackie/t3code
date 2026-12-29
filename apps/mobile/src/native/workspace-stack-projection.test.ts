@@ -3,6 +3,7 @@ import type { ParamListBase, StackNavigationState } from "@react-navigation/nati
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  assignStackScreens,
   collapsedSplitTransition,
   nativeStackPopAction,
   nativeWorkspacePopAction,
@@ -286,4 +287,20 @@ describe("v5 stack handoff", () => {
       ),
     ).toEqual([[home, thread], [settings, legal], [secondModal]]);
   });
+});
+
+it("renames no mounted screen when a fold turns Settings page swaps on or off", () => {
+  const page = { key: "environments", name: "SettingsEnvironments" };
+  const panel = { key: "panel", name: "PluginPanel" };
+  const next = { key: "general", name: "SettingsGeneral" };
+  const opened = assignStackScreens(new Map(), [page, panel]);
+  // Unfolding makes the page the one that swaps, with nothing to replace yet.
+  const unfolded = assignStackScreens(opened, [page, panel], {
+    key: page.key,
+    replaced: undefined,
+  });
+  expect(unfolded).toEqual(opened);
+  const swapped = assignStackScreens(unfolded, [next], { key: next.key, replaced: page.key });
+  expect(swapped.get(next.key)).toBe(opened.get(page.key));
+  expect(assignStackScreens(swapped, [next, panel]).get(next.key)).toBe(opened.get(page.key));
 });

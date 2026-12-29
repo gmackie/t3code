@@ -60,6 +60,7 @@ import { KiCadViewerRouteScreen } from "./features/kicad/KiCadViewerRouteScreen"
 import { SystemsRunRouteScreen } from "./features/systems/SystemsRunRouteScreen";
 import { SystemsWorkspaceRouteScreen } from "./features/systems/SystemsWorkspaceRouteScreen";
 import { AdaptiveWorkspaceLayout } from "./features/layout/AdaptiveWorkspaceLayout";
+import { isFullscreenPage } from "./native/workspace-stack-projection";
 import {
   HardwareKeyboardCommandOverlay,
   HardwareKeyboardCommandProvider,
@@ -504,6 +505,7 @@ export function workspaceLocationFromState(state: NavigationState) {
     pathname: path.startsWith("/") ? path : `/${path}`,
     routeKey: route?.key,
     routeName: route?.name,
+    fullscreen: isFullscreenPage(route),
   };
 }
 
@@ -551,6 +553,7 @@ function RootStackLayout(props: {
                 pathname={workspaceLocation.pathname}
                 workspaceRouteKey={workspaceLocation.routeKey}
                 workspaceRouteName={workspaceLocation.routeName}
+                workspaceRouteFullscreen={workspaceLocation.fullscreen}
               >
                 {props.children}
                 <HardwareKeyboardCommandOverlay />

@@ -46,6 +46,7 @@ import { workspaceRoutesOf } from "./workspace-overlay-routes";
 import { setNativelyPoppingWorkspaceRoute } from "./workspace/workspace-detail-selection";
 import { threadSelectionDeferral } from "./deferred-navigation";
 import { useCollapsedSplitColumn } from "./useCollapsedSplitColumn";
+import { isDuoDevice } from "../../lib/device-type";
 import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "./AdaptiveWorkspaceLayout";
@@ -67,6 +68,8 @@ import { PaneContext } from "../../components/ui/Pane";
 import { useWorkspaceSidebarHeaderItem } from "./useWorkspaceSidebarHeaderItem";
 import type { AppNativeStackNavigationOptions } from "../../native/StackHeader";
 import {
+  assignStackScreens,
+  isFullscreenPage,
   nativeWorkspacePopAction,
   projectWorkspaceStack,
   partitionStackPresentations,
@@ -93,9 +96,6 @@ const isPullRequestRoute = (route: Route) =>
 
 const isIssueRoute = (route: Route) => route.name.startsWith("Issue");
 
-/** Beside the list, the first Settings page shows on one native screen that swaps its content. */
-const SETTINGS_DETAIL_SCREEN = "settings-detail";
-
 function ColumnScreen(props: {
   readonly descriptor: Descriptor;
   readonly screenKey?: string;
@@ -117,12 +117,14 @@ function ColumnScreen(props: {
   const { layout } = useAdaptiveWorkspaceLayout();
   // A collapsed split shows the primary column as the page itself, not as a sidebar.
   const sidebar = props.primary === true && layout.usesSplitView;
+  const fullscreen = isFullscreenPage(descriptor.route);
   // Options a screen set inside this workspace tab slot, over its route's.
-  const options = slotScreenOptions(
+  const slotOptions = slotScreenOptions(
     use(WorkspaceSlotOptionsContext),
     descriptor.route.key,
     descriptor.options,
   );
+  const options = fullscreen ? { ...slotOptions, headerShown: false } : slotOptions;
   const [presented, setPresented] = useState(false);
   const primaryColumn = props.primary
     ? {
@@ -138,6 +140,7 @@ function ColumnScreen(props: {
       screenKey={props.screenKey ?? key}
       activityMode={props.attached === false ? "detached" : "attached"}
       animatesPush={props.animatesPush}
+      preventNativeDismiss={fullscreen}
       onDismiss={() => props.onDismiss(key, false)}
       onNativeDismiss={() => props.onDismiss(key, true)}
       onWillAppear={() => {
@@ -171,7 +174,9 @@ function ColumnScreen(props: {
               primary={sidebar}
               column={props.primary ? "primary" : undefined}
               insetHorizontally={
-                (options as AppNativeStackNavigationOptions).nativeContentInsetHorizontally
+                fullscreen
+                  ? false
+                  : (options as AppNativeStackNavigationOptions).nativeContentInsetHorizontally
               }
             >
               <NativePrimaryColumnContext value={primaryColumn}>
@@ -220,6 +225,7 @@ function WorkspaceColumns(
   // UIKit can reserve a blank column if a rotation hides the inspector but still gives it a width.
   const inspectorWidth = panes.supportsAuxiliaryPane ? nativeInspectorWidth : 0;
   const resizeStartWidth = useRef(inspectorWidth);
+  // Beside the list, the first Settings page shows on one native screen that swaps its content.
   const settingsDetailIn = (detail: readonly Route[]) =>
     layout.usesSplitView && detail[0] && isSettingsRoute(detail[0].name) ? detail[0] : undefined;
   // Split screens must remain mounted while UIKit animates a detached route away.
@@ -229,6 +235,7 @@ function WorkspaceColumns(
     observedRoutes: props.detail,
     observedDescriptors: props.descriptors,
     completed: new Set<string>(),
+    screenKeys: assignStackScreens(new Map(), props.detail),
   });
   if (
     screens.observedRoutes !== props.detail ||
@@ -251,6 +258,16 @@ function WorkspaceColumns(
       observedRoutes: props.detail,
       observedDescriptors: props.descriptors,
       completed: new Set([...screens.completed].filter((key) => active.has(key))),
+      screenKeys: assignStackScreens(
+        screens.screenKeys,
+        routes,
+        settingsSlot && {
+          key: settingsSlot.key,
+          replaced: screens.routes.find(
+            (route) => isSettingsRoute(route.name) && !active.has(route.key),
+          )?.key,
+        },
+      ),
     });
   }
 
@@ -391,7 +408,7 @@ function WorkspaceColumns(
         else if (nativeEvent.nextDisplayMode === "secondaryOnly") setPrimarySidebarVisible(false);
       }}
       displayModeButtonVisibility="never"
-      presentsWithGesture
+      presentsWithGesture={!isFullscreenPage(props.detail.at(-1))}
       showInspector={showInspector}
       onInspectorHide={hideInspector}
       columnMetrics={{
@@ -442,8 +459,7 @@ function WorkspaceColumns(
           </Stack.Screen>
           {screens.routes.map((route) => {
             const descriptor = props.descriptors[route.key] ?? screens.descriptors[route.key];
-            const inSettingsSlot = settingsDetailIn(props.detail)?.key === route.key;
-            const screenKey = inSettingsSlot ? SETTINGS_DETAIL_SCREEN : route.key;
+            const screenKey = screens.screenKeys.get(route.key) ?? route.key;
             return descriptor ? (
               <ColumnScreen
                 key={screenKey}
@@ -533,6 +549,7 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
   const descriptors = props.descriptors;
   const baseRoute = { key: `${props.state.key}:workspace`, name: "Workspace" };
   const visibleRoute = projection.detail.at(-1) ?? primaryRoute;
+  const fullscreen = isFullscreenPage(visibleRoute);
   const workspacePage = !workspaceUsesColumns(workspace.state.selectedTab, workspace.settingsOpen);
   const baseDescriptor: Descriptor = {
     ...primaryDescriptor,
@@ -540,15 +557,22 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
     // Identify the real visible route under the stable envelope key, or useIsFocused closes media viewers.
     route: visibleRoute,
     // iOS takes the status bar style from this envelope screen, not from the screens inside the tabs.
-    options: { headerShown: false, statusBarStyle: primaryDescriptor.options.statusBarStyle },
+    options: {
+      headerShown: false,
+      statusBarStyle: primaryDescriptor.options.statusBarStyle,
+      // The Duo keeps its clock in a rail beside the page; a full-screen page takes that room too.
+      statusBarHidden: fullscreen && isDuoDevice(deviceType),
+      autoHideHomeIndicator: fullscreen,
+    },
     render: () => (
       <WorkspaceNativeTabs
         tabsInSidebarColumn={props.nativeColumns && !workspacePage && deviceType === "pad"}
         hidden={
-          projection.detail.length > 0 &&
-          !primaryVisible &&
-          !layout.usesSplitView &&
-          (metrics?.verticalBarEdge ?? "none") === "none"
+          fullscreen ||
+          (projection.detail.length > 0 &&
+            !primaryVisible &&
+            !layout.usesSplitView &&
+            (metrics?.verticalBarEdge ?? "none") === "none")
         }
       >
         {(slotWorkspace, headerOnly) => {
