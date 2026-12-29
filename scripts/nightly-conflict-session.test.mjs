@@ -1,156 +1,116 @@
-import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeTest from "node:test";
 import {
   launchArguments,
+  runCli,
   startConflictSession,
   startConflictSessionWithRetry,
 } from "./nightly-conflict-session.mjs";
 
 const input = {
-  endpoint: "https://mini.example/mcp",
-  token: "test-credential",
+  cli: "/bin/t3",
   projectId: "project-t3",
   laneSha: "a".repeat(40),
   upstreamSha: "b".repeat(40),
   files: ["pnpm-lock.yaml", "apps/server/src/cli/pair.ts"],
   runUrl: "https://forge.example/actions/runs/1",
 };
+const { title } = launchArguments(input);
 
-NodeTest.test("conflict launch is idempotent across reruns and isolated from the lane", () => {
-  const first = launchArguments(input);
-  NodeAssert.equal(
-    first.clientRequestId,
-    launchArguments({ ...input, runUrl: "rerun" }).clientRequestId,
-  );
-  NodeAssert.notEqual(
-    first.clientRequestId,
-    launchArguments({ ...input, upstreamSha: "c".repeat(40) }).clientRequestId,
-  );
-  NodeAssert.deepEqual(first.workspaceStrategy, {
-    type: "worktree",
-    baseRef: "forgejo/custom-local",
-    startFromOrigin: true,
-  });
+/** A CLI whose thread list is `threads` and whose starts add to it. */
+const fakeCli = (threads = []) => {
+  const starts = [];
+  const run = async (_cli, args, message) => {
+    if (args[1] === "list") return threads;
+    starts.push({ args, message });
+    const thread = { threadId: `thread-${starts.length}`, title, status: "running" };
+    threads.push(thread);
+    return thread;
+  };
+  return { run, starts };
+};
+
+NodeTest.test("the session is isolated from the lane and keeps its permission mode", () => {
+  const { args, message } = launchArguments(input);
+  const flag = (name) => args[args.indexOf(name) + 1];
+  NodeAssert.equal(flag("--mode"), "auto");
+  NodeAssert.equal(flag("--worktree"), "forgejo/custom-local");
+  NodeAssert.ok(args.includes("--from-origin"));
   for (const value of [input.laneSha, input.upstreamSha, input.runUrl, ...input.files])
-    NodeAssert.ok(first.message.includes(value));
+    NodeAssert.ok(message.includes(value));
 });
 
-NodeTest.test(
-  "initializes MCP, propagates session and confirms launched thread over SSE",
-  async () => {
-    const calls = [];
-    const result = await startConflictSession(input, async (_url, options) => {
-      const request = JSON.parse(options.body);
-      calls.push(request);
-      NodeAssert.equal(options.headers.Authorization, "Bearer test-credential");
-      if (request.method === "initialize")
-        return Response.json(
-          { jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } },
-          { headers: { "mcp-session-id": "session-1" } },
-        );
-      NodeAssert.equal(options.headers["Mcp-Session-Id"], "session-1");
-      if (request.method === "notifications/initialized")
-        return new Response(null, { status: 202 });
-      NodeAssert.equal(request.params.name, "t3_thread_launch");
-      return new Response(
-        `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: JSON.stringify({ threadId: "thread-1", link: "t3://thread/1" }) }] } })}\n\n`,
-        { headers: { "content-type": "text/event-stream" } },
-      );
-    });
-    NodeAssert.deepEqual(result, { threadId: "thread-1", link: "t3://thread/1" });
-    NodeAssert.deepEqual(
-      calls.map((call) => call.method),
-      ["initialize", "notifications/initialized", "tools/call"],
-    );
-  },
-);
-
-NodeTest.test(
-  "fails visibly on denied access without including credential or response body",
-  async () => {
-    await NodeAssert.rejects(
-      startConflictSession(
-        input,
-        async () => new Response("private error details", { status: 403 }),
-      ),
-      /HTTP 403/,
-    );
-  },
-);
-
-NodeTest.test("tool errors and unconfirmed launches cannot report successful handoff", async () => {
-  for (const result of [{ isError: true }, { content: [] }]) {
-    await NodeAssert.rejects(
-      startConflictSession(input, async (_url, options) => {
-        const request = JSON.parse(options.body);
-        if (!request.id) return new Response(null, { status: 202 });
-        return Response.json({
-          jsonrpc: "2.0",
-          id: request.id,
-          result: request.id === 1 ? {} : result,
-        });
-      }),
-    );
-  }
+NodeTest.test("a rerun returns the session already on the same commits", async () => {
+  const cli = fakeCli();
+  const first = await startConflictSession(input, cli.run);
+  const rerun = await startConflictSession({ ...input, runUrl: "rerun" }, cli.run);
+  NodeAssert.equal(rerun.threadId, first.threadId);
+  NodeAssert.equal(cli.starts.length, 1);
+  await startConflictSession({ ...input, laneSha: "c".repeat(40) }, cli.run);
+  await startConflictSession({ ...input, upstreamSha: "c".repeat(40) }, cli.run);
+  NodeAssert.equal(cli.starts.length, 3);
 });
 
-NodeTest.test("retries a dropped connection but not denied access", async () => {
-  let drops = 2;
-  const delays = [];
+NodeTest.test("a session that failed does not block another try", async () => {
+  const cli = fakeCli([{ threadId: "old", title, status: "failed" }]);
+  NodeAssert.equal((await startConflictSession(input, cli.run)).threadId, "thread-1");
+});
+
+NodeTest.test("a lost confirmation does not start a second session", async () => {
+  const cli = fakeCli();
+  let lost = false;
   const result = await startConflictSessionWithRetry(input, {
-    sleep: async (ms) => delays.push(ms),
-    fetcher: async (_url, options) => {
-      const request = JSON.parse(options.body);
-      if (request.method === "initialize" && drops-- > 0)
-        throw new TypeError("fetch failed", { cause: { code: "UND_ERR_CONNECT_TIMEOUT" } });
-      if (!request.id) return new Response(null, { status: 202 });
-      return Response.json({
-        id: request.id,
-        result: request.id === 1 ? {} : { structuredContent: { threadId: "after-retry" } },
-      });
+    sleep: async () => {},
+    run: async (...call) => {
+      const reply = await cli.run(...call);
+      if (call[1][1] === "start" && !lost) {
+        lost = true;
+        throw new Error("connection dropped");
+      }
+      return reply;
     },
   });
-  NodeAssert.equal(result.threadId, "after-retry");
-  NodeAssert.equal(delays.length, 2);
+  NodeAssert.equal(result.threadId, "thread-1");
+  NodeAssert.equal(cli.starts.length, 1);
+});
 
-  let calls = 0;
+NodeTest.test("a launch that keeps failing or confirms no thread is an error", async () => {
   await NodeAssert.rejects(
     startConflictSessionWithRetry(input, {
       sleep: async () => {},
-      fetcher: async () => {
-        calls++;
-        return new Response(null, { status: 403 });
+      run: async () => {
+        throw new Error("no server is running");
       },
     }),
-    /HTTP 403/,
+    /no server is running/,
   );
-  NodeAssert.equal(calls, 1);
+  await NodeAssert.rejects(
+    startConflictSession(input, async (_cli, args) => (args[1] === "list" ? [] : {})),
+    /did not confirm a thread/,
+  );
 });
 
-NodeTest.test(
-  "returns after the matching SSE reply without waiting for stream closure",
-  async () => {
-    let cancelled = false;
-    await startConflictSession(input, async (_url, options) => {
-      const request = JSON.parse(options.body);
-      if (!request.id) return new Response(null, { status: 202 });
-      if (request.id === 1) return Response.json({ id: 1, result: {} });
-      return new Response(
-        new ReadableStream({
-          start(controller) {
-            const reply = JSON.stringify({
-              id: 2,
-              result: { structuredContent: { threadId: "stream-thread" } },
-            });
-            controller.enqueue(new TextEncoder().encode(`data: ${reply}\n\n`));
-          },
-          cancel() {
-            cancelled = true;
-          },
-        }),
-        { headers: { "content-type": "text/event-stream" } },
-      );
+NodeTest.test("the CLI gets the message on stdin and none of the job's tokens", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-conflict-cli-"));
+  const cli = NodePath.join(directory, "t3");
+  process.env.GITHUB_TOKEN = "job-token";
+  try {
+    await NodeFSP.writeFile(
+      cli,
+      `#!${process.execPath}\nlet message = "";\nprocess.stdin.on("data", (chunk) => (message += chunk)).on("end", () => console.log(JSON.stringify({ message, token: process.env.GITHUB_TOKEN ?? null })));\n`,
+      { mode: 0o755 },
+    );
+    NodeAssert.deepEqual(await runCli(cli, ["thread", "start"], "resolve it"), {
+      message: "resolve it",
+      token: null,
     });
-    NodeAssert.equal(cancelled, true);
-  },
-);
+    await NodeFSP.writeFile(cli, "#!/bin/sh\necho 'Unrecognized flag: --mode' >&2\nexit 1\n");
+    await NodeAssert.rejects(runCli(cli, ["thread", "start"]), /Unrecognized flag: --mode/);
+  } finally {
+    delete process.env.GITHUB_TOKEN;
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+});
