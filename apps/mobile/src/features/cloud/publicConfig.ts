@@ -1,7 +1,7 @@
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import Constants from "expo-constants";
 import { relayClerkTokenOptions } from "@t3tools/shared/relayAuth";
-import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { normalizeSecureRelayUrl, relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import * as Schema from "effect/Schema";
 
 export class CloudPublicConfigMissingError extends Schema.TaggedError<CloudPublicConfigMissingError>()(
@@ -98,7 +98,7 @@ export function resolveCloudPublicConfig(extra: ExpoExtra = Constants.expoConfig
       // forwards to the app scheme carried in the OIDC state.
       redirectUri:
         normalizeSecureUrl(extra?.oidc?.redirectUri) ??
-        (relayUrl ? `${relayUrl.replace(/\/$/u, "")}/oauth/callback` : null),
+        (relayUrl ? `${relayIdentityOrigin(relayUrl.replace(/\/$/u, ""))}/oauth/callback` : null),
     },
     observability: {
       tracesUrl: normalizeSecureUrl(extra?.observability?.tracesUrl),

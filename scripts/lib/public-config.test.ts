@@ -15,6 +15,26 @@ afterEach(() => {
 });
 
 describe("loadRepoEnv", () => {
+  it("moves production Nathan builds together while preserving explicit custom relays", () => {
+    const repoRoot = makeTemporaryDirectory();
+    const baseEnv = {
+      T3CODE_OIDC_ISSUER: "https://id.gmac.io/api/auth",
+      T3CODE_RELAY_URL: "https://relay.gmac.io",
+    };
+    expect(loadRepoEnv({ repoRoot, baseEnv })).toMatchObject({
+      T3CODE_RELAY_URL: "https://relay.blder.bot",
+      VITE_T3CODE_RELAY_URL: "https://relay.blder.bot",
+    });
+    expect(
+      loadRepoEnv({ repoRoot, baseEnv: { ...baseEnv, T3CODE_RELAY_URL: "https://custom.example" } })
+        .T3CODE_RELAY_URL,
+    ).toBe("https://custom.example");
+    expect(
+      loadRepoEnv({ repoRoot, baseEnv: { T3CODE_RELAY_URL: baseEnv.T3CODE_RELAY_URL } })
+        .T3CODE_RELAY_URL,
+    ).toBe(baseEnv.T3CODE_RELAY_URL);
+  });
+
   it("applies process, root local, and root precedence in that order", () => {
     const repoRoot = makeTemporaryDirectory();
     NodeFS.writeFileSync(

@@ -29,6 +29,7 @@ import {
   managedEndpointDigestInput,
   managedEndpointForHostname,
   managedEndpointHostname,
+  managedIngressHostnames,
   managedEndpointTunnelName,
   t3RelayEndpointForHostname,
 } from "../deploymentConfig.ts";
@@ -626,6 +627,14 @@ const make = Effect.gen(function* () {
   const tunnelLimits = yield* ManagedTunnelLimits.ManagedTunnelLimits;
   const connectorTokens = yield* ManagedEndpointConnectorTokens.ManagedEndpointConnectorTokens;
 
+  const tunnelIngress = (hostname: string, stage: string, service: string) => [
+    ...managedIngressHostnames(hostname, stage, config.relayIssuer).map((name) => ({
+      hostname: name,
+      service,
+    })),
+    { service: "http_status:404" },
+  ];
+
   const updateExistingDnsRecords = Effect.fnUntraced(function* (
     records: ReadonlyArray<{ readonly id: string }>,
     preferredDnsRecordId: string | null,
@@ -939,18 +948,26 @@ const make = Effect.gen(function* () {
         if (Option.isNone(configuration)) {
           return "recovery_required";
         }
-        const hostname = normalizeHostname(allocation.hostname);
-        // Cloudflare routes by the first matching rule, so an earlier wildcard or catch-all wins.
-        const rule = configuration.value.ingress.find((entry) => {
-          if (entry.hostname == null) return true;
-          const candidate = normalizeHostname(entry.hostname);
-          return (
-            candidate === hostname ||
-            (candidate.startsWith("*.") && hostname.endsWith(candidate.slice(1)))
-          );
+        const hostnames = managedIngressHostnames(
+          allocation.hostname,
+          cf.namespace,
+          config.relayIssuer,
+        );
+        const routesOrigin = hostnames.every((name) => {
+          const hostname = normalizeHostname(name);
+          // Cloudflare routes by the first matching rule, so an earlier wildcard or catch-all wins.
+          const rule = configuration.value.ingress.find((entry) => {
+            if (entry.hostname == null) return true;
+            const candidate = normalizeHostname(entry.hostname);
+            return (
+              candidate === hostname ||
+              (candidate.startsWith("*.") && hostname.endsWith(candidate.slice(1)))
+            );
+          });
+          // A path-restricted rule leaves other paths to later rules, so it cannot prove routing.
+          return rule?.service === originService && !rule.path;
         });
-        // A path-restricted rule leaves other paths to later rules, so it cannot prove routing.
-        if (rule?.service === originService && !rule.path) {
+        if (routesOrigin) {
           return "ready";
         }
       }
@@ -965,10 +982,7 @@ const make = Effect.gen(function* () {
           },
           tunnels
             .putConfiguration(input.tunnelId, {
-              ingress: [
-                { hostname: allocation.hostname, service: originService },
-                { service: "http_status:404" },
-              ],
+              ingress: tunnelIngress(allocation.hostname, cf.namespace, originService),
             })
             .pipe(
               Effect.as("configured" as const),
@@ -1619,13 +1633,7 @@ const make = Effect.gen(function* () {
           },
           tunnels
             .putConfiguration(tunnel.id, {
-              ingress: [
-                {
-                  hostname,
-                  service: formatOriginService(input.origin),
-                },
-                { service: "http_status:404" },
-              ],
+              ingress: tunnelIngress(hostname, cf.namespace, formatOriginService(input.origin)),
             })
             .pipe(
               Effect.mapError(

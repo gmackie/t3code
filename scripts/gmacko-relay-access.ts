@@ -96,6 +96,22 @@ const Bundle = Schema.Struct({
 });
 const decodeBundle = Schema.decodeEffect(Schema.fromJsonString(Bundle));
 
+export function productionDomains(workerName: string) {
+  const domain = (name: string) =>
+    Schema.Struct({
+      id: Schema.NonEmptyString,
+      zone_id: Schema.NonEmptyString,
+      service: Schema.Literal(workerName),
+      hostname: Schema.Literal(name),
+      environment: Schema.Literal("production"),
+      enabled: Schema.Literal(true),
+      previews_enabled: Schema.Literal(false),
+    });
+  const current = domain("relay.blder.bot");
+  const previous = domain("relay.gmac.io");
+  return Schema.Union([Schema.Tuple([current, previous]), Schema.Tuple([previous, current])]);
+}
+
 export const relayAccess = Effect.fn("relay.access")(function* (input: Redacted.Redacted<string>) {
   const bundle = yield* decodeBundle(Redacted.value(input), { onExcessProperty: "error" }).pipe(
     Effect.mapError(() => refuse("Expected only observer credentials on stdin")),
@@ -141,20 +157,7 @@ export const relayAccess = Effect.fn("relay.access")(function* (input: Redacted.
   const workerName = matches[0]?.id;
   if (matches.length !== 1 || !workerName || !/^[a-z0-9_-]+$/i.test(workerName))
     return yield* refuse("Expected the pinned production Worker");
-  yield* get(
-    `workers/domains?service=${workerName}`,
-    Schema.Tuple([
-      Schema.Struct({
-        id: Schema.NonEmptyString,
-        zone_id: Schema.NonEmptyString,
-        service: Schema.Literal(workerName),
-        hostname: Schema.Literal("relay.gmac.io"),
-        environment: Schema.Literal("production"),
-        enabled: Schema.Literal(true),
-        previews_enabled: Schema.Literal(false),
-      }),
-    ]),
-  );
+  yield* get(`workers/domains?service=${workerName}`, productionDomains(workerName));
   return {
     workerName,
     accountId,

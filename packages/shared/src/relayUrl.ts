@@ -20,3 +20,9 @@ export function normalizeSecureRelayUrl(value: string): string | null {
 export function isSecureRelayUrl(value: string): boolean {
   return normalizeSecureRelayUrl(value) !== null;
 }
+
+// The two production URLs reach the same Worker. Keep the issuer, grant
+// encryption context and registered callback stable as the transport moves.
+export function relayIdentityOrigin(origin: string): string {
+  return origin === "https://relay.blder.bot" ? "https://relay.gmac.io" : origin;
+}

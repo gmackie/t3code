@@ -169,9 +169,16 @@ describe("ManagedRelayClient", () => {
         persistedTokens = [];
       }),
     };
-    const fetchFn = ((input) => {
+    const transport = "https://relay.blder.bot";
+    const fetchFn = (async (input, init) => {
       const url = String(input);
       if (url.endsWith("/v1/client/dpop-token")) {
+        const request = new Request(url, init);
+        expect(url).toBe(transport + "/v1/client/dpop-token");
+        expect(request.headers.get("dpop")).toBe("proof:" + url);
+        expect(new URLSearchParams(await request.text()).get("resource")).toBe(
+          "https://relay.gmac.io",
+        );
         tokenExchangeCount += 1;
         return Promise.resolve(
           Response.json({
@@ -214,15 +221,16 @@ describe("ManagedRelayClient", () => {
       yield* Effect.gen(function* () {
         const relayClient = yield* ManagedRelay.ManagedRelayClient;
         yield* relayClient.getEnvironmentStatus(statusInput(clerkToken("user-1", "session-1")));
-      }).pipe(Effect.provide(layerManagedRelayTest(fetchFn, undefined, accessTokenStore)));
+      }).pipe(Effect.provide(layerManagedRelayTest(fetchFn, transport, accessTokenStore)));
 
       expect(tokenExchangeCount).toBe(1);
       expect(persistedTokens).toHaveLength(1);
+      expect(persistedTokens[0]?.relayUrl).toBe(transport);
 
       yield* Effect.gen(function* () {
         const relayClient = yield* ManagedRelay.ManagedRelayClient;
         yield* relayClient.getEnvironmentStatus(statusInput(clerkToken("user-1", "session-2")));
-      }).pipe(Effect.provide(layerManagedRelayTest(fetchFn, undefined, accessTokenStore)));
+      }).pipe(Effect.provide(layerManagedRelayTest(fetchFn, transport, accessTokenStore)));
 
       expect(tokenExchangeCount).toBe(1);
     });
