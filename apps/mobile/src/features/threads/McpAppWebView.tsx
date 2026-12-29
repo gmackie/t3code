@@ -138,6 +138,8 @@ export function McpAppView(props: {
   readonly width: number;
   readonly displayMode?: "inline" | "fullscreen";
   readonly onExitFullscreen?: () => void;
+  /** Lets a plugin panel take the whole window. Its document stays where it is. */
+  readonly onPanelFullscreenChange?: (fullscreen: boolean) => void;
   readonly onClose?: () => void;
   /** Replace an open plugin panel with sign-in when its server loses authorization. */
   readonly onNeedsAuth?: () => void;
@@ -351,8 +353,7 @@ export function McpAppView(props: {
         theme: current.theme.appearance,
         styles: { variables: mcpAppStyleVariables(current.theme.variables) },
         displayMode: isFullscreen ? "fullscreen" : "inline",
-        // A panel already fills its screen; it has no other mode to switch to.
-        availableDisplayModes: isPanel ? ["inline"] : ["inline", "fullscreen"],
+        availableDisplayModes: ["inline", "fullscreen"],
         containerDimensions:
           isFullscreen || isPanel
             ? {
@@ -373,7 +374,13 @@ export function McpAppView(props: {
         deviceCapabilities: { touch: true, hover: false },
         safeAreaInsets:
           isFullscreen || isPanel
-            ? { top: 0, right: current.insets.right, bottom: 0, left: current.insets.left }
+            ? {
+                top: 0,
+                right: current.insets.right,
+                // A full-screen panel reaches the bottom edge; every other app stops above it.
+                bottom: isPanel && isFullscreen ? current.insets.bottom : 0,
+                left: current.insets.left,
+              }
             : { top: 0, right: 0, bottom: 0, left: 0 },
         ...(current.toolDefinition === undefined
           ? {}
@@ -512,7 +519,6 @@ export function McpAppView(props: {
       requestDisplayMode: async (mode) => {
         const current = latest.current.props;
         const currentSource = current.source;
-        if (currentSource.kind !== "thread-item") return "inline";
         // receive dispatches synchronously; read activation before awaiting teardown.
         if (
           mode === "fullscreen" &&
@@ -521,6 +527,10 @@ export function McpAppView(props: {
             !latest.current.navigation.isFocused())
         ) {
           return current.displayMode ?? "inline";
+        }
+        if (currentSource.kind === "plugin-panel") {
+          current.onPanelFullscreenChange?.(mode === "fullscreen");
+          return mode;
         }
         if (mode === "fullscreen" && current.displayMode !== "fullscreen") {
           await documentHost.teardown();

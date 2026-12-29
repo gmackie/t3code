@@ -16,7 +16,16 @@ Opening a page has two intents:
 Lint rejects `navigate` to `Thread` or `PullRequest` because its behavior depends on what happens to
 be on top. Never infer navigation intent from transition events (UIKit emits them for sidebar
 appearances too). Settings pages beside the list share one native screen whose content swaps so
-navigating between settings does not pop/push the column or unmount its header.
+navigating between settings does not pop/push the column or unmount its header. Never derive a
+mounted screen's key from the layout: a fold or resize would rename it, UIKit treats that as a pop,
+and `react-native-screens` aborts when another screen is on top.
+
+## Full-screen pages
+
+A page that holds a live web view, such as a plugin panel, goes full screen in place. Its route
+param `fullscreen` makes the shell hide the bars, tabs and sidebar around it. Presenting it as a
+modal instead would move the web view, which reloads it and ends its session. The status bar only
+hides in builds without the Expo dev launcher, whose controller sits above our screens.
 
 ## UIKit and `react-native-screens` fork constraints
 

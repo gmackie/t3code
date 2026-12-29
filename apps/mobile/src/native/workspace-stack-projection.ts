@@ -171,8 +171,34 @@ export function reconcileStackScreens<T extends { readonly key: string }>(
   return screens;
 }
 
+/**
+ * The native screen each detail route shows on. `replacing` is a page that swaps into the screen
+ * of the one it replaces instead of pushing. Every other route keeps the screen it opened on:
+ * renaming a mounted screen makes UIKit pop it, which aborts when another screen is on top.
+ */
+export function assignStackScreens(
+  previous: ReadonlyMap<string, string>,
+  routes: readonly { readonly key: string }[],
+  replacing?: { readonly key: string; readonly replaced: string | undefined },
+): ReadonlyMap<string, string> {
+  return new Map(
+    routes.map(({ key }) => {
+      const replaced = key === replacing?.key ? replacing.replaced : undefined;
+      return [key, previous.get(key) ?? (replaced && previous.get(replaced)) ?? key];
+    }),
+  );
+}
+
 /** Whether a route is presented over the stack (a sheet or modal) rather than pushed. */
 export function isPresentedRoute(options: { readonly presentation?: string } | undefined) {
   const presentation = options?.presentation;
   return presentation !== undefined && presentation !== "card";
+}
+
+/**
+ * Whether a page asked for the whole window. The shell hides the bars, tabs and sidebar around it
+ * and leaves it in its column: presenting it over them would reload a web view it holds.
+ */
+export function isFullscreenPage(route: { readonly params?: object } | undefined): boolean {
+  return (route?.params as { readonly fullscreen?: unknown } | undefined)?.fullscreen === true;
 }

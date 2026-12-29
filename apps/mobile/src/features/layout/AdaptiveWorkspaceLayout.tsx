@@ -252,6 +252,7 @@ export function AdaptiveWorkspaceLayout(props: {
   readonly pathname: string;
   readonly workspaceRouteKey: string | undefined;
   readonly workspaceRouteName: string | undefined;
+  readonly workspaceRouteFullscreen: boolean;
 }) {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   if (!AsyncResult.isSuccess(preferencesResult)) {
@@ -278,6 +279,7 @@ function AdaptiveWorkspaceLayoutContent(
     readonly pathname: string;
     readonly workspaceRouteKey: string | undefined;
     readonly workspaceRouteName: string | undefined;
+    readonly workspaceRouteFullscreen: boolean;
   } & {
     readonly projectGroupingMode: SidebarProjectGroupingMode;
     readonly savedThreadListFilters?: ThreadListFilters | undefined;
@@ -299,8 +301,10 @@ function AdaptiveWorkspaceLayoutContent(
   // Settings and Usage occupy the workspace rather than a list/detail pair.
   const androidSettingsOpen = useAndroidWorkspaceRoot()?.settingsOpen ?? false;
   const safeAreaInsets = useSafeAreaInsets();
+  const fullscreen = props.workspaceRouteFullscreen;
   const workspacePage =
-    Platform.OS === "android" && (androidSettingsOpen || selectedTabUsesColumns === false);
+    fullscreen ||
+    (Platform.OS === "android" && (androidSettingsOpen || selectedTabUsesColumns === false));
   const navigation = useNavigation();
   const [primarySidebarPreferredVisible, setPrimarySidebarPreferredVisible] = useState(true);
   const [fileInspectorPreferredVisible, setFileInspectorPreferredVisible] = useState(true);
@@ -374,7 +378,7 @@ function AdaptiveWorkspaceLayoutContent(
     baseLayout.variant === "medium" &&
     (nativeWorkspace || (!primarySidebarPinned && !workspacePage));
   const shouldRenderNavigationRail =
-    Platform.OS === "android" && baseLayout.usesSplitView && !floatingTabsEnabled;
+    Platform.OS === "android" && baseLayout.usesSplitView && !floatingTabsEnabled && !fullscreen;
   const enabledTabs = useEnabledNavigationTabs();
   const { scale, fabSize } = useAndroidControlSizing();
   const floatingTabs = floatingTabsMetrics(enabledTabs.length + 1, scale, fabSize);
@@ -628,7 +632,7 @@ function AdaptiveWorkspaceLayoutContent(
 
   const projects = useProjects();
   const compactAndroidSettings =
-    Platform.OS === "android" && androidSettingsOpen && !layout.usesSplitView;
+    Platform.OS === "android" && androidSettingsOpen && !layout.usesSplitView && !fullscreen;
   // Reads the open page when pressed, so the layout context doesn't change on every navigation.
   const handleStartNewTask = () => {
     const state = rootStackState(navigation);
@@ -967,11 +971,13 @@ function AdaptiveWorkspaceLayoutContent(
     nativeWorkspace && nativeMetrics?.hasHinge === true && layout.usesSplitView;
   // The current orientation's panes already account for an inspector that needs the sidebar's room.
   const sidebarInLandscape =
-    baseLayout.variant === "medium"
+    !fullscreen &&
+    (baseLayout.variant === "medium"
       ? primarySidebarPinned || primarySidebarPreferredVisible
-      : panes.primarySidebarVisible;
+      : panes.primarySidebarVisible);
   const sidebarInPortrait =
-    primarySidebarPinned || (baseLayout.variant === "medium" && overlaySidebar.visible);
+    !fullscreen &&
+    (primarySidebarPinned || (baseLayout.variant === "medium" && overlaySidebar.visible));
   const sidebarByOrientation = useMemo(
     () =>
       sidebarOverRotates ? { landscape: sidebarInLandscape, portrait: sidebarInPortrait } : null,
@@ -1040,6 +1046,7 @@ function AdaptiveWorkspaceLayoutContent(
       </HomeListOptionsProvider>
     );
   }
+  const splitPageWithTabs = layout.usesSplitView && workspacePage && !fullscreen;
   const renderColumns = (children: ReactNode, sidebar?: ReactNode) => (
     <View
       testID="adaptive-workspace-layout"
@@ -1138,12 +1145,10 @@ function AdaptiveWorkspaceLayoutContent(
                 }
               >
                 <AndroidHomeFabLayout
-                  disabled={!(compactAndroidSettings || (layout.usesSplitView && workspacePage))}
+                  disabled={!(compactAndroidSettings || splitPageWithTabs)}
                   sidebar={layout.usesSplitView}
                   paneWidth={layout.usesSplitView ? (layout.listPaneWidth ?? undefined) : undefined}
-                  reserveSafeAreaBottom={
-                    compactAndroidSettings || (layout.usesSplitView && workspacePage)
-                  }
+                  reserveSafeAreaBottom={compactAndroidSettings || splitPageWithTabs}
                   onStartNewTask={handleStartNewTask}
                 >
                   <View className="flex-1">
@@ -1153,8 +1158,7 @@ function AdaptiveWorkspaceLayoutContent(
                   </View>
                 </AndroidHomeFabLayout>
               </SafeAreaInsetsContext>
-              {floatingTabsEnabled &&
-              (compactAndroidSettings || (layout.usesSplitView && workspacePage)) ? (
+              {floatingTabsEnabled && (compactAndroidSettings || splitPageWithTabs) ? (
                 <FloatingWorkspaceTabs
                   paneWidth={layout.usesSplitView ? (layout.listPaneWidth ?? undefined) : undefined}
                   fillWidth={compactAndroidSettings}
