@@ -1,7 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
-import { validateGrant } from "./gmacko-relay-access.ts";
+import { validateGrant, productionDomains } from "./gmacko-relay-access.ts";
 import { configuration, compareInfrastructure } from "./gmacko-relay-package.ts";
 import { acquireRelayToken } from "./gmacko-relay-issuer.ts";
 import {
@@ -37,6 +38,33 @@ const pr = {
   targets: { [lane.targetId]: { outcome: "would_credit", proof: "exact" } },
 };
 const plan = { dryRun: true, refusals: [], targets: [lane], report: { prs: [pr] } };
+
+it("requires exactly the two working production names on the pinned Worker", () => {
+  const valid = Schema.is(productionDomains(worker.workerName));
+  const old = {
+    id: "first",
+    zone_id: "zone-a",
+    service: worker.workerName,
+    environment: "production",
+    enabled: true,
+    previews_enabled: false,
+    hostname: "relay.gmac.io",
+  };
+  const current = { ...old, id: "second", zone_id: "zone-b", hostname: "relay.blder.bot" };
+  assert.isTrue(valid([current, old]));
+  assert.isTrue(valid([old, current]));
+  for (const invalid of [
+    [old],
+    [current],
+    [old, old],
+    [old, current, current],
+    [old, { ...current, service: "other" }],
+    [old, { ...current, enabled: false }],
+    [old, { ...current, hostname: "relay.blder.bot.example.org" }],
+  ]) {
+    assert.isFalse(valid(invalid));
+  }
+});
 
 it.effect("the branch tip cannot claim a PR receipt or hide ambiguous merges", () =>
   Effect.gen(function* () {

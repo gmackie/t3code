@@ -40,7 +40,11 @@ import {
   RELAY_MINT_REQUEST_TYP,
   RELAY_MINT_RESPONSE_TYP,
 } from "@t3tools/shared/relayJwt";
-import { isSecureRelayUrl, normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import {
+  isSecureRelayUrl,
+  normalizeSecureRelayUrl,
+  relayIdentityOrigin,
+} from "@t3tools/shared/relayUrl";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -946,7 +950,7 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
   ) =>
     makeCloudLinkProof({
       challenge,
-      relayIssuer: relayUrl,
+      relayIssuer: relayIdentityOrigin(relayUrl),
       endpoint: {
         httpBaseUrl: parsedOrigin.httpBaseUrl,
         wsBaseUrl: parsedOrigin.wsBaseUrl,
@@ -1517,7 +1521,7 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
       Option.isSome(cloudUserId) &&
       normalizedStoredRelay &&
       configuredRelayUrl &&
-      normalizedStoredRelay !== configuredRelayUrl,
+      relayIdentityOrigin(normalizedStoredRelay) !== relayIdentityOrigin(configuredRelayUrl),
     );
     return {
       linked: Option.isSome(cloudUserId),

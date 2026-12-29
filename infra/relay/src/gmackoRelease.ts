@@ -64,9 +64,10 @@ export const requireRelayRelease = Effect.fn("relay.requireRelease")(function* (
     .toLowerCase()
     .replace(/\.+$/u, "");
   const prod = relayStageSlug(stage) === "prod";
-  if (!prod && domain !== "relay.gmac.io") return;
+  const protectedName = domain === "relay.gmac.io" || domain === "relay.blder.bot";
+  if (!prod && !protectedName) return;
   const production = yield* accountMatches;
-  if (!production && domain !== "relay.gmac.io") return;
+  if (!production && !protectedName) return;
 
   if (
     stage !== "prod" ||

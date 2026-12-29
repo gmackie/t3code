@@ -39,7 +39,7 @@ import type { HistoryMirrorRead } from "@t3tools/contracts/historyMirror";
 import { encodeOAuthScope, oauthScopeSetEquals } from "@t3tools/shared/oauthScope";
 import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
-import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { normalizeSecureRelayUrl, relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -751,7 +751,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
             subject_token: input.clerkToken,
             subject_token_type: RelayJwtSubjectTokenType,
             requested_token_type: RelayAccessTokenType,
-            resource: relayUrl,
+            resource: relayIdentityOrigin(relayUrl),
             scope: encodeOAuthScope(input.scopes),
             client_id: options.clientId,
           },

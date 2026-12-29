@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as HttpMiddleware from "effect/http/HttpMiddleware";
 
+import { relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import { RelayManagedEndpointProvider } from "@t3tools/contracts/relay";
 
 import * as AccountEmails from "./accounts/AccountEmails.ts";
@@ -314,7 +315,7 @@ export const layer = Api.make(
 
     const loadSettings = Effect.gen(function* () {
       return RelayConfiguration.RelayConfiguration.of({
-        relayIssuer: relayPublicOrigin,
+        relayIssuer: relayIdentityOrigin(relayPublicOrigin),
         portalGrantKey: yield* portalGrantKey,
         ...(fcmServiceAccount ? { fcmServiceAccount } : {}),
         apns: apnsCredentials,

@@ -19,6 +19,7 @@ import { RelayOkResponse, type RelayManagedEndpointProviderKind } from "@t3tools
 import type { HttpClientResponse } from "effect/http";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import { relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -231,7 +232,7 @@ const linkEnvironmentToCloudWithPreference = Effect.fn(
         headers,
         payload: {
           challenge: challenge.challenge,
-          relayIssuer: relayUrl,
+          relayIssuer: relayIdentityOrigin(relayUrl),
           endpoint: { httpBaseUrl, wsBaseUrl, providerKind: PUBLISH_ONLY_PROVIDER_KIND },
           origin: endpointOrigin(httpBaseUrl),
         },

@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import { relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import { MarkedText, translatableMessage } from "@t3tools/client-runtime/errors";
 import { type M, getMessages, msg, type Msg } from "gt-react";
 import * as Option from "effect/Option";
@@ -473,7 +474,7 @@ export const linkEnvironmentToCloud: (input: {
           headers,
           payload: {
             challenge: challenge.challenge,
-            relayIssuer: configuredRelayUrl,
+            relayIssuer: relayIdentityOrigin(configuredRelayUrl),
             endpoint: { ...endpoint, providerKind },
             origin: endpointOrigin(endpoint.httpBaseUrl),
           },

@@ -118,6 +118,16 @@ export function managedEndpointHostname(stage: string, baseDomain: string, hash:
   return `${label}.${normalizeZoneName(baseDomain)}`;
 }
 
+// One environment per DNS label. The old and new names share a tunnel while
+// the infrastructure owner moves its DNS record and stored allocation together.
+export function managedIngressHostnames(hostname: string, stage: string, issuer: string): string[] {
+  if (stage !== "prod" || issuer !== "https://relay.gmac.io") return [hostname];
+  const match = /^(prod-[a-f0-9]{16})\.(gmacko\.com|blder\.bot)$/u.exec(hostname);
+  if (!match) return [hostname];
+  const aliasZone = match[2] === "gmacko.com" ? "blder.bot" : "gmacko.com";
+  return [hostname, `${match[1]}.${aliasZone}`];
+}
+
 export function isManagedEndpointHostname(hostname: string, baseDomain: string): boolean {
   const normalizedHostname = normalizeZoneName(hostname);
   const normalizedBaseDomain = normalizeZoneName(baseDomain);

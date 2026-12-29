@@ -8,7 +8,11 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { isManagedEndpointHostname, relayCreatesEdgeWildcardDns } from "./deploymentConfig.ts";
+import {
+  managedIngressHostnames,
+  isManagedEndpointHostname,
+  relayCreatesEdgeWildcardDns,
+} from "./deploymentConfig.ts";
 import { requireRelayRelease } from "./gmackoRelease.ts";
 
 it("skips the zone wildcard when the operator already has that name", () => {
@@ -18,6 +22,20 @@ it("skips the zone wildcard when the operator already has that name", () => {
 });
 
 describe("managed endpoint names", () => {
+  it("keeps both exact tunnel names across origin repair and zone cutover", () => {
+    const old = "prod-0123456789abcdef.gmacko.com";
+    const current = "prod-0123456789abcdef.blder.bot";
+    const names = (host: string, stage = "prod") =>
+      managedIngressHostnames(host, stage, "https://relay.gmac.io");
+    expect(names(old)).toEqual([old, current]);
+    expect(names(current)).toEqual([current, old]);
+    expect(names(old, "preview")).toEqual([old]);
+    expect(managedIngressHostnames(old, "prod", "https://relay.example.org")).toEqual([old]);
+    for (const host of [old + ".example", "other." + old, "prod-bad.gmacko.com"]) {
+      expect(names(host)).toEqual([host]);
+    }
+  });
+
   it("rejects hostnames outside the relay zone", () => {
     expect(isManagedEndpointHostname("internal.example.net", "example.com")).toBe(false);
     expect(isManagedEndpointHostname("example.com.attacker.test", "example.com")).toBe(false);
@@ -65,6 +83,8 @@ it("requires a single-use receipt permit for the exact production upload", () =>
     yield* check(["deploy"], "prod", "relay.example.org", false);
     yield* Effect.flip(check(["deploy", "--force"], "prod", "relay.example.org"));
     yield* Effect.flip(check(["deploy"], "pr-12", "RELAY.GMAC.IO."));
+    yield* Effect.flip(check(["deploy"], "pr-12", "RELAY.BLDER.BOT."));
+    yield* Effect.flip(check(release, "prod", "relay.blder.bot", false));
     yield* Effect.flip(check([...release, "--dry-run", "false"]));
     yield* Effect.flip(check(release));
     yield* fs.writeFileString(permit, "");
