@@ -66,6 +66,7 @@ export const configuration = {
   // Depends on the relay's stage and settings. Its installation says which of these it has.
   // The `prod` stage owns the DNS zones, so every other stage binds them by reference.
   optionalBindings: {
+    RELAY_BLDER_TUNNEL_ZONE_ID: "plain_text",
     ManagedEndpointZone_zoneId: "plain_text",
     ManagedEndpointZone_name: "plain_text",
     RelayApiZone_zoneId: "plain_text",

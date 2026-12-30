@@ -161,6 +161,9 @@ receipt target URL for evidence issued against that target.
 
 During migration each managed production tunnel serves its exact `prod-<digest>` label on
 both `gmacko.com` and `blder.bot`, followed by the 404 rule. Neither zone needs a new wildcard.
+Keep the original managed zone for the relay edge. Preserve the public
+`RELAY_BLDER_TUNNEL_ZONE_ID` binding and DNS read and write access to both zones on the
+relay token. New production Cloudflare tunnels then use `blder.bot` as their primary name.
 Ingress and DNS alone do not change discovery. The managed DNS binding, allocation hostname
 and zone-specific record ID must agree with the linked HTTP and WebSocket URLs. A partial
 switch can strand an environment or direct repairs to the wrong zone. Keep the original

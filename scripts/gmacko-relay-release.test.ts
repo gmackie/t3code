@@ -310,7 +310,11 @@ it.effect("requires an unchanged target, complete binding inventory and migratio
       JSON.stringify({ ...baseline, bindings: { ...bindings, [name]: { type, digest } } });
     const optional = withBinding("RELAY_DOMAIN", "secret_text");
     yield* compareInfrastructure(optional, optional, digest);
+    const tunnelZone = withBinding("RELAY_BLDER_TUNNEL_ZONE_ID", "plain_text");
+    yield* compareInfrastructure(tunnelZone, tunnelZone, digest);
+    yield* Effect.flip(compareInfrastructure(tunnelZone, text, digest));
     for (const unlisted of [
+      withBinding("RELAY_BLDER_TUNNEL_ZONE_ID", "secret_text"),
       withBinding("RELAY_DOMAIN", "plain_text"),
       withBinding("UNLISTED", "secret_text"),
     ])
