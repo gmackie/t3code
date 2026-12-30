@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 
 const makeClient = (auth: Cloudflare.Tunnel.TunnelAuth) => ({
   ...Cloudflare.Tunnel.readWriteClient(auth),
+  dnsForZone: (zoneId: string) => Cloudflare.DNS.dnsReadWriteClient(auth, Effect.succeed(zoneId)),
   /**
    * Rotates the tunnel secret so its connectors cannot reconnect, then drops the
    * ones still attached. Cloudflare refuses to delete a tunnel with live connectors.

@@ -390,7 +390,7 @@ const makeFakeCloudflare = (logBoundaryCall: (line: string) => void) => {
           yield* checkDnsHook("dns.list", hostname);
           return Array.from(state.dnsRecords.values())
             .filter((record) => record.name === hostname)
-            .map((record) => ({ id: record.id }));
+            .map(({ id, content }) => ({ id, type: "CNAME", content }));
         }),
       createRecord: (request) =>
         Effect.gen(function* () {

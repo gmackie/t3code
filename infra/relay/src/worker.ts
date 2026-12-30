@@ -212,6 +212,12 @@ export const layer = Api.make(
     // Keep Worker custom-domain reconciliation ordered after API zone provisioning.
     yield* yield* relayApiZone.zoneId;
     const managedEndpointDnsBinding = yield* Cloudflare.DNS.ReadWriteDns(managedEndpointZone);
+    const blderZone =
+      stage === "prod" && relayIdentityOrigin(relayPublicOrigin) === "https://relay.gmac.io"
+        ? Option.getOrUndefined(
+            yield* Config.option(Config.NonEmptyString("RELAY_BLDER_TUNNEL_ZONE_ID")),
+          )
+        : undefined;
     const managedEndpointZoneName = yield* managedEndpointZone.name;
     const preferredManagedEndpointProvider = yield* Config.schema(
       RelayManagedEndpointProvider,
@@ -334,6 +340,7 @@ export const layer = Api.make(
         cloudMintPrivateKey: yield* cloudMintPrivateKey,
         cloudMintPublicKey: yield* cloudMintPublicKey,
         managedEndpointBaseDomain: yield* managedEndpointZoneName,
+        blderTunnelZone: blderZone !== undefined,
         managedEndpointNamespace: stage,
         preferredManagedEndpointProvider,
         managedEndpointCleanupMode,
@@ -415,6 +422,7 @@ export const layer = Api.make(
       managedEndpointTunnelBinding,
       managedEndpointDnsBinding,
       alchemyRuntimeContext,
+      blderZone,
     );
     const layerApnsQueueSender = Layer.succeed(
       ApnsDeliveryQueue.ApnsDeliveryQueueSender,
