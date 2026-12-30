@@ -31,8 +31,11 @@ export const renderCliShim = (input: {
   readonly target: CliShimTarget;
   readonly shimPath: string;
   readonly t3Home: string;
+  readonly stateDirName: string;
 }) => {
   const { target } = input;
+  // The server gets this name from the app. Without it the CLI opens another install's database.
+  const namedStateDir = input.stateDirName !== "userdata";
   if (target.kind === "windows") {
     const utf8 = [target.executable, target.entry, input.shimPath, input.t3Home].some((value) =>
       [...value].some((character) => character.codePointAt(0)! > 0x7f),
@@ -52,6 +55,11 @@ export const renderCliShim = (input: {
         : []),
       `set "T3CODE_CLI_PATH=${cmdText(input.shimPath)}"`,
       `if not defined T3CODE_HOME set "T3CODE_HOME=${cmdText(input.t3Home)}"`,
+      ...(namedStateDir
+        ? [
+            `if not defined T3CODE_STATE_DIR_NAME if "%T3CODE_HOME%"=="${cmdText(input.t3Home)}" set "T3CODE_STATE_DIR_NAME=${cmdText(input.stateDirName)}"`,
+          ]
+        : []),
       'set "ELECTRON_RUN_AS_NODE=1"',
       // Electron's Windows executable starts without stdin; this tells the CLI to reopen the console.
       'set "T3CODE_DESKTOP_CLI_LAUNCHER=1"',
@@ -74,6 +82,11 @@ export const renderCliShim = (input: {
     `export T3CODE_CLI_PATH=${shellWord(input.shimPath)}`,
     `home=${shellWord(input.t3Home)}`,
     'export T3CODE_HOME="${T3CODE_HOME:-$home}"',
+    ...(namedStateDir
+      ? [
+          `if [ "$T3CODE_HOME" = "$home" ]; then export T3CODE_STATE_DIR_NAME="\${T3CODE_STATE_DIR_NAME:-${input.stateDirName}}"; fi`,
+        ]
+      : []),
     "export ELECTRON_RUN_AS_NODE=1",
     `app=${shellWord(target.kind === "appimage" ? target.appImage : target.executable)}`,
     'if [ ! -x "$app" ]; then',
@@ -185,7 +198,12 @@ export const install = Effect.gen(function* () {
         }),
         onNone: () => ({ kind: "direct" as const, executable: process.execPath, entry }),
       });
-  const content = renderCliShim({ target, shimPath, t3Home: environment.baseDir });
+  const content = renderCliShim({
+    target,
+    shimPath,
+    t3Home: environment.baseDir,
+    stateDirName: path.basename(environment.stateDir),
+  });
 
   return yield* Effect.gen(function* () {
     const existing = yield* fs.readFileString(shimPath).pipe(Effect.option);

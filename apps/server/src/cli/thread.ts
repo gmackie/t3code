@@ -12,6 +12,7 @@ import {
   ProjectId,
   ProjectTrackedFolders,
   RunId,
+  RuntimeMode,
   RuntimeRequestId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -953,16 +954,22 @@ const launchTitle = (title: Option.Option<string>, message: string) =>
 const launchWorkspaceStrategy = (input: {
   readonly worktree: Option.Option<string>;
   readonly branch: Option.Option<string>;
+  readonly fromOrigin: boolean;
 }) =>
   Option.match(input.worktree, {
     onNone: () =>
-      Option.isSome(input.branch)
-        ? Effect.fail(new ThreadUsageError({ detail: "--branch needs --worktree <base-ref>." }))
+      Option.isSome(input.branch) || input.fromOrigin
+        ? Effect.fail(
+            new ThreadUsageError({
+              detail: `${input.fromOrigin ? "--from-origin" : "--branch"} needs --worktree <base-ref>.`,
+            }),
+          )
         : Effect.void,
     onSome: (baseRef) =>
       Effect.succeed({
         type: "worktree" as const,
         baseRef,
+        ...(input.fromOrigin ? { startFromOrigin: true } : {}),
         ...Option.match(input.branch, { onNone: () => ({}), onSome: (branch) => ({ branch }) }),
       }),
   });
@@ -1135,6 +1142,14 @@ const threadStartCommand = Command.make("start", {
     Flag.withDescription("Branch name for the new worktree."),
     Flag.optional,
   ),
+  fromOrigin: Flag.Boolean("from-origin").pipe(
+    Flag.withDescription("Fetch the worktree's base branch from its remote first."),
+    Flag.withDefault(false),
+  ),
+  mode: Flag.Literals("mode", RuntimeMode.literals).pipe(
+    Flag.withDescription("Permission mode. Defaults to the project's default mode."),
+    Flag.optional,
+  ),
   outputSchema: outputSchemaFlag,
   wait: waitFlag,
   json: jsonFlag,
@@ -1164,6 +1179,7 @@ const threadStartCommand = Command.make("start", {
               ...output,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               ...(modelSelection === undefined ? {} : { modelSelection }),
+              ...(Option.isSome(flags.mode) ? { runtimeMode: flags.mode.value } : {}),
             },
             ThreadLaunchResult,
           );

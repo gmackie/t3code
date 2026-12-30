@@ -21,11 +21,10 @@
 #   APPLE_API_KEY / APPLE_API_KEY_ID /   App Store Connect API key (.p8 contents, id, issuer)
 #     APPLE_API_ISSUER
 #   MACOS_PROVISIONING_PROFILE           base64 .provisionprofile
-#   T3_CONFLICT_MCP_TOKEN                gmacko-mini MCP session credential
 #   CLOUDFLARE_API_TOKEN (optional)      relay tracing config; empty → skipped
 #   RELAY_CLIENT_OTLP_TRACES_TOKEN (optional)
 # Variables:
-#   T3_CONFLICT_MCP_URL, T3_CONFLICT_PROJECT_ID: gmacko-mini MCP endpoint and T3 Code project
+#   T3_CONFLICT_PROJECT_ID: T3 Code project on gmacko-mini that resolves upstream conflicts
 #   APPLE_TEAM_ID, CLERK_PASSKEY_RP_DOMAINS, and optionally CLOUDFLARE_ACCOUNT_ID,
 #   RELAY_DOMAIN, RELAY_API_ZONE_NAME, T3CODE_CLERK_PUBLISHABLE_KEY,
 #   T3CODE_CLERK_JWT_TEMPLATE, T3CODE_CLERK_CLI_OAUTH_CLIENT_ID
@@ -119,7 +118,7 @@ jobs:
     concurrency:
       group: gmacko-nightly
       cancel-in-progress: true
-    # The handoff endpoint is tailnet-only; shared Linux runners may have no Tailscale.
+    # The conflict handoff runs the Mini's own t3 CLI.
     runs-on: gmacko-mini
     timeout-minutes: 40
     outputs:
@@ -202,9 +201,8 @@ jobs:
         working-directory: lane
         env:
           GITHUB_TOKEN: ${{ secrets.GMACKO_GITHUB_TOKEN }}
-          T3_CONFLICT_MCP_URL: ${{ vars.T3_CONFLICT_MCP_URL }}
+          T3_CONFLICT_CLI: ${{ vars.T3_CONFLICT_CLI || '/Users/mackieg/.t3-gmacko/bin/t3' }}
           T3_CONFLICT_PROJECT_ID: ${{ vars.T3_CONFLICT_PROJECT_ID }}
-          T3_CONFLICT_MCP_TOKEN: ${{ secrets.T3_CONFLICT_MCP_TOKEN }}
           CONFLICT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
         run: |
           set -euo pipefail
