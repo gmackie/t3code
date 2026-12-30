@@ -242,6 +242,8 @@ const PortalToolsResult = Schema.Struct({
             "restricted",
             "unknown",
             "disabled",
+            "new",
+            "changed",
           ]),
           enabled: Schema.NullOr(Schema.Boolean),
         }),
@@ -252,7 +254,7 @@ const PortalToolsResult = Schema.Struct({
 const PortalToolsReadTool = Tool.make("t3_portal_tools_read", {
   ...portal,
   description:
-    "List the Gmacko Portal's cloud connections and their reviewed tools: effect, availability and `enabled` (null when this sign-in cannot change it). `restricted` means Gatekeeper policy blocks it; a tool missing here is not reviewed for the portal and cannot be turned on. Pass `connection` for one.",
+    "List the Gmacko Portal's cloud connections and their reviewed tools: effect, availability and `enabled` (null when this sign-in cannot change it). `restricted` means Gatekeeper policy blocks it; `new` or `changed` means it is off until the person approves it; a tool missing here is not reviewed for the portal and cannot be turned on. Pass `connection` for one.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     connection: Schema.optional(GmackoPortalToolChange.fields.id),
