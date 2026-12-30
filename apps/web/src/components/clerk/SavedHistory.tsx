@@ -3,12 +3,15 @@ import { createHistoryReader, historyLines } from "@t3tools/client-runtime/histo
 import { managedRelaySessionAtom, requestManagedHistory } from "@t3tools/client-runtime/relay";
 import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
 import { useState, useSyncExternalStore } from "react";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { loadHistorySeed } from "../../cloud/historySeed";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { runtime } from "../../lib/runtime";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { InlineButton } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
+import { toastManager } from "../ui/toast";
 
 export function SavedHistory({
   environment,
@@ -25,6 +28,24 @@ export function SavedHistory({
       environmentId={environmentId}
       environmentPublicKey={environmentPublicKey}
     />
+  );
+}
+
+function HistoryDeviceKey({ value }: { value: string }) {
+  const gt = useGT();
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    onError: () => toastManager.add({ type: "error", title: gt`Could not copy` }),
+  });
+  return (
+    <div className="flex w-full flex-col items-start gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row">
+      <code dir="ltr" className="min-w-0 select-all break-all sm:flex-1">
+        {value}
+      </code>
+      <Button size="xs" variant="outline" onClick={() => copyToClipboard(value, undefined)}>
+        {isCopied ? <CheckIcon /> : <CopyIcon />}
+        {isCopied ? gt`Copied` : gt`Copy device key`}
+      </Button>
+    </div>
   );
 }
 
@@ -69,6 +90,8 @@ function HistoryPanel({
           <InlineButton key={line.key} onClick={line.activate}>
             {line.text}
           </InlineButton>
+        ) : line.copy ? (
+          <HistoryDeviceKey key={line.key} value={line.text} />
         ) : (
           <div className="select-text whitespace-pre-wrap break-all" key={line.key}>
             {line.text}
