@@ -278,11 +278,11 @@ function SectionRows({
                               <code key={name} className="rounded bg-muted px-1.5 py-0.5">
                                 {name}
                                 {availability === "new" ? (
-                                  <Badge variant="warning">
+                                  <Badge variant="warning" className="ml-1.5">
                                     <T>New, waiting for review</T>
                                   </Badge>
                                 ) : availability === "changed" ? (
-                                  <Badge variant="warning">
+                                  <Badge variant="warning" className="ml-1.5">
                                     <T>Changed, waiting for review</T>
                                   </Badge>
                                 ) : null}
