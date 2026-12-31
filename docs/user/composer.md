@@ -89,6 +89,7 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 
 - Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss. On mobile, type a space in the empty composer to accept.
 - A standard suggestion uses one cached request against your plan's usage. Predictions never run tools.
+- When you open an idle thread that has no suggestion, T3 Code generates one with your text generation model. This works with any agent and usually takes a few seconds. While a thread stays open, turns started by other agents or background work don't generate more until you send a message or reopen it. Clef 2 doesn't rank these suggestions.
 - Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update in **Settings → Providers**).
 
 To rank suggestions, open **Settings → Labs → Rank suggestions with Clef 2**. Choose **Set up Workers AI** beside each server you want to use. Enter your [Cloudflare account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) and an [API token](https://dash.cloudflare.com/profile/api-tokens) with Workers AI access for that account. Save, then turn on ranking. Keep **Suggest next prompt** on.

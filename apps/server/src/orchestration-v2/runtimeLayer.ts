@@ -42,6 +42,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as PromptSuggestionService from "./PromptSuggestionService.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as BuilderAdapter from "../coordination/BuilderAdapter.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -361,6 +362,15 @@ const layerProviderContinuationWorkerProvided = ProviderContinuationService.laye
 const layerThreadTitleRegenerationProvided = ThreadTitleRegenerationService.layer.pipe(
   Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectStore.layer)),
 );
+const layerPromptSuggestionProvided = PromptSuggestionService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerThreadManagementProvided,
+      layerProviderSessionManagerProvided,
+      ProjectStore.layer,
+    ),
+  ),
+);
 const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -438,6 +448,7 @@ export const layerCore = Layer.mergeAll(
   layerLegacyV1ThreadImporterProvided,
   layerProviderContinuationWorkerProvided,
   layerThreadTitleRegenerationProvided,
+  layerPromptSuggestionProvided,
 );
 
 const layerLeaves = Layer.mergeAll(
