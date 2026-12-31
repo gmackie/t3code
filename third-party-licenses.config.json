@@ -230,6 +230,15 @@
   ],
   "packageOverrides": [
     {
+      "name": "hermes-compiler",
+      "version": "260318099.0.5",
+      "sourceUrl": "https://github.com/facebook/hermes",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Meta Platforms, Inc. and affiliates."]
+      }
+    },
+    {
       "name": "@trycua/cua-driver",
       "version": "0.38.0",
       "sourceUrl": "https://github.com/trycua/cua/tree/cua-driver-rs-v0.38.0/libs/cua-driver",
