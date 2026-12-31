@@ -500,8 +500,9 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
           const answer = yield* McpClientInput.askApproval({
             key: "portal-tool",
             personOnly: true,
-            state: `${portal.shared ? "shared" : "environment"} ${target} on`,
-            message: `Turn on ${target}${current.effect ? ` (${current.effect})` : ""} in ${portalName(portal.shared)}? Every client on the account can call it when Gatekeeper allows.`,
+            // The digest makes an answer count only for the version of the tool it was given for.
+            state: `${portal.shared ? "shared" : "environment"} ${target} on ${current.digest ?? ""}`,
+            message: `Turn on ${target}${current.effect ? ` (${current.effect})` : ""} in ${portalName(portal.shared)}?${current.review === "changed" ? " It changed since it was last turned on." : ""} Every client on the account can call it when Gatekeeper allows.`,
           });
           if (answer !== "accepted") {
             return yield* new OrchestratorMcpFailure({
@@ -513,7 +514,12 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
           yield* check;
         }
         const after = yield* portal
-          .setTool({ id: connection, tool, enabled })
+          .setTool({
+            id: connection,
+            tool,
+            enabled,
+            ...(enabled && current.digest ? { digest: current.digest } : {}),
+          })
           .pipe(Effect.mapError(portalFailure));
         return portalView({ ...after, shared: portal.shared }, connection);
       }),

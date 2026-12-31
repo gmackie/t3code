@@ -136,6 +136,7 @@ function machineChange(
         id: request.id,
         tool: request.tool,
         enabled: request.enabled,
+        ...(request.digest ? { digest: request.digest } : {}),
       };
     case "connection":
       return {

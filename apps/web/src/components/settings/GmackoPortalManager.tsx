@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, GmackoPortalInput, GmackoPortalStatus } from "@t3tools/contracts";
+import { portalReadDigests, portalTools } from "@t3tools/shared/gmackoPortalAdmin";
 import { T, useGT } from "gt-react";
 import { ActivityIcon, CloudIcon, MonitorIcon, RefreshCwIcon, ShieldIcon } from "lucide-react";
 import { useState } from "react";
@@ -198,6 +199,7 @@ function SectionRows({
   const entries = connection
     ? status.connections
     : status.environments.map((entry) => ({ ...entry, tools: null }));
+  const byId = new Map(status.connections.map((entry) => [entry.id, entry]));
   const canChange = connection ? status.canManageConnections : status.canManageEnvironments;
   return (
     <>
@@ -266,9 +268,24 @@ function SectionRows({
                             <T>Tools</T> ({tools.length})
                           </summary>
                           <div className="mt-1 flex flex-wrap gap-1">
-                            {tools.map((tool) => (
-                              <code key={tool} className="rounded bg-muted px-1.5 py-0.5">
-                                {tool}
+                            {portalTools(status, {
+                              id,
+                              label,
+                              enabled,
+                              ...byId.get(id),
+                              tools,
+                            }).map(({ name, availability }) => (
+                              <code key={name} className="rounded bg-muted px-1.5 py-0.5">
+                                {name}
+                                {availability === "new" ? (
+                                  <Badge variant="warning" className="ml-1.5">
+                                    <T>New, waiting for review</T>
+                                  </Badge>
+                                ) : availability === "changed" ? (
+                                  <Badge variant="warning" className="ml-1.5">
+                                    <T>Changed, waiting for review</T>
+                                  </Badge>
+                                ) : null}
                               </code>
                             ))}
                           </div>
@@ -279,7 +296,9 @@ function SectionRows({
                       <Switch
                         checked={enabled}
                         aria-label={label}
-                        onCheckedChange={(next) =>
+                        onCheckedChange={(next) => {
+                          const entry = connection && next ? byId.get(id) : undefined;
+                          const digests = entry && portalReadDigests(entry);
                           confirm({
                             label,
                             input: {
@@ -287,9 +306,10 @@ function SectionRows({
                               action: connection ? "connection" : "environment",
                               id,
                               enabled: next,
+                              ...(digests ? { digests } : {}),
                             },
-                          })
-                        }
+                          });
+                        }}
                       />
                     ) : (
                       <Badge variant={enabled ? "success" : "secondary"}>
