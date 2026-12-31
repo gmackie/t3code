@@ -1,11 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   type HistoryMirrorBatch,
   type HistoryMirrorPending,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/historyMirror";
 import {
   importHistoryMirrorKey,
   openHistoryMirrorContent,

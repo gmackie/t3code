@@ -6,11 +6,10 @@ import {
   type McpServerConfig,
   type McpServerProjectOverride,
   type McpServerVariable,
-  OrchestratorMcpFailure,
-  type ProjectId,
-  type SecretRef,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { ProjectId, SecretRef } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import {
   GMACKO_SERVER,
   gmackoPortalConnection,
@@ -18,6 +17,10 @@ import {
   isGmackoMachineServer,
 } from "@t3tools/shared/gmackoPortal";
 import { portalTools } from "@t3tools/shared/gmackoPortalAdmin";
+
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+
+import { mcpServerStartsEagerly } from "@t3tools/shared/agentTools";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Instance from "../../../environment/InstanceOperations.ts";
@@ -97,6 +100,7 @@ function mcpServersView(settings: ServerSettings, projectId?: ProjectId) {
                 enabled,
                 command: transport.command,
                 args: transport.args,
+                ...(mcpServerStartsEagerly(settings, projectId, name) ? { eager: true } : {}),
                 env: values(transport.env),
               }
             : {
@@ -133,6 +137,7 @@ interface McpServerInput {
   readonly command?: string;
   readonly args?: ReadonlyArray<string>;
   readonly env?: { readonly [name: string]: McpValue };
+  readonly eager?: boolean;
   readonly url?: string;
   readonly headers?: { readonly [name: string]: McpValue };
   readonly auth?: McpOAuthSettings;
@@ -156,8 +161,11 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
   if (server.command !== undefined && server.headers !== undefined) {
     return yield* invalid("`headers` go with `url`.");
   }
-  if (server.url !== undefined && (server.args !== undefined || server.env !== undefined)) {
-    return yield* invalid("`args` and `env` go with `command`.");
+  if (
+    server.url !== undefined &&
+    (server.args !== undefined || server.env !== undefined || server.eager !== undefined)
+  ) {
+    return yield* invalid("`args`, `env` and `eager` go with `command`.");
   }
   if (server.command !== undefined && server.oauth !== undefined) {
     return yield* invalid("`oauth` goes with `url`.");
@@ -276,7 +284,8 @@ const projectServerEntry = Effect.fn("EnvironmentToolkit.projectServerEntry")(fu
   projectId: ProjectId | undefined,
 ) {
   if (server.command !== undefined || server.url !== undefined || existing?.transport) {
-    return yield* mcpServerConfig(server, existing, projectId);
+    const config = yield* mcpServerConfig(server, existing, projectId);
+    return server.eager === undefined ? config : { ...config, eager: server.eager };
   }
   if (server.enabled === undefined || Object.keys(server).length !== 1) {
     return yield* invalid(
@@ -582,6 +591,11 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
           const { settings } = yield* access;
           const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
           if (
+            server?.eager !== undefined &&
+            isManagedSettingPath(settings.managedPolicy, "eagerMcpServers")
+          )
+            return yield* invalid("A policy sets which servers start with every session.");
+          if (
             server?.portalOnly !== undefined ||
             server?.machineServers !== undefined ||
             server?.hostedServers !== undefined
@@ -659,7 +673,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
               ? null
               : yield* mcpServerConfig(server, current.mcpServers[name], caller?.projectId);
           const saved = yield* (yield* McpSignIn.McpSignIn)
-            .saveServer({ threadId: scope.thread?.threadId, name, config })
+            .saveServer({ threadId: scope.thread?.threadId, name, config, eager: server?.eager })
             .pipe(
               Effect.mapError((error) =>
                 error._tag === "ProviderMcpSignInError"

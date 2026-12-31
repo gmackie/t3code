@@ -1,5 +1,5 @@
 import { msg, useMessages } from "gt-react";
-import type { McpServerConfig, McpServerTransport } from "@t3tools/contracts";
+import { type McpServerConfig, type McpServerTransport } from "@t3tools/contracts/agentTools";
 import { LockIcon, LockOpenIcon, PlusIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 

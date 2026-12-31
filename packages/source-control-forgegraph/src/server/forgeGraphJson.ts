@@ -3,20 +3,20 @@
  * FORGE-138 adds (`number`, `url`, `body`, `updatedAt`, list-item branches) are optional so older
  * servers still read; a missing field only ever means "not reported".
  */
-import type {
-  PullRequestAction,
-  PullRequestActor,
-  PullRequestCheck,
-  PullRequestChecksState,
-  PullRequestComment,
-  PullRequestCommit,
-  PullRequestReviewCommentDraft,
-  PullRequestMergeCapabilities,
-  PullRequestMergeability,
-  PullRequestReviewThread,
-  PullRequestState,
-  PullRequestViewerPermissions,
-} from "@t3tools/contracts";
+import {
+  type PullRequestAction,
+  type PullRequestActor,
+  type PullRequestCheck,
+  type PullRequestChecksState,
+  type PullRequestComment,
+  type PullRequestCommit,
+  type PullRequestReviewCommentDraft,
+  type PullRequestMergeCapabilities,
+  type PullRequestMergeability,
+  type PullRequestReviewThread,
+  type PullRequestState,
+  type PullRequestViewerPermissions,
+} from "@t3tools/contracts/pullRequest";
 import type {
   ProviderChangeRequest,
   ProviderChangeRequestActivity,

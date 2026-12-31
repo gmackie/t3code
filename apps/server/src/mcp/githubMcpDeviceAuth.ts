@@ -1,7 +1,7 @@
 import { discoverOAuthServerInfo } from "@modelcontextprotocol/sdk/client/auth.js";
 import { OAuthTokensSchema } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { McpOAuthError, type McpOAuthSignInEvent } from "@t3tools/contracts";
+import { McpOAuthError, type McpOAuthSignInEvent } from "@t3tools/contracts/agentTools";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

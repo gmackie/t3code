@@ -1,13 +1,8 @@
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import {
-  EnvironmentId,
-  McpPluginId,
-  McpPluginPanelId,
-  ProjectId,
-  ThreadId,
-  type McpAppOpenPanelResult,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { McpPluginId, McpPluginPanelId } from "@t3tools/contracts/mcpPlugin";
+import { type McpAppOpenPanelResult } from "@t3tools/contracts/mcpApps";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import { HeaderHeightContext } from "@react-navigation/elements";

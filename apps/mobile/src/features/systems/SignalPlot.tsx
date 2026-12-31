@@ -1,5 +1,6 @@
 import { msg, useMessages } from "gt-react-native";
-import type { EnvironmentId, SystemsRun } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type SystemsRun } from "@t3tools/contracts/systems";
 import { plotSignals } from "@t3tools/client-runtime/systems-presentation";
 import { useState } from "react";
 import { View } from "react-native";

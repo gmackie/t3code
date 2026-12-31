@@ -2,7 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import { MetaMaskError, type MetaMaskConfiguration } from "@t3tools/contracts";
+import { MetaMaskError, type MetaMaskConfiguration } from "@t3tools/contracts/metamask";
 import * as bundled from "./MetaMaskBridge.ts";
 
 // Only stateless extension integration is replaceable. Ownership, grants, request

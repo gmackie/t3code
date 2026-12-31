@@ -6,7 +6,7 @@ import {
   type ReverseDiffResult,
   type ReverseFirmwareArtifact,
   ReverseStoreError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reverse";
 import { diffFingerprints } from "./FirmwareDiff.ts";
 import * as Schema from "effect/Schema";
 import { runBoundedTool, type ToolResult } from "./ToolRunner.ts";

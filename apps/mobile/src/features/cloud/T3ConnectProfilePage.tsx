@@ -1,13 +1,13 @@
 import { SavedHistory } from "./SavedHistory";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage, findErrorTraceId } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { findErrorTraceId } from "@t3tools/client-runtime/errors";
+
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { MenuAction } from "@react-native-menu/menu";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
 import { type ReactNode, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
@@ -95,9 +95,13 @@ export function T3ConnectProfilePage() {
     const result = await deregisterEnvironment({
       accountId,
       environmentId: environment.environmentId,
+      linkedAt: environment.linkedAt,
     });
     mutationPendingRef.current = false;
     setDeregisteringEnvironmentId(null);
+    // Also after a failure: the relay may have removed it first, or another device did.
+    environmentsState.refresh();
+    void refreshRelayEnvironments();
 
     if (result._tag === "Success") {
       setRemovedEnvironments((current) => {
@@ -105,8 +109,6 @@ export function T3ConnectProfilePage() {
         linkedAtById.set(environment.environmentId, environment.linkedAt);
         return { accountId, linkedAtById };
       });
-      environmentsState.refresh();
-      void refreshRelayEnvironments();
       return;
     }
     if (isAtomCommandInterrupted(result)) return;

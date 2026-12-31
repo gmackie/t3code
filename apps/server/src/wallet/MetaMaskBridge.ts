@@ -1,7 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Playwright promises and request fingerprints.
 import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";
-import { MetaMaskApproval, MetaMaskError, type MetaMaskFeeUpdate } from "@t3tools/contracts";
+import {
+  MetaMaskApproval,
+  MetaMaskError,
+  type MetaMaskFeeUpdate,
+} from "@t3tools/contracts/metamask";
 import type { Page } from "playwright-core";
 import { decodeChainPermission } from "./chainPermissions.ts";
 

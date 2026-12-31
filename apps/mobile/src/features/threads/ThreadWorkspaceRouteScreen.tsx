@@ -1,5 +1,5 @@
 import { useNavigation } from "@react-navigation/native";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ComponentProps } from "react";
 
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -14,7 +14,7 @@ type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: Thr
 function ThreadWorkspaceReview({
   thread,
 }: {
-  readonly thread: ThreadRef & { readonly reviewKey?: string };
+  readonly thread: ThreadRef & { readonly reviewKey?: string; readonly repositoryPath?: string };
 }) {
   const { panes } = useWorkspacePaneState();
   return panes.auxiliaryPaneVisible ? <ReviewSheet route={{ params: thread }} /> : null;
@@ -34,6 +34,7 @@ export function ThreadWorkspaceRouteScreen({
           environmentId: EnvironmentId.make(environmentId),
           threadId: ThreadId.make(threadId),
           reviewKey: inspector?.type === "review" ? inspector.reviewKey : undefined,
+          repositoryPath: inspector?.type === "review" ? inspector.repositoryPath : undefined,
         }
       : null;
   useHardwareKeyboardCommand("review", () => {

@@ -10,6 +10,10 @@ import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/re
 import { useWorktreeSetup } from "./use-worktree-setup";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { AppBar, type AppBarMenu, type AppBarMenuItem } from "../../components/ui/AppBar";
+import {
+  backgroundWorkRefusedRunId,
+  isBackgroundWorkRefusal,
+} from "@t3tools/client-runtime/state/thread-execution";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import {
@@ -32,20 +36,17 @@ import {
 import { msg, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  isProviderNativeSubagentThread,
-  MessageId,
-  type RunId,
-  ThreadId,
-  type ProjectScript,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, MessageId, ThreadId, type RunId } from "@t3tools/contracts/baseSchemas";
+import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
+import type { ProjectScript } from "@t3tools/contracts/project";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
   projectScriptCwd,
   projectScriptRuntimeEnv,
@@ -72,7 +73,7 @@ import { useDelayedStatus } from "../../lib/useDelayedStatus";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { connectionRetryLabel } from "./floating-working-status";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useQuietThreadShell } from "../../state/entities";
+import { useQuietThreadShell, useProjects, useSideChats } from "../../state/entities";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
@@ -87,7 +88,9 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import {
-  useSelectedQuietThreadStructure,
+  useQuietVisibleTurnItemsValue,
+  useSelectedThreadOutline,
+  useThreadStructureValue,
   useSelectedThreadDetailError,
   useSelectedThreadDetailHistory,
   useSelectedThreadDetailStatus,
@@ -116,7 +119,12 @@ import { useSelectedThreadGitState } from "../../state/use-selected-thread-git-s
 import { useSelectedThreadRequests } from "../../state/use-selected-thread-requests";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useMissingWorkspace } from "./useThreadWorkspace";
+import { threadComposerErrorsAtom } from "../../state/thread-composer-error";
 import { useThreadComposerState } from "../../state/use-thread-composer-state";
+import type {
+  ThreadStructure,
+  ThreadStructureVisibleTurnItem,
+} from "@t3tools/client-runtime/state/models";
 import { resolveMergeBackTargetThreadId } from "@t3tools/client-runtime/state/thread-relationships";
 import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/project-grouping";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
@@ -128,7 +136,7 @@ import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-
 import { threadEnvironment, unconfirmedEnvironmentAtom } from "../../state/threads";
 import { threadErrorText, type ThreadSyncError } from "@t3tools/client-runtime/state/threads";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
-import { useProjects, useSideChats } from "../../state/entities";
+
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import {
   projectThreadContentPresentation,
@@ -170,6 +178,13 @@ import {
   forgetWorkspaceThread,
   workspaceThreadReopening,
 } from "../layout/workspace/workspace-selection-store";
+
+const selectHasDeferredTurnWork = (rows: ReadonlyArray<ThreadStructureVisibleTurnItem>) =>
+  rows.some((row) => row.item.deferredWork?.deferredTurn === true);
+
+const selectRetryablePreparation = (structure: ThreadStructure | null) =>
+  structure !== null &&
+  workspacePreparationRetryRunIds(structure.runs, structure.turnItems).size > 0;
 
 function firstRouteParam(value: string | string[] | undefined): string | null {
   const first = Array.isArray(value) ? value[0] : value;
@@ -754,7 +769,11 @@ function ThreadRouteContent(
     selectedThread?.environmentId ?? null,
     AuthTerminalOperateScope,
   );
-  const selectedThreadDetail = useSelectedQuietThreadStructure()?.projection ?? null;
+  const selectedThreadDetail = useSelectedThreadOutline()?.projection ?? null;
+  const retryablePreparation = useThreadStructureValue(
+    selectedThreadDetailRef,
+    selectRetryablePreparation,
+  );
   const detailHistory = useSelectedThreadDetailHistory();
   const { selectedThreadCwd, selectedThreadWorktreePath } = useSelectedThreadWorktree();
   const startSideChat = useStartSideChat();
@@ -805,10 +824,10 @@ function ThreadRouteContent(
     label: "load earlier thread history",
     reportFailure: false,
   });
-  const hasDeferredTurnWork =
-    selectedThreadDetail?.visibleTurnItems.some(
-      (row) => row.item.deferredWork?.deferredTurn === true,
-    ) === true;
+  const hasDeferredTurnWork = useQuietVisibleTurnItemsValue(
+    selectedThreadDetailRef,
+    selectHasDeferredTurnWork,
+  );
   const historyControls = (() => {
     const history = detailHistory;
     if (!selectedThread) {
@@ -1191,6 +1210,9 @@ function ThreadRouteContent(
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
+        if (isBackgroundWorkRefusal(error)) {
+          setActivity({ thread: routeThreadIdentity, kind: "background" });
+        }
         Dialog.alert(gt`Could not resume thread`, errorDisplayMessage(error, m) ?? gt`Try again.`);
       }
       return;
@@ -1358,10 +1380,7 @@ function ThreadRouteContent(
       (selectedThreadCreation?.message.creation?.workspaceMode === "worktree" &&
         selectedThreadCreation.outcome == null),
     hasWorktree: selectedThread?.worktreePath != null,
-    retryablePreparation:
-      selectedThreadDetail !== null &&
-      workspacePreparationRetryRunIds(selectedThreadDetail.runs, selectedThreadDetail.turnItems)
-        .size > 0,
+    retryablePreparation,
     runs: selectedThreadDetail?.runs ?? [],
     userMessages: [
       ...(selectedThreadDetail?.messages ?? []).flatMap((message) =>
@@ -1495,6 +1514,14 @@ function ThreadRouteContent(
         ? { kind: "preparing", preparingWorktree: true, serverOwned: true }
         : null;
     }
+    // The creation is held until its detail loads, so a failed load would read as preparing forever.
+    if (
+      selectedThreadCreation.outcome?.kind === "delivered" &&
+      selectedThreadDetail === null &&
+      props.detailError !== null
+    ) {
+      return null;
+    }
     if (selectedThreadCreation.outcome?.kind === "failed") {
       return {
         kind: "failed",
@@ -1587,6 +1614,18 @@ function ThreadRouteContent(
       (activity.kind === "side-chats" ? !canShowSideChats : !canShowBackground))
   ) {
     setActivity(null);
+  }
+  // A refused message says to press Stop, which only the background line has.
+  const composerError = useAtomValue(threadComposerErrorsAtom)[routeThreadIdentity ?? ""];
+  const refusal = !canShowBackground
+    ? null
+    : composerError?.blockedByBackgroundWork
+      ? composerError.messageId
+      : backgroundWorkRefusedRunId(selectedThread);
+  const [seenRefusal, setSeenRefusal] = useState<string | null>(null);
+  if (refusal !== seenRefusal) {
+    setSeenRefusal(refusal);
+    if (refusal !== null) setActivity({ thread: routeThreadIdentity, kind: "background" });
   }
   const hideActivity = () => setActivity(null);
   const toggleActivity = (kind: "side-chats" | "background") =>
@@ -1718,7 +1757,6 @@ function ThreadRouteContent(
         feedbackSubmissions={composer.feedbackSubmissions}
         onDismissFeedback={composer.dismissFeedback}
         pendingCreationMessage={selectedThreadCreation?.message ?? null}
-        pendingHandoff={composer.pendingHandoff}
         activityRun={composer.selectedThreadActivityRun}
         activeWorkStartedAt={
           creationState?.kind === "preparing" ||
@@ -1735,6 +1773,7 @@ function ThreadRouteContent(
         worktreeSetup={
           worktreeSetup
             ? {
+                environmentId: selectedThread.environmentId,
                 snapshot: worktreeSetup,
                 turnStarted: setupTurnStartedAt !== null,
                 onCancel: () => void handleCancelWorktreeSetup(),

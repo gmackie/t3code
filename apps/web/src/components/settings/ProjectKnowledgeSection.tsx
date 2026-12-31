@@ -6,7 +6,7 @@ import {
   type ProjectKnowledgeNotes,
   type ProjectKnowledgePassage,
   type ProjectKnowledgeSearchResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectKnowledge";
 import { useState } from "react";
 import { projectKnowledgeFailure } from "@t3tools/client-runtime/state/projectKnowledge";
 import { useEnvironment } from "../../state/environments";

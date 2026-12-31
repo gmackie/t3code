@@ -2,20 +2,18 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  ProviderInstanceId,
-  EnvironmentId,
-  AuthSessionId,
-  type OrchestrationV2ThreadProjection,
-  type Project,
-} from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { EnvironmentId, AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { type Project } from "@t3tools/contracts/project";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";

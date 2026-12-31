@@ -1,5 +1,5 @@
-import type { ComponentProps, ReactNode } from "react";
-import { useCallback, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useCallback, useRef, useState } from "react";
+
 import {
   Platform,
   Pressable,
@@ -62,7 +62,7 @@ export function ComposerInlineControl(props: {
       <Pressable
         accessibilityLabel={props.accessibilityLabel ?? props.label}
         accessibilityHint={props.accessibilityHint}
-        accessibilityRole={props.static ? undefined : "button"}
+        accessibilityRole={props.static ? "text" : "button"}
         accessibilityState={
           props.static ? undefined : { disabled: props.disabled, selected: props.selected }
         }

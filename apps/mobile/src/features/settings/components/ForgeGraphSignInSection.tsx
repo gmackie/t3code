@@ -1,6 +1,6 @@
 import { msg, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   FORGEGRAPH_SIGN_IN_STATUS_INTERVAL_MS,
   forgeGraphSignInFailure,
@@ -8,7 +8,7 @@ import {
 } from "@t3tools/client-runtime/forgegraph-sign-in";
 import { readForgeGraphSettings } from "@t3tools/client-runtime/source-control-clients";
 import { settlePromise, type AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import type { ForgeGraphSignInState } from "@t3tools/contracts";
+import { type ForgeGraphSignInState } from "@t3tools/contracts/forgeGraphSignIn";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Linking, View } from "react-native";
 

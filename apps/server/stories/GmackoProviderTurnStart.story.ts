@@ -1,15 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { ProjectId, type ProviderSessionId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { type ProviderAuthState } from "@t3tools/contracts/providerSetup";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  ProjectId,
-  type ProviderAuthState,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderSessionId,
-  ScheduledTaskId,
   WORKSPACE_MISSING_ERROR_CODE,
   missingWorkspaceMessage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

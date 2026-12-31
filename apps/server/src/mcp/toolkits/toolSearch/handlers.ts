@@ -17,13 +17,20 @@ export const layer = McpToolAccess.toLayer(ToolSearchToolkit, {
       );
       const exposure = yield* McpToolExposure.McpToolExposure;
       const portal = yield* Effect.serviceOption(McpPortal.McpPortal);
-      const builtin = yield* exposure.search(query);
-      if (Option.isNone(portal) || builtin.some((tool) => tool.name === query.trim())) {
-        return { tools: builtin };
+      const builtin = yield* exposure.search(scope.thread.providerSessionId, query, {
+        mode: "deferred-proxy",
+      });
+      if (Option.isNone(portal) || builtin.tools.some((tool) => tool.name === query.trim())) {
+        return builtin;
       }
       const { tools, unavailableServers } = yield* portal.value.discover(scope, query);
       return {
-        tools: tools.length ? yield* exposure.search(query, tools) : builtin,
+        ...(tools.length
+          ? yield* exposure.search(scope.thread.providerSessionId, query, {
+              mode: "deferred-proxy",
+              connected: tools,
+            })
+          : builtin),
         ...(unavailableServers.length > 0 ? { unavailableServers } : {}),
       };
     }),

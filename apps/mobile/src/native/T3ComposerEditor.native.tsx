@@ -1,5 +1,5 @@
 import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@t3tools/client-runtime/text-paste";
-import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
 import { markdownMathRanges } from "@t3tools/shared/markdownMath";
 import { fileDisplayName } from "@t3tools/shared/path";
@@ -10,8 +10,7 @@ import { requireNativeView } from "expo";
 import { useMessages } from "gt-react-native";
 import { TextInputWrapper } from "expo-paste-input";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import type { NativeSyntheticEvent, ViewProps } from "react-native";
-import { Platform, StyleSheet } from "react-native";
+import { type NativeSyntheticEvent, type ViewProps, Platform, StyleSheet } from "react-native";
 
 import {
   composerChipSizeSuffix,

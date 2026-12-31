@@ -1,11 +1,6 @@
-import type {
-  McpAppPanelContext,
-  McpPluginId,
-  McpPluginPanelId,
-  ProjectId,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+import { type McpAppPanelContext } from "@t3tools/contracts/mcpApps";
+import { type McpPluginId, type McpPluginPanelId } from "@t3tools/contracts/mcpPlugin";
+import { type ProjectId, type ThreadId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { McpAppCallToolResult, McpAppHostContext } from "@t3tools/client-runtime/mcp-apps";
 
 /**

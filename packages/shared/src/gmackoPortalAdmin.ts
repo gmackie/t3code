@@ -2,7 +2,7 @@ import {
   type GmackoPortalConnection,
   type GmackoPortalInput,
   GmackoPortalStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";

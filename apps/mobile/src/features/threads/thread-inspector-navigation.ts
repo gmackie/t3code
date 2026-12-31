@@ -1,6 +1,6 @@
 import { StackActions, useNavigation, type NavigationState } from "@react-navigation/native";
 import { createContext, use, useEffect, useEffectEvent, useRef } from "react";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Platform } from "react-native";
 
 import { resolveMobileSideThreadPresentation } from "@t3tools/client-runtime/side-thread";
@@ -25,6 +25,7 @@ export type ThreadInspectorTarget = {
   readonly tabId?: string;
   /** Keeps a diff line selection when its full-screen review moves into the column. */
   readonly reviewKey?: string;
+  readonly repositoryPath?: string;
   /** The environment's localhost page a "localPreview" shows. */
   readonly url?: string;
   readonly currentUrl?: string;
@@ -65,7 +66,11 @@ export function useOpenThreadReview() {
   const navigation = useNavigation();
   const openInspector = useOpenThreadInspector();
   return (
-    thread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
+    thread: {
+      readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
+      readonly repositoryPath?: string;
+    },
     replace = false,
   ) => {
     if (openInspector(thread, { type: "review", ...thread })) return;

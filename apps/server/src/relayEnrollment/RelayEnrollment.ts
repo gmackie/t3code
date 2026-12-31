@@ -3,7 +3,7 @@ import {
   RelayEnrollmentError,
   type RelayEnrollmentFailure,
   type RelayEnrollmentState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/relayEnrollment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";

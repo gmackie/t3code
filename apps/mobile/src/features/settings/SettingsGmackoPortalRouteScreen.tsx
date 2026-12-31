@@ -5,7 +5,7 @@ import {
   GMACKO_SERVER,
   gmackoPortalConnection,
 } from "@t3tools/client-runtime/gmacko-portal";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { allowsSharedGmackoPortal } from "@t3tools/shared/gmackoPortal";
 import { useGT } from "gt-react-native";
 import { Fragment, useState } from "react";

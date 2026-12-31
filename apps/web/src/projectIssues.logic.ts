@@ -1,4 +1,4 @@
-import type { IssueItem, ProjectIssueStatus } from "@t3tools/contracts";
+import { type IssueItem, type ProjectIssueStatus } from "@t3tools/contracts/issue";
 import { cn } from "./lib/utils";
 
 export type ProjectIssueViewMode = "list" | "kanban";

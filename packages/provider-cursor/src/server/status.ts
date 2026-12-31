@@ -1,11 +1,15 @@
-import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
+import {
+  resolveProviderProbeTimeoutMs,
+  buildBooleanOptionDescriptor,
+  buildSelectOptionDescriptor,
+  buildServerProvider,
+  COMPACT_SLASH_COMMAND,
+  providerModelsFromSettings,
+  type ServerProviderDraft,
+} from "@t3tools/provider-core/server/snapshotProbe";
 import type { SDKModel, SDKUser } from "@cursor/sdk";
-import type {
-  ModelCapabilities,
-  ProviderOptionDescriptor,
-  ServerProviderAuth,
-  ServerProviderModel,
-} from "@t3tools/contracts";
+import type { ModelCapabilities, ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { ServerProviderAuth, ServerProviderModel } from "@t3tools/contracts/server";
 import type { CursorSettings } from "../settings.ts";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
@@ -14,14 +18,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 
 import { cursorSdkParameterPriority, cursorSdkProviderOptionId } from "./sdkModel.ts";
-import {
-  buildBooleanOptionDescriptor,
-  buildSelectOptionDescriptor,
-  buildServerProvider,
-  COMPACT_SLASH_COMMAND,
-  providerModelsFromSettings,
-  type ServerProviderDraft,
-} from "@t3tools/provider-core/server/snapshotProbe";
+
 import * as CursorSdkCatalog from "./CursorSdkCatalog.ts";
 import packageJson from "../../package.json" with { type: "json" };
 

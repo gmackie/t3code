@@ -4,9 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
 import { AppState, Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Option from "effect/Option";
-import type { LiveActivityRegistration } from "@t3tools/contracts";
+import { type LiveActivityRegistration } from "@t3tools/contracts/environmentHttp";
 import { runtime } from "../../lib/runtime";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";

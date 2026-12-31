@@ -1,4 +1,4 @@
-import type { SystemsRun, SystemsSignalSeries } from "@t3tools/contracts";
+import { type SystemsRun, type SystemsSignalSeries } from "@t3tools/contracts/systems";
 
 /** An exact rational time as a short decimal-or-fraction label. */
 export const formatTime = (time: { readonly num: string; readonly den: string }) =>

@@ -1,4 +1,5 @@
-import { EnvironmentId, type CuaApplication } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type CuaApplication } from "@t3tools/contracts/cua";
 import { AppWindowIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { useState } from "react";

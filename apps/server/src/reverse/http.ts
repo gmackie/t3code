@@ -2,8 +2,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
-  type ReverseStoreError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { type ReverseStoreError } from "@t3tools/contracts/reverse";
 import {
   ReverseWorkbenchRequest,
   reverseOperationMutates,
@@ -13,13 +13,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import {
-  HttpIncomingMessage,
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-  HttpServerRespondable,
-} from "effect/http";
+import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import { authenticateRawRouteWithScope } from "../http.ts";
 import * as ReverseWorkbench from "./ReverseWorkbench.ts";
 

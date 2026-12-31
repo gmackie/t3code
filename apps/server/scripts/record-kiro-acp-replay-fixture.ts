@@ -6,7 +6,7 @@
  */
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ProviderReplayEntry } from "@t3tools/contracts";
+import type { ProviderReplayEntry } from "@t3tools/contracts/orchestrationV2";
 import { KiroSettings } from "@t3tools/provider-kiro/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
@@ -22,7 +22,7 @@ import * as Schema from "effect/Schema";
 import type * as EffectAcpProtocol from "effect-acp/protocol";
 
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
-import { KIRO_PROVIDER, makeKiroAdapter } from "@t3tools/provider-kiro/testing";
+import { KIRO_PROVIDER, makeKiroAdapter, makeKiroAcpRuntime } from "@t3tools/provider-kiro/testing";
 import { ACP_PROTOCOL } from "@t3tools/provider-acp/server/adapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -33,7 +33,6 @@ import { materializeFixtureInput } from "../testkit/fixtures/shared.ts";
 import { runOrchestratorV2Scenario } from "../testkit/OrchestratorScenario.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
-import { makeKiroAcpRuntime } from "@t3tools/provider-kiro/testing";
 
 const wallClock = Clock.Clock.defaultValue();
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

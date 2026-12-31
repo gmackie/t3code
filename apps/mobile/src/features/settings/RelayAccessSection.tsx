@@ -4,7 +4,8 @@ import {
   relayEnrollmentProblem,
 } from "@t3tools/client-runtime/relay-enrollment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, RelayEnrollmentAction } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type RelayEnrollmentAction } from "@t3tools/contracts/relayEnrollment";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Platform, TextInput, View } from "react-native";

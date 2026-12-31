@@ -1,4 +1,4 @@
-import type { CuaWindowPreviewFrame } from "@t3tools/contracts";
+import { type CuaWindowPreviewFrame } from "@t3tools/contracts/cua";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";

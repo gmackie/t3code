@@ -1,8 +1,8 @@
+import { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import {
-  ChatAttachment,
   HISTORY_BLOB_MAX_CHARS,
   type HistoryMirrorRecordKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/historyMirror";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

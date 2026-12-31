@@ -1,4 +1,4 @@
-import type { HostPressure } from "@t3tools/contracts";
+import type { HostPressure } from "@t3tools/contracts/resourceTelemetry";
 import { approvalPrefix } from "@t3tools/shared/historyMirrorDevice";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";

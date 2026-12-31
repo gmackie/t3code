@@ -4,9 +4,10 @@ import {
   relayEnrollmentProblem,
 } from "@t3tools/client-runtime/relay-enrollment";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, RelayEnrollmentAction } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type RelayEnrollmentAction } from "@t3tools/contracts/relayEnrollment";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 

@@ -35,6 +35,8 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/browser-secret/**/*",
   "!apps/desktop/prod-resources/apple-speech",
   "!apps/desktop/prod-resources/apple-speech/**/*",
+  "!apps/desktop/prod-resources/mac-modifier-pair",
+  "!apps/desktop/prod-resources/mac-modifier-pair/**/*",
   "!apps/desktop/prod-resources/windows-server",
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
@@ -105,7 +107,7 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: DesktopBuildArch) {
   ];
 }
 
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 80;
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 90;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
@@ -254,6 +256,9 @@ export function createDesktopElectronBuilderConfig(
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
+      ...(platform === "mac"
+        ? [{ from: "apps/desktop/prod-resources/mac-modifier-pair", to: "mac-modifier-pair" }]
+        : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && input.wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
@@ -285,8 +290,24 @@ export function createDesktopElectronBuilderConfig(
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
+      ...(updateChannel === "gmacko"
+        ? {}
+        : {
+            extraResources: [
+              {
+                from: NodePath.join(
+                  input.repoRoot,
+                  "assets",
+                  updateChannel === "nightly" ? "nightly" : "prod",
+                  "Assets.car",
+                ),
+                to: "Assets.car",
+              },
+            ],
+          }),
       category: "public.app-category.developer-tools",
       extendInfo: {
+        ...(updateChannel === "gmacko" ? {} : { CFBundleIconName: "app-icon" }),
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:

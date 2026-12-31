@@ -3,9 +3,8 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2PromptSuggestion,
   type OrchestrationV2Run,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { offerablePromptSuggestion } from "@t3tools/provider-core/server/promptSuggestion";
 import { timeoutResponse } from "@t3tools/provider-core/server/textGenerationOperations";
 import { limitTitleMessage } from "@t3tools/provider-core/server/threadTitleContext";

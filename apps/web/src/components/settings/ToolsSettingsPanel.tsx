@@ -1,17 +1,15 @@
 import {
-  AuthSettingsWriteScope,
-  codexMcpToolApprovalKey,
-  isManagedSettingPath,
   mcpServerTransportSummary,
   suggestMcpServerName,
   type AgentMcpServer,
   type AgentMcpServerSource,
-  type EnvironmentId,
-  type McpGatewayServer,
   type McpServerConfig,
-  type ProjectId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import { type McpGatewayServer } from "@t3tools/contracts/provider";
+import { codexMcpToolApprovalKey, type ServerSettings } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import { T3_TOOLS_TITLE, alwaysAllowedCount } from "@t3tools/client-runtime/state/shared-settings";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
@@ -19,7 +17,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { GMACKO_SERVER, gmackoPortalConnection } from "@t3tools/client-runtime/gmacko-portal";
 import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -51,7 +49,6 @@ import {
 import { Button, InlineButton } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { Switch } from "../ui/switch";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { GmackoPortalSettings } from "./GmackoPortalSettings";
@@ -77,12 +74,12 @@ import {
   mcpFailuresInScope,
   mcpServerNote,
   mcpServerNoteCopy,
-  mcpServerStartup,
   offersMcpSignIn,
   projectCheckouts,
   projectMcpServerConfigs,
   removeMcpServer,
   removeMcpServerCopy,
+  saveMcpServerPatch,
   type McpServerNote,
   type McpServerNoteTone,
   type McpServerSource,
@@ -151,12 +148,14 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   );
   const configs = settings?.mcpServers ?? {};
   const portalOnly = settings?.gmackoPortalOnly ?? false;
-  const names = new Set(Object.keys(configs));
+  const canEditProjectServers = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.projectMcpServerEdits === true,
+  );
   // A server just added at an address signs in as soon as its row shows it offers one.
   const [signInNext, setSignInNext] = useState<string | null>(null);
   const servers = useMcpServerDialog({
     environmentId,
-    names,
     onAdded: (name, config) => {
       if (config.transport.type === "http") setSignInNext(name);
     },
@@ -292,6 +291,9 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
             canEdit={canChange}
             editDisabledReason={writeDisabledReason}
             lockedReason={lockedReason}
+            {...(canEditProjectServers
+              ? { onEdit: (name, config) => servers.edit(name, config, project.id) }
+              : {})}
             sectionId={`project-mcp-servers-${project.id}`}
             title={gt`This project's servers`}
             description={
@@ -397,40 +399,6 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       ) : null}
       {portalOnly ? null : servers.dialog}
     </SettingsPageContainer>
-  );
-}
-
-function ServerStartup({
-  server,
-  environmentId,
-  name,
-  disabled,
-}: {
-  environmentId: EnvironmentId;
-  name: string;
-  disabled: boolean;
-  server: McpServerConfig | AgentMcpServer | undefined;
-}) {
-  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
-  const update = useAtomCommand(serverEnvironment.updateSettings);
-  const policy = useManagedPolicy(environmentId);
-  const startup = mcpServerStartup(settings, policy, name, server);
-  if (!startup) return null;
-  return (
-    <label className="mt-1 flex w-fit items-center gap-2 text-xs text-muted-foreground">
-      <Switch
-        size="sm"
-        disabled={disabled || startup.disabled}
-        checked={startup.value}
-        onCheckedChange={(eager) =>
-          void update({
-            environmentId,
-            input: { patch: { setMcpServerEager: { name, eager } } },
-          })
-        }
-      />
-      <T>Start with every Claude session</T>
-    </label>
   );
 }
 
@@ -559,7 +527,9 @@ function McpServerRows({
   return section(
     <>
       {offImpact !== null ? (
-        <McpGatewayOffRow environmentId={environmentId} impact={offImpact} />
+        <p className="px-4 py-2 text-xs text-muted-foreground first:rounded-t-xl">
+          {m(GATEWAY_OFF_MESSAGES[offImpact])}
+        </p>
       ) : null}
       {notice}
       <div className="@container/tools-table">
@@ -621,30 +591,6 @@ function McpServerRows({
         </div>
       </div>
     </>,
-  );
-}
-
-function McpGatewayOffRow({
-  environmentId,
-  impact,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly impact: "sign-in-and-use" | "sign-in" | "use";
-}) {
-  const m = useMessages();
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 first:rounded-t-xl">
-      <p className="min-w-0 text-xs text-muted-foreground">{m(GATEWAY_OFF_MESSAGES[impact])}</p>
-      <Button
-        variant="outline"
-        size="sm"
-        render={
-          <Link to="/settings/labs" search={{ machine: environmentId }} hash="mcp-gateway-beta" />
-        }
-      >
-        <T>Open Labs</T>
-      </Button>
-    </div>
   );
 }
 
@@ -877,7 +823,9 @@ function McpGatewayServerRow({
               onClick={() =>
                 void save({
                   environmentId,
-                  input: { patch: { mcpServers: { [server.name]: { ...config, enabled: true } } } },
+                  input: {
+                    patch: saveMcpServerPatch(server.name, { ...config, enabled: true }, projectId),
+                  },
                 })
               }
             >
@@ -958,14 +906,6 @@ function McpGatewayServerRow({
           )}
         >
           <ServerAddressText summary={server.summary} />
-          {canManage && project === undefined ? (
-            <ServerStartup
-              server={config}
-              environmentId={environmentId}
-              name={server.name}
-              disabled={!canEdit || lockedReason !== undefined}
-            />
-          ) : null}
         </div>
 
         {noteBadge === null ? null : (
@@ -1107,6 +1047,7 @@ function AgentMcpServerRows({
   );
   const ownSettings = settings ?? NO_AGENT_SERVER_SETTINGS;
   const configs = ownSettings.mcpServers;
+  const names = new Set(Object.keys(configs));
   // The dimmed row and "Turn on" carry the off state; status text would widen the action column.
   const turnedOff = (name: string) => (
     <EditControl lockedReason={switchLockedReason} disabledReason={editDisabledReason}>
@@ -1178,7 +1119,6 @@ function AgentMcpServerRows({
       ),
     );
   }
-  const names = new Set(Object.keys(configs));
   const { agents, shown, servers, unlisted } = agentMcpServerList(
     query.data.servers,
     ownSettings,
@@ -1189,7 +1129,10 @@ function AgentMcpServerRows({
       <SettingsRow
         title={<T>No MCP servers found</T>}
         description={
-          <T>None of Claude, Codex, Grok Build, Kiro, Antigravity or fx names one in its config.</T>
+          <T>
+            None of Claude, Codex, Grok Build, GitHub Copilot, Kiro, Antigravity or fx names one in
+            its config.
+          </T>
         }
       />,
     );
@@ -1281,14 +1224,6 @@ function AgentMcpServerRows({
                   <span className="block truncate text-xs leading-5 text-muted-foreground">
                     <T>SSE transport</T>
                   </span>
-                ) : null}
-                {!added ? (
-                  <ServerStartup
-                    server={server}
-                    environmentId={environmentId}
-                    name={server.name}
-                    disabled={!canSwitch}
-                  />
                 ) : null}
               </div>
 

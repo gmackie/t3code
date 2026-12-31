@@ -1,5 +1,7 @@
 import { isRunUsingComputer } from "@t3tools/client-runtime/state/computerUse";
-import type { CuaWindowPreviewFrame, RunId, ScopedThreadRef } from "@t3tools/contracts";
+import { type CuaWindowPreviewFrame } from "@t3tools/contracts/cua";
+import { type RunId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
 import { useState } from "react";

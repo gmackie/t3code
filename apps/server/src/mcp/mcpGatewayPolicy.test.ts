@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, McpServerName } from "@t3tools/contracts";
+import { McpServerName } from "@t3tools/contracts/agentTools";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 
 import { gatewayCandidate, gatewayStillAllows } from "./mcpGatewayPolicy.ts";
 
@@ -42,6 +43,9 @@ it("allows a route whose config is the configured one with its references expand
   };
   const previous = gatewayCandidate(loopback, thread, "notes");
   assert.isDefined(previous);
+  const gatewayOff = { ...loopback, mcpGatewayEnabled: false };
+  assert.isFalse(gatewayStillAllows(gatewayOff, thread, previous!));
+  assert.isUndefined(gatewayCandidate(gatewayOff, thread, "notes"));
   const restricted = { ...loopback, gmackoPortalOnly: true };
   assert.isFalse(gatewayStillAllows(restricted, thread, previous!));
   assert.isUndefined(gatewayCandidate(restricted, thread, "notes"));

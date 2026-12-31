@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { act } from "react";
+import { type ReactNode, act } from "react";
+
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -160,6 +160,10 @@ it("splits a pasted pairing link and preserves the code during address edits", (
     enter(address, "  http://100.82.53.91:3773/pair#token=test-pairing-code\n");
     expect(address.value).toBe("http://100.82.53.91:3773");
     expect(code.value).toBe("test-pairing-code");
+
+    enter(code, "https://host.example.ts.net:8443/pair#token=other-pairing-code");
+    expect(address.value).toBe("https://host.example.ts.net:8443");
+    expect(code.value).toBe("other-pairing-code");
 
     enter(code, "replacement-code");
     for (const value of ["", "100.82.53.92:3773", "http://100.82.53.92:3773/"]) {

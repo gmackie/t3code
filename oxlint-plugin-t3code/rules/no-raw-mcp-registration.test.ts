@@ -11,9 +11,11 @@ describe("t3code/no-raw-mcp-registration", () => {
   rule.valid(
     "allows the rest of effect/ai and type-only McpServer imports",
     `
-      import { McpSchema, Tool, Toolkit } from "effect/ai";
-      import type { McpServer } from "effect/ai";
-      import { type McpServer as Server } from "effect/ai";
+      import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
+      import type * as McpServer from "effect/ai/McpServer";
+      import type * as Server from "effect/ai/McpServer";
       export type Service = McpServer.McpServer | Server.McpServer;
       export const used = [McpSchema, Tool, Toolkit];
     `,
@@ -22,7 +24,7 @@ describe("t3code/no-raw-mcp-registration", () => {
   rule.invalid(
     "reports importing McpServer from effect/ai",
     `
-      import { McpServer } from "effect/ai";
+      import * as McpServer from "effect/ai/McpServer";
       export const server = McpServer.McpServer;
     `,
     (output) => {
@@ -113,7 +115,15 @@ describe("t3code/no-raw-mcp-registration", () => {
   testFile.valid(
     "lets tests import McpServer to build a server",
     `
-      import { McpServer } from "effect/ai";
+      import * as McpServer from "effect/ai/McpServer";
+      export const layer = McpServer.McpServer.layer;
+    `,
+  );
+
+  testFile.invalid(
+    "reports a test importing McpServer from the effect/ai barrel",
+    `
+      import * as McpServer from "effect/ai/McpServer";
       export const layer = McpServer.McpServer.layer;
     `,
   );
@@ -121,7 +131,7 @@ describe("t3code/no-raw-mcp-registration", () => {
   testFile.invalid(
     "reports a test importing McpServer under another name",
     `
-      import { McpServer as Server } from "effect/ai";
+      import * as Server from "effect/ai/McpServer";
       export const registration = Server.toolkit(SomeToolkit);
     `,
     (output) => {

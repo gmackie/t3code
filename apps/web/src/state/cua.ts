@@ -1,5 +1,7 @@
 import { createCuaEnvironmentAtoms } from "@t3tools/client-runtime/state/cua";
-import type { CuaWindowPreviewState, ScopedThreadRef, EnvironmentId } from "@t3tools/contracts";
+import { type CuaWindowPreviewState } from "@t3tools/contracts/cua";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironmentQuery } from "./query";

@@ -1,4 +1,4 @@
-import { type GmackoReleaseInput, gmackoReleaseTools } from "@t3tools/contracts";
+import { type GmackoReleaseInput, gmackoReleaseTools } from "@t3tools/contracts/gmackoRelease";
 
 type Tool = GmackoReleaseInput["tool"];
 

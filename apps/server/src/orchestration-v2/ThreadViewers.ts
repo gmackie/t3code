@@ -3,13 +3,13 @@
  * Background work that only matters to someone looking (polling a linked pull request)
  * asks here and slows down for threads nobody is looking at.
  */
-import type { HtmlPreviewTheme } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
+import type { HtmlPreviewTheme } from "@t3tools/contracts/preview";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as Clock from "effect/Clock";
 
 /**
  * How long a thread still counts as shown after its last viewer left, so switching between

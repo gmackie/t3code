@@ -1,7 +1,9 @@
 import type { MessageResolver } from "~/i18n/messages";
 import { msg, useMessages } from "gt-react";
 import { useAtomRefresh } from "@effect/atom-react";
-import type { EnvironmentId, McpPluginEntry, McpServerVariable } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type McpPluginEntry } from "@t3tools/contracts/mcpPlugin";
+import { type McpServerVariable } from "@t3tools/contracts/agentTools";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

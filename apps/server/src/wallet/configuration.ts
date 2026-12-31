@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";
-import { MetaMaskConfiguration, MetaMaskError } from "@t3tools/contracts";
+import { MetaMaskConfiguration, MetaMaskError } from "@t3tools/contracts/metamask";
 
 const decodeConfiguration = Schema.decodeUnknownSync(MetaMaskConfiguration);
 const decodeManifest = Schema.decodeUnknownSync(

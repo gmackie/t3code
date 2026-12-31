@@ -10,11 +10,11 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthSessionId,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as Clock from "effect/Clock";
 import * as Option from "effect/Option";

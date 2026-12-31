@@ -1,4 +1,4 @@
-import { CuaDriverMcpConfiguration, type DesktopCuaDriverRequest } from "@t3tools/contracts";
+import { CuaDriverMcpConfiguration, type DesktopCuaDriverRequest } from "@t3tools/contracts/cua";
 import { cuaDriverHostOptions } from "@t3tools/shared/cuaDriverHostOptions";
 import type {
   EmbeddedCuaDriverHost,

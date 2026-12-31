@@ -1,4 +1,4 @@
-import type { RoutingMetricRow } from "@t3tools/contracts";
+import { type RoutingMetricRow } from "@t3tools/contracts/routing";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

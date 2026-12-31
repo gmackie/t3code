@@ -5,8 +5,8 @@ import {
   releaseTrackers,
 } from "@t3tools/client-runtime/gmacko-portal";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, TextInput, View } from "react-native";

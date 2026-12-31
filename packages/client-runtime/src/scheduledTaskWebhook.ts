@@ -5,11 +5,10 @@ import {
   type ScheduledTaskWebhookFilter,
   type ScheduledTaskWebhookFilterOp,
   type ScheduledTaskSchedule,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/scheduledTask";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 export const DEFAULT_WEBHOOK_PROMPT = "Handle this webhook:\n{{body}}";
 

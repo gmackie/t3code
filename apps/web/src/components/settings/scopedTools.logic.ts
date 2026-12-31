@@ -9,11 +9,12 @@ import {
   type McpServerProjectOverride,
   type McpServerTransport,
   type McpServerVariable,
+} from "@t3tools/contracts/agentTools";
+import {
   type ProviderDriverKind,
   type ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderSkill,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { type ServerProvider, type ServerProviderSkill } from "@t3tools/contracts/server";
 import { msg, mSource } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

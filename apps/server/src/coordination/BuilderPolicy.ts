@@ -1,4 +1,5 @@
-import { ProjectId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   BobBuilderUsage,
   BobCoordinationError,

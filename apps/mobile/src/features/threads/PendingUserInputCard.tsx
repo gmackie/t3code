@@ -1,6 +1,11 @@
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { Button } from "../../components/ui/Button";
 import { QuestionAttachments } from "./QuestionAttachments";
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type RuntimeRequestId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -9,8 +14,8 @@ import {
   textDirection,
   type TextDirection,
 } from "@t3tools/shared/textDirection";
-import { AsyncResult } from "effect/reactivity";
-import { useState } from "react";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useState, type ReactNode } from "react";
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -34,7 +39,10 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 
-import { derivePendingUserInputCompactHeight } from "./pendingUserInputLayout";
+import {
+  derivePendingUserInputCompactHeight,
+  deriveQuestionTextMaxHeight,
+} from "./pendingUserInputLayout";
 
 import { mobilePreferencesAtom } from "../../state/preferences";
 
@@ -55,7 +63,7 @@ import {
   resolveWorkspaceRelativeFilePath,
 } from "../files/filePath";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { useLiveThreadLinkLabels } from "../../state/entities";
+import { useLiveThreadLinkLabels } from "./useLiveThreadLinkLabels";
 import { serverEnvironment } from "../../state/server";
 import {
   isPendingUserInputOptionSelected,
@@ -136,7 +144,7 @@ function QuestionText(props: {
       environmentId: String(props.environmentId),
       threadId: String(props.threadId),
       path: fileRoutePathSegments(
-        resolveWorkspaceRelativeFilePath(props.workspaceRoot, path) ?? path,
+        projectPanelPath(resolveWorkspaceRelativeFilePath(props.workspaceRoot, path) ?? path),
       ),
       ...(link.line ? { line: String(link.line) } : {}),
     });
@@ -181,6 +189,43 @@ export function usePendingUserInputPresentation(
   } as const;
 }
 
+function QuestionLayout(props: {
+  readonly text: ReactNode;
+  readonly cardMaxHeight: DerivedValue<number>;
+  readonly footerHeight: SharedValue<number>;
+  readonly hasNext: boolean;
+  readonly children: ReactNode;
+}) {
+  const { cardMaxHeight, footerHeight, hasNext } = props;
+  const answersHeight = useSharedValue(0);
+  const textStyle = useAnimatedStyle(() => ({
+    maxHeight: deriveQuestionTextMaxHeight({
+      cardMaxHeight: cardMaxHeight.value,
+      footerHeight: footerHeight.value,
+      answersHeight: answersHeight.value,
+      hasNext,
+    }),
+  }));
+  return (
+    <View className="gap-2 pt-1">
+      <Animated.ScrollView
+        bounces={false}
+        keyboardShouldPersistTaps="handled"
+        nestedScrollEnabled
+        style={[{ flexGrow: 0 }, textStyle]}
+      >
+        {props.text}
+      </Animated.ScrollView>
+      <View
+        className="gap-2"
+        onLayout={(event) => answersHeight.set(event.nativeEvent.layout.height)}
+      >
+        {props.children}
+      </View>
+    </View>
+  );
+}
+
 export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const gt = useGT();
   const { colorScheme } = useControlTheme();
@@ -216,6 +261,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   // The host's maxHeight already excludes the open keyboard, on the UI thread.
   const maxHeight = props.maxHeight;
   const measuredCardHeight = useSharedValue(0);
+  const footerHeight = useSharedValue(0);
   const lastKeyboardHeight = useSharedValue(0);
   useAnimatedReaction(
     () => Math.abs(keyboardHeight.value),
@@ -381,15 +427,22 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       {visibleQuestions.map((question) => {
         const draft = props.drafts[question.id];
         return (
-          <View key={question.id} className="gap-2 pt-1">
-            <QuestionText
-              markdown={question.question}
-              environmentId={props.environmentId}
-              threadId={props.threadId}
-              workspaceRoot={props.workspaceRoot}
-              setDirection={setDirection}
-              preserveSoftBreaks
-            />
+          <QuestionLayout
+            key={question.id}
+            cardMaxHeight={availableHeight}
+            footerHeight={footerHeight}
+            hasNext={!paginated && question !== props.pendingUserInput.questions.at(-1)}
+            text={
+              <QuestionText
+                markdown={question.question}
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                workspaceRoot={props.workspaceRoot}
+                setDirection={setDirection}
+                preserveSoftBreaks
+              />
+            }
+          >
             {question.header.trim() && question.header.trim() !== question.question.trim() ? (
               <Text
                 textRole="footnote"
@@ -494,58 +547,71 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                 onInputFocusChange={props.onInputFocusChange}
               />
             ) : null}
-          </View>
+          </QuestionLayout>
         );
       })}
-      {paginated && isLastQuestion && props.answers === null ? (
-        <Text className="font-sans text-xs text-foreground-muted">
-          {count > 1
-            ? gt`Answer every question before submitting. Use Back to review earlier answers.`
-            : gt`Choose an option or enter an answer before submitting.`}
-        </Text>
-      ) : null}
-      <View className="flex-row gap-3">
-        {paginated && count > 1 ? (
+      <View
+        className="gap-2.5"
+        onLayout={(event) => footerHeight.set(event.nativeEvent.layout.height)}
+      >
+        {paginated && isLastQuestion && props.answers === null ? (
+          <Text className="font-sans text-xs text-foreground-muted">
+            {count > 1
+              ? gt`Answer every question before submitting. Use Back to review earlier answers.`
+              : gt`Choose an option or enter an answer before submitting.`}
+          </Text>
+        ) : null}
+        <View className="flex-row gap-3">
+          {paginated && count > 1 ? (
+            <View className="flex-1">
+              <Button
+                label={gt`Back`}
+                fullWidth
+                tone="secondary"
+                disabled={activeQuestionIndex === 0 || isResponding}
+                onPress={() => navigateToQuestion(activeQuestionIndex - 1)}
+              />
+            </View>
+          ) : null}
           <View className="flex-1">
             <Button
-              label={gt`Back`}
+              label={
+                isResponding
+                  ? gt`Submitting…`
+                  : showSubmit
+                    ? count === 1
+                      ? gt`Submit answer`
+                      : gt`Submit answers`
+                    : gt`Next`
+              }
               fullWidth
-              tone="secondary"
-              disabled={activeQuestionIndex === 0 || isResponding}
-              onPress={() => navigateToQuestion(activeQuestionIndex - 1)}
+              tone={showSubmit && props.answers === null ? "secondary" : "primary"}
+              disabled={
+                isResponding ||
+                (showSubmit &&
+                  (!props.canOperateThread || responseDisabled || props.answers === null))
+              }
+              onPress={() => {
+                if (showSubmit) void props.onSubmit();
+                else navigateToQuestion(activeQuestionIndex + 1);
+              }}
             />
           </View>
-        ) : null}
-        <View className="flex-1">
-          <Button
-            label={isResponding ? gt`Submitting…` : showSubmit ? gt`Submit answers` : gt`Next`}
-            fullWidth
-            tone={showSubmit && props.answers === null ? "secondary" : "primary"}
-            disabled={
-              isResponding ||
-              (showSubmit &&
-                (!props.canOperateThread || responseDisabled || props.answers === null))
-            }
-            onPress={() => {
-              if (showSubmit) void props.onSubmit();
-              else navigateToQuestion(activeQuestionIndex + 1);
-            }}
-          />
         </View>
+        {props.pendingUserInput.dismissible ? (
+          <Button
+            label={gt`Dismiss without answering`}
+            tone="text"
+            disabled={isResponding}
+            onPress={() => void props.onDismiss()}
+          />
+        ) : null}
+        {!props.canOperateThread ? (
+          <Text className="font-sans text-xs text-foreground-tertiary">
+            <T>This connection cannot submit answers.</T>
+          </Text>
+        ) : null}
       </View>
-      {props.pendingUserInput.dismissible ? (
-        <Button
-          label={gt`Dismiss without answering`}
-          tone="text"
-          disabled={isResponding}
-          onPress={() => void props.onDismiss()}
-        />
-      ) : null}
-      {!props.canOperateThread ? (
-        <Text className="font-sans text-xs text-foreground-tertiary">
-          <T>This connection cannot submit answers.</T>
-        </Text>
-      ) : null}
     </>
   );
   if (showExpandedModal) {

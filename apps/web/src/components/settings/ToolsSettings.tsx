@@ -1,16 +1,17 @@
-import { plural, part } from "gt-react";
-import { msg, useGT, useMessages } from "gt-react";
+import { plural, part, msg, useGT, useMessages } from "gt-react";
+
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import {
-  AuthProvidersManageScope,
   requiredScopesForServerSettingsPatch,
-  type EnvironmentId,
+  type ServerSettingsPatch,
+} from "@t3tools/contracts/settings";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import {
   mcpServerTransportSummary,
   type McpServerProjectOverride,
   type McpServerTransport,
-  type ProjectId,
-  type ServerProvider,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { toastManager } from "../ui/toast";

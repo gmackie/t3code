@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import type { RelayManagedEndpointProvider } from "@t3tools/contracts/relay";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 
 import * as AccountDeletion from "../src/accounts/AccountDeletion.ts";
 import * as OidcJwt from "../src/auth/OidcJwt.ts";
+import * as EnvironmentLinker from "../src/environments/EnvironmentLinker.ts";
+import * as EnvironmentLinks from "../src/environments/EnvironmentLinks.ts";
 import * as ManagedEndpointProvider from "../src/environments/ManagedEndpointProvider.ts";
 import * as RelayHttpApi from "../src/http/Api.ts";
 import * as RelaySchema from "../src/persistence/schema.ts";
@@ -313,6 +316,9 @@ describe("Spec: GMACKO T3 relay endpoints", () => {
       Story.expect(label, (state) =>
         Effect.gen(function* () {
           const relinkedAt = DateTime.formatIso(yield* DateTime.now);
+          const [previous] = yield* Effect.promise(() =>
+            state.ctx.db.select().from(RelaySchema.relayEnvironmentLinks),
+          );
           const unlinked = yield* state.ctx.run(
             Effect.gen(function* () {
               const provider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
@@ -320,6 +326,7 @@ describe("Spec: GMACKO T3 relay endpoints", () => {
                 userId: user.userId,
                 environmentId: box.id,
                 managedEndpointNamespace: Crypto.TEST_NAMESPACE,
+                linkedAt: previous!.createdAt,
               }).pipe(
                 Effect.provideService(ManagedEndpointProvider.ManagedEndpointProvider, {
                   ...provider,
@@ -327,7 +334,7 @@ describe("Spec: GMACKO T3 relay endpoints", () => {
                     Effect.promise(() =>
                       state.ctx.db
                         .update(RelaySchema.relayEnvironmentLinks)
-                        .set({ updatedAt: relinkedAt, revokedAt: null }),
+                        .set({ createdAt: relinkedAt, updatedAt: relinkedAt, revokedAt: null }),
                     ).pipe(Effect.andThen(provider.prepareDeprovision(input))),
                 }),
               );
@@ -356,6 +363,121 @@ describe("Spec: GMACKO T3 relay endpoints", () => {
       ),
       Story.advance("1 second"),
       racedUnlink("a revoked link was relinked"),
+    );
+  });
+
+  it.effect("cleans T3 connector leases when removals race renewals", () => {
+    const user = Story.User.ref("user_removed_renewal");
+    const box = Story.Host.ref("env-removed-renewal");
+    const challengeRequest = JSON.stringify({
+      notificationsEnabled: true,
+      liveActivitiesEnabled: true,
+      managedTunnelsEnabled: true,
+      supportedManagedEndpointProviders: ["t3_relay"],
+    });
+    return story(
+      linkVia(user, box, ["t3_relay"]),
+      Story.advance("1 second"),
+      Story.expect("a removal during renewal leaves no connector credential", (state) =>
+        Effect.gen(function* () {
+          const res = yield* state.http("POST", "/v1/client/environment-link-challenges", {
+            headers: {
+              authorization: `Bearer ${state.ensureUser(user).sessionToken}`,
+              "content-type": "application/json",
+            },
+            body: challengeRequest,
+          });
+          expect(res.status).toBe(200);
+          const proof = yield* Crypto.signLinkProof({
+            host: state.ensureHost(box),
+            challenge: (res.body as { readonly challenge: string }).challenge,
+            nowSeconds: yield* state.nowSeconds,
+            endpoint: {
+              httpBaseUrl: `https://${box.id}.${Crypto.TEST_TUNNEL_DOMAIN}`,
+              wsBaseUrl: `wss://${box.id}.${Crypto.TEST_TUNNEL_DOMAIN}`,
+              providerKind: "t3_relay",
+            },
+          });
+          const links = yield* state.ctx.run(EnvironmentLinks.EnvironmentLinks);
+          const current = yield* links.getForUser({ userId: user.userId, environmentId: box.id });
+          const result = yield* state.ctx.run(
+            EnvironmentLinker.EnvironmentLinker.use((linker) =>
+              linker.link({
+                userId: user.userId,
+                request: {
+                  proof,
+                  notificationsEnabled: true,
+                  liveActivitiesEnabled: true,
+                  managedTunnelsEnabled: true,
+                  managedEndpointProvider: "t3_relay",
+                  renewOnly: true,
+                },
+              }),
+            ).pipe(
+              Effect.provide(Layer.fresh(EnvironmentLinker.layer)),
+              Effect.provideService(EnvironmentLinks.EnvironmentLinks, {
+                ...links,
+                upsert: () =>
+                  links
+                    .revokeForUser({
+                      userId: user.userId,
+                      environmentId: box.id,
+                      linkedAt: current!.linkedAt,
+                    })
+                    .pipe(Effect.orDie, Effect.as(false)),
+              }),
+              Effect.flip,
+            ),
+          );
+          expect(result).toMatchObject({
+            _tag: "EnvironmentLinkProofInvalid",
+            reason: "link_removed",
+          });
+          expect(state.ctx.t3Relay.endpoints.size).toBe(0);
+          expect(
+            yield* links.getForUser({ userId: user.userId, environmentId: box.id }),
+          ).toBeNull();
+        }),
+      ),
+      Story.advance("1 second"),
+      linkVia(user, box, ["t3_relay"]),
+      Story.expect("unlink captures a renewed connector after reading the old lease", (state) =>
+        state.ctx.run(
+          Effect.gen(function* () {
+            const links = yield* EnvironmentLinks.EnvironmentLinks;
+            const endpoint = onlyEndpoint(state);
+            const renewedLease = "renewed-before-revocation";
+            const unlinked = yield* RelayHttpApi.unlinkEnvironmentRecord({
+              userId: user.userId,
+              environmentId: box.id,
+              managedEndpointNamespace: Crypto.TEST_NAMESPACE,
+            }).pipe(
+              Effect.provideService(EnvironmentLinks.EnvironmentLinks, {
+                ...links,
+                revokeForUser: (input) =>
+                  Effect.promise(() =>
+                    state.ctx.db.update(RelaySchema.relayEnvironmentLinks).set({
+                      endpointConnectorLeaseId: renewedLease,
+                    }),
+                  ).pipe(
+                    Effect.andThen(
+                      Effect.sync(() =>
+                        state.ctx.t3Relay.endpoints.set(endpoint.endpointKey, {
+                          connectorToken: endpoint.connectorToken,
+                          connectorLeaseId: renewedLease,
+                        }),
+                      ),
+                    ),
+                    Effect.andThen(links.revokeForUser(input)),
+                  ),
+              }),
+            );
+            expect(unlinked).toBe(true);
+            expect(state.ctx.t3Relay.endpoints.size).toBe(0);
+            expect(state.ctx.t3Relay.revocations.at(-1)?.connectorLeaseId).toBe(renewedLease);
+          }),
+        ),
+      ),
     );
   });
 

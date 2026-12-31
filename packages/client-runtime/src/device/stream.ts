@@ -10,9 +10,8 @@ import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import { createCanvasFrameSink, type DeviceFrameSink } from "./frame.ts";
 import { type DeviceHubAccess, withDeviceHubQuery } from "./hubAccess.ts";
-import type { DevicePlatform } from "@t3tools/contracts";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import type { DevicePlatform } from "@t3tools/contracts/device";
+import { mSource, msg, type M } from "gt-i18n";
 
 export type DeviceStreamStatus = "connecting" | "streaming" | "error";
 

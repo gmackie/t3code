@@ -6,7 +6,7 @@
  */
 import * as NodeModule from "node:module";
 
-import { ManagedPolicyDocument, type ManagedPolicySummary } from "@t3tools/contracts";
+import { ManagedPolicyDocument, type ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -77,17 +77,33 @@ export function deniedBy(
   return policy.document?.limits?.[capability] === false ? policy.document.organization : undefined;
 }
 
-/** Links were once a setting; a policy that locked it off still switches them off. */
-const withRetiredLinksSetting = (document: ManagedPolicyDocument): ManagedPolicyDocument => {
-  const retired = document.settings?.linkedEnvironmentsEnabled;
-  if (retired === undefined) return document;
-  const { linkedEnvironmentsEnabled: _retired, ...settings } = document.settings ?? {};
+/**
+ * Legacy switches also constrain upstream capabilities; the lane still exposes gateway and
+ * Simlock switches, so their locks remain enforceable as settings.
+ */
+const withRetiredSettings = (document: ManagedPolicyDocument): ManagedPolicyDocument => {
+  const {
+    linkedEnvironmentsEnabled: links,
+    mcpGatewayEnabled: gateway,
+    simlockDeviceHostsEnabled: simlock,
+    ...settings
+  } = document.settings ?? {};
+  if (links === undefined && gateway === undefined && simlock === undefined) return document;
+  const lockedOff = (entry: typeof links) => entry?.locked === true && entry.value === false;
+  const limits = {
+    ...(lockedOff(links) ? { linkedEnvironments: false } : {}),
+    ...(lockedOff(gateway) ? { mcpGateway: false } : {}),
+    ...document.limits,
+  };
   return {
     ...document,
-    settings,
-    ...(retired.locked && retired.value === false
-      ? { limits: { linkedEnvironments: false, ...document.limits } }
-      : {}),
+    settings: {
+      ...settings,
+      ...(gateway === undefined ? {} : { mcpGatewayEnabled: gateway }),
+      ...(simlock === undefined ? {} : { simlockDeviceHostsEnabled: simlock }),
+      ...(lockedOff(simlock) ? { simlockDeviceHosts: { value: [], locked: true } } : {}),
+    },
+    ...(Object.keys(limits).length === 0 ? {} : { limits }),
   };
 };
 
@@ -96,7 +112,7 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
   path: string,
   input: ManagedPolicyDocument | undefined,
 ) {
-  const document = input === undefined ? undefined : withRetiredLinksSetting(input);
+  const document = input === undefined ? undefined : withRetiredSettings(input);
   if (document === undefined) {
     return ManagedPolicy.of({
       path,
@@ -155,6 +171,7 @@ function summarizeLimits(
     previewTunnel,
     worktreeLayoutCommands,
     linkedEnvironments,
+    mcpGateway,
     providers,
     updates,
   } = document.limits ?? {};
@@ -169,6 +186,7 @@ function summarizeLimits(
     ...(previewTunnel === undefined ? {} : { previewTunnel }),
     ...(worktreeLayoutCommands === undefined ? {} : { worktreeLayoutCommands }),
     ...(linkedEnvironments === undefined ? {} : { linkedEnvironments }),
+    ...(mcpGateway === undefined ? {} : { mcpGateway }),
     ...(providers?.allowedDrivers === undefined && Object.keys(lockedInstanceFields).length === 0
       ? {}
       : {

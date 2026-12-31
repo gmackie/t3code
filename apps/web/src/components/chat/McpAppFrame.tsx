@@ -1,11 +1,11 @@
-import type {
-  EnvironmentId,
-  McpPluginId,
-  McpPluginPanelId,
-  ProjectId,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProjectId,
+  type ThreadId,
+  type TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { type McpPluginId, type McpPluginPanelId } from "@t3tools/contracts/mcpPlugin";
+
 import {
   makeMcpAppHost,
   McpAppHostRefusal,

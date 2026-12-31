@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
 import { createEnvironmentCommand } from "@t3tools/client-runtime/state/runtime";

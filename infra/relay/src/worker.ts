@@ -24,11 +24,14 @@ import * as FcmDeliveryQueueConsumer from "./agentActivity/FcmDeliveryQueueConsu
 import * as FcmDeliveryQueueSender from "./agentActivity/FcmDeliveryQueueSender.ts";
 import { CloudMintKeyPair } from "./auth/CloudMintKeyPair.ts";
 import * as IdentityProvider from "./auth/IdentityProvider.ts";
+import * as ClerkHttpClient from "./auth/ClerkHttpClient.ts";
 import * as CloudflareApiPause from "./environments/CloudflareApiPause.ts";
 import * as RelayConfiguration from "./Config.ts";
 import * as DatabaseHealth from "./databaseHealth.ts";
 import * as RelayDb from "./db.ts";
 import { MANAGED_ENDPOINT_ZONE_OWNER_STAGE, RELAY_API_SETTINGS } from "./deploymentConfig.ts";
+
+import * as EnvironmentConnector from "./environments/EnvironmentConnector.ts";
 import * as HostRequests from "./environments/HostRequests.ts";
 import * as ManagedEndpointProvider from "./environments/ManagedEndpointProvider.ts";
 import * as ManagedEndpointReleaseQueue from "./environments/ManagedEndpointReleaseQueue.ts";
@@ -52,6 +55,7 @@ import {
   RelayTunnelReleaseQueue,
 } from "./queues.ts";
 import * as RelayRuntime from "./runtime.ts";
+import * as SharedCache from "./SharedCache.ts";
 import { ManagedEndpointZone, RelayApiZone, RelayDeploymentConfig } from "./zone.ts";
 
 const PortalGrantKey = Alchemy.makeRandom("PortalGrantKey", { bytes: 32 });
@@ -273,6 +277,13 @@ export const layer = Api.make(
         },
       },
     );
+    const connectProofRateLimit = yield* Cloudflare.RateLimit("CONNECT_PROOF_RATE_LIMIT", {
+      namespaceId: 1006,
+      simple: {
+        limit: EnvironmentConnector.CONNECT_PROOF_RATE_LIMIT.limit,
+        period: EnvironmentConnector.CONNECT_PROOF_RATE_LIMIT.periodSeconds,
+      },
+    });
     const mobileSourceMaps = yield* Cloudflare.R2.ReadBucket(observability.mobileSourceMaps);
     // Yielding an Output registers a Worker binding named after the output's
     // text. Output.literal("") therefore uploads a binding with an empty name,
@@ -486,9 +497,15 @@ export const layer = Api.make(
           layerFcmQueueSender,
           layerTunnelReleaseQueueSender,
           t3RelayEndpointControlLayer,
+          SharedCache.layerCloudflare(relayPublicOrigin),
         ),
       ),
-      Layer.provideMerge(IdentityProvider.layerClerk),
+      Layer.provideMerge(
+        IdentityProvider.layerClerk.pipe(
+          Layer.provide(ClerkHttpClient.layer),
+          Layer.provide(RelayRuntime.layerWebcrypto),
+        ),
+      ),
       Layer.provideMerge(layerDb),
       Layer.provideMerge(layerConfig),
     );
@@ -520,6 +537,10 @@ export const layer = Api.make(
         "relay.host_requests.rate_limiter_failed_open",
       ),
     });
+    const layerConnectProofRateLimiter = Layer.succeed(
+      EnvironmentConnector.ConnectProofRateLimiter,
+      { allow: allowWith(connectProofRateLimit, "relay.connect.rate_limiter_failed_open") },
+    );
     const layerAgentActivityPublishRateLimiter = Layer.succeed(
       AgentActivityPublisher.AgentActivityPublishRateLimiter,
       {
@@ -597,6 +618,7 @@ export const layer = Api.make(
         Layer.mergeAll(
           layerHostRequestRateLimiter,
           layerAgentActivityPublishRateLimiter,
+          layerConnectProofRateLimiter,
           layerHookRateLimiter,
           layerMobileTelemetry,
         ),
@@ -639,7 +661,7 @@ export const layer = Api.make(
         // Each consumer deletes ~3 tunnels a second; three keep Cloudflare calls well under the
         // account limit while one sweep's 500 jobs drain in about a minute.
         maxConcurrency: 3,
-        maxRetries: 5,
+        maxRetries: ManagedEndpointReleaseQueue.RELEASE_MAX_RETRIES,
         maxWaitTime: "5 seconds",
         retryDelay: "60 seconds",
         deadLetterQueue: tunnelReleaseDeadLetterQueue,

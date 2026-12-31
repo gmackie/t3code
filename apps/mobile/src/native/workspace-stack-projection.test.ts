@@ -304,3 +304,14 @@ it("renames no mounted screen when a fold turns Settings page swaps on or off", 
   expect(swapped.get(next.key)).toBe(opened.get(page.key));
   expect(assignStackScreens(swapped, [next, panel]).get(next.key)).toBe(opened.get(page.key));
 });
+
+it("keeps a returning page off a screen another page took over", () => {
+  const first = assignStackScreens(new Map(), [{ key: "providers" }]);
+  const swapped = assignStackScreens(first, [{ key: "tools" }], {
+    key: "tools",
+    replaced: "providers",
+  });
+  const reopened = assignStackScreens(swapped, [{ key: "tools" }, { key: "providers" }]);
+  expect(reopened.get("tools")).toBe("providers");
+  expect(reopened.get("providers")).not.toBe("providers");
+});

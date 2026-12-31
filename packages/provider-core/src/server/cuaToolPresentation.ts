@@ -1,9 +1,9 @@
-import type {
-  ThreadId,
-  ToolActivityIcon,
-  ToolActivityNativeAppReference,
-  ToolActivitySource,
-} from "@t3tools/contracts";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type ToolActivityIcon,
+  type ToolActivityNativeAppReference,
+  type ToolActivitySource,
+} from "@t3tools/contracts/providerRuntime";
 
 import { CUA_MCP_SERVER_NAME } from "./mcpSession.ts";
 

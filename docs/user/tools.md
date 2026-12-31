@@ -13,24 +13,18 @@ The **Skills** tab lists every skill the environment's agents find, grouped by w
 selected project, your personal folders (such as `~/.agents/skills` and `~/.claude/skills`), and
 plugins. A skill is listed once even when several folders or agents have it.
 
-Turning a skill off removes it from the composer's skill menu and hides it from Claude, Codex and
+Turning a skill off removes it from the composer's skill menu and hides it from Claude, Codex, GitHub Copilot and
 OpenCode sessions. Cursor, Grok, Antigravity, Pi and Muse have no way to hide one skill, so they may
 still use it on their own. A skill switched off in the agent's own settings shows as
 off and can't be turned on here.
 
 With a project selected, a switch overrides the environment for that project only: you can turn a
 skill off for one project, or back on where the environment has it off.
+In **Settings → Tools**, select the environment and **All projects**. Choose **Add server** for a new configuration or **Found in your agents → Add** to copy an existing one. Both apply to the whole environment. For [one project](#per-project), ask an agent to add the server there.
 
-The mobile app has the same page, and you can add, edit and remove servers there too.
+Mark credentials **Secret**. Supply keys and sign in again on each host. To connect another app to T3 Code see [Outside agents](./outside-agents.md).
 
-**Found in your agents** in Settings → Tools lists the servers Claude, Codex, Grok Build, Kiro,
-Antigravity and fx load from their own config files on that environment. **Add** copies one
-into T3 Code's list, so every agent gets it. `${NAME}` references come along; keys and other values
-written into the agent's config don't, so the form asks for them again. T3 Code never changes those
-files. A server that signs in with OAuth needs signing in again in T3 Code.
-
-If the file isn't valid JSON or holds a value T3 Code can't read, T3 Code runs on default settings
-until the file is fixed. The server log says what it couldn't read.
+Command servers normally start on demand. Enable **Start with every session** for file watchers or ports. Codex picks up changes on the next message after background work finishes. For stale tools or startup failures run **Restart agent session** in the command palette.
 
 ## MCP servers
 
@@ -57,6 +51,7 @@ any key in a private card, and T3 Code keeps the key in its secret store. Server
 `mcpServers` in the environment's `<t3-home>/userdata/settings.json` (`~/.t3/userdata/settings.json`
 by default), and T3 Code picks up edits to that file as soon as it's saved. Rather than writing a key
 into the file, name an environment variable as `${NAME}`, `${NAME:-default}` or `${env:NAME}`:
+Use lowercase server names beginning with a letter, up to 48 letters, digits, underscores or hyphens. Names `t3-code` and `t3-code-direct` are reserved. Invalid JSON can reset behavior to defaults until fixed.
 
 ```json
 {
@@ -69,10 +64,7 @@ into the file, name an environment variable as `${NAME}`, `${NAME:-default}` or 
 }
 ```
 
-T3 Code fills in variables when an agent session starts, from the environment T3 Code runs in. On
-macOS and Linux it also reads them from your login shell, so an `export` in your shell profile works
-for the desktop app too. A server that names a variable that isn't set is left out of the session,
-and the server log says which variable.
+A missing host variable skips the server. Check the server log and [service environment](./background-service.md#configure-the-service-environment). Preserve `"valueRedacted": true` entries and set secrets again after renaming. To disable a server use `"enabled": false`.
 
 A key an agent saved shows in the file as an empty value with `"valueRedacted": true`. Leave that
 line as it is to keep the key. Keys are stored under the server's name, so after renaming a server,

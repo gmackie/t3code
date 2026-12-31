@@ -1,10 +1,7 @@
-import {
-  AuthSessionId,
-  McpServerName,
-  OrchestratorMcpFailure,
-  type ServerSettings,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+import { AuthSessionId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { McpServerName } from "@t3tools/contracts/agentTools";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { type ServerSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -16,7 +13,7 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as McpClientPool from "../mcp/McpClientPool.ts";

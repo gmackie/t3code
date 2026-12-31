@@ -1,10 +1,10 @@
 import * as NodeModule from "node:module";
 
-import type {
-  CuaDriverMcpConfiguration,
-  CuaHostStatus,
-  DesktopCuaDriverReport,
-} from "@t3tools/contracts";
+import {
+  type CuaDriverMcpConfiguration,
+  type CuaHostStatus,
+  type DesktopCuaDriverReport,
+} from "@t3tools/contracts/cua";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { cuaDriverHostOptions } from "@t3tools/shared/cuaDriverHostOptions";
 import type {

@@ -3,11 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEnvironmentQuery } from "../state/query";
 import { cadQuery } from "./query";
 import * as Schema from "effect/Schema";
-import {
-  VeritasCadStatus,
-  type VeritasCadAction,
-  type KiCadProjectManifest,
-} from "@t3tools/contracts";
+import { VeritasCadStatus, type VeritasCadAction } from "@t3tools/contracts/veritasCad";
+import { type KiCadProjectManifest } from "@t3tools/contracts/kicad";
 
 const decodeStatus = Schema.decodeUnknownSync(VeritasCadStatus);
 

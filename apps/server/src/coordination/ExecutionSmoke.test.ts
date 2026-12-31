@@ -4,11 +4,10 @@ import {
   MessageId,
   ProjectId,
   ThreadId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   EnvironmentId,
-  EnvironmentHttpApi,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import { AcpRegistryDriver } from "@t3tools/provider-acp-registry/server/driver";

@@ -4,7 +4,7 @@ import {
   type MetaMaskApproval,
   type MetaMaskGrant,
   type MetaMaskRequestInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/metamask";
 
 /** Bound the worst-case fee, never an RPC estimate or the wallet's suggested price. */
 function transactionGasFee(transaction: NonNullable<MetaMaskRequestInput["transaction"]>) {

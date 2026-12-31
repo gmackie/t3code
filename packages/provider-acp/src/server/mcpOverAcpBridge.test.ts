@@ -1,8 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
+import { T3_MCP_PORTAL_NAME } from "@t3tools/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 
-import { makeAcpMcpOverAcpBridge } from "./mcpOverAcpBridge.ts";
+import { makeAcpMcpOverAcpBridge, toAcpRequestError } from "./mcpOverAcpBridge.ts";
 
 describe("AcpMcpOverAcpBridge", () => {
   it.effect("forwards authenticated MCP requests and closes the negotiated session", () =>
@@ -68,7 +69,7 @@ describe("AcpMcpOverAcpBridge", () => {
         },
       });
 
-      const connected = yield* bridge.connect({ serverId: "t3code-gmacko" });
+      const connected = yield* bridge.connect({ serverId: T3_MCP_PORTAL_NAME });
       expect(connected).toEqual({ connectionId: "connection-1" });
       const initialize = yield* bridge
         .message({ connectionId: connected.connectionId, method: "initialize" })
@@ -133,7 +134,7 @@ describe("AcpMcpOverAcpBridge", () => {
           return new Promise<Response>(() => {});
         },
       });
-      const connected = yield* bridge.connect({ serverId: "t3code-gmacko" });
+      const connected = yield* bridge.connect({ serverId: T3_MCP_PORTAL_NAME });
       const request = yield* bridge
         .message({ connectionId: connected.connectionId, method: "tools/list" })
         .pipe(Effect.forkChild);
@@ -170,7 +171,7 @@ describe("AcpMcpOverAcpBridge", () => {
           return Promise.resolve(reply(request.id, { tools: [] }));
         },
       });
-      const { connectionId } = yield* bridge.connect({ serverId: "t3code-gmacko" });
+      const { connectionId } = yield* bridge.connect({ serverId: T3_MCP_PORTAL_NAME });
       yield* bridge.message({ connectionId, method: "initialize" });
 
       const wait = yield* bridge
@@ -181,6 +182,75 @@ describe("AcpMcpOverAcpBridge", () => {
 
       waitResponse.resolve(reply(2, { content: [] }));
       expect(yield* Fiber.join(wait)).toEqual({ content: [] });
+    }),
+  );
+
+  it.effect("preserves JSON-RPC error codes, messages, and data through ACP serialization", () =>
+    Effect.gen(function* () {
+      const bridge = yield* makeAcpMcpOverAcpBridge({
+        endpoint: "http://127.0.0.1:1/mcp",
+        authorization: "Bearer bridge-test",
+        allocateConnectionId: Effect.succeed("connection-1"),
+        fetchImplementation: async (_url, init) => {
+          const request = JSON.parse(String(init?.body)) as { id?: unknown; method?: string };
+          if (request.method === "unknown/method") {
+            return Response.json(
+              {
+                jsonrpc: "2.0",
+                id: request.id,
+                error: {
+                  code: -32601,
+                  message: "Method not found: unknown/method",
+                  data: { retry: false },
+                },
+              },
+              { status: 404 },
+            );
+          }
+          if (request.method === "bad/params") {
+            return Response.json(
+              {
+                jsonrpc: "2.0",
+                id: request.id,
+                error: {
+                  code: -32602,
+                  message: "Invalid params",
+                  data: { field: "name" },
+                },
+              },
+              { status: 200 },
+            );
+          }
+          return Response.json({ error: "invalid_mcp_credential" }, { status: 401 });
+        },
+      });
+      const { connectionId } = yield* bridge.connect({ serverId: T3_MCP_PORTAL_NAME });
+
+      const rpcFailure = yield* bridge
+        .message({ connectionId, method: "unknown/method" })
+        .pipe(Effect.flip);
+      expect(toAcpRequestError(rpcFailure).toProtocolError()).toEqual({
+        code: -32601,
+        message: "Method not found: unknown/method",
+        data: { retry: false },
+      });
+
+      const okRpcFailure = yield* bridge
+        .message({ connectionId, method: "bad/params" })
+        .pipe(Effect.flip);
+      expect(toAcpRequestError(okRpcFailure).toProtocolError()).toEqual({
+        code: -32602,
+        message: "Invalid params",
+        data: { field: "name" },
+      });
+
+      const httpFailure = yield* bridge
+        .message({ connectionId, method: "tools/list" })
+        .pipe(Effect.flip);
+      expect(toAcpRequestError(httpFailure).toProtocolError()).toEqual({
+        code: -32603,
+        message: "T3 Code MCP endpoint responded with HTTP 401.",
+      });
     }),
   );
 });

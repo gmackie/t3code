@@ -4,9 +4,11 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   type OrchestrationV2ServerCommand,
   type OrchestrationV2Run,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { bobOperationSchemas } from "@t3tools/contracts/bobContract";
 import {
   BobControl,

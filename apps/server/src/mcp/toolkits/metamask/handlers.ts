@@ -1,4 +1,4 @@
-import { MetaMaskError } from "@t3tools/contracts";
+import { MetaMaskError } from "@t3tools/contracts/metamask";
 import * as Effect from "effect/Effect";
 import * as ServerBrowser from "../../../preview/ServerBrowser.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";

@@ -1,17 +1,21 @@
-import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
-import { SettingsIcon } from "lucide-react";
-import { msg, plural, T, useGT, useMessages, type Msg } from "gt-react";
-import { useRef, useState } from "react";
-import { type BackgroundActivityProfile } from "@t3tools/contracts";
-import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
-import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
-import * as Duration from "effect/Duration";
-import * as Equal from "effect/Equal";
+import { backgroundActivityOverrideSettings } from "@t3tools/client-runtime/provider-advanced";
 import {
+  useScopedSettingsWriteAllowed,
   useScopedSettings,
   useScopedSettingsMixed,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
+import { SettingsIcon } from "lucide-react";
+import { msg, plural, T, useGT, useMessages, type Msg } from "gt-react";
+import { useRef, useState } from "react";
+import {
+  type BackgroundActivityProfile,
+  DEFAULT_UNIFIED_SETTINGS,
+} from "@t3tools/contracts/settings";
+import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
+import * as Duration from "effect/Duration";
+import * as Equal from "effect/Equal";
+
 import { useSettingsScope } from "./SettingsScopeContext";
 import { Button } from "../ui/button";
 import {
@@ -26,7 +30,6 @@ import {
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import {
-  backgroundActivityOverrideSettings,
   backgroundActivitySharedPolicySettings,
   durationToSeconds,
   PROVIDER_HEALTH_INTERVAL_STEP_SECONDS,

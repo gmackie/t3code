@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Ref from "effect/Ref";
+import * as CliError from "effect/cli/CliError";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 import {
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
@@ -528,14 +529,50 @@ const migrationEntries = [
   ],
   [178, "ScheduledTaskCreatedFrom", () => import("./Migrations/178_ScheduledTaskCreatedFrom.ts")],
   [179, "ContextHandoffWindowIndex", () => import("./Migrations/179_ContextHandoffWindowIndex.ts")],
-  // GMACKO lane migrations always follow upstream's highest id. When a sync moves them, keep their
-  // names and order: reconcileMigrationLedger re-keys released databases by name.
+  // Released lane migration ids stay fixed; upstream entries follow them.
   [180, "BoundedShellLookups", () => import("./Migrations/180_BoundedShellLookups.ts")],
   [181, "BobExecutionAdmission", () => import("./Migrations/181_BobExecutionAdmission.ts")],
   [182, "BobExecutionPublications", () => import("./Migrations/182_BobExecutionPublications.ts")],
   [183, "BobExecutionPolicy", () => import("./Migrations/183_BobExecutionPolicy.ts")],
   [184, "BobBuilderUsage", () => import("./Migrations/184_BobBuilderUsage.ts")],
   [185, "BobBuilderEvidence", () => import("./Migrations/185_BobBuilderEvidence.ts")],
+  [
+    186,
+    "ScopedMessageSearchThreadTriggers",
+    () => import("./Migrations/186_ScopedMessageSearchThreadTriggers.ts"),
+  ],
+  [187, "RefreshEscapeSearchText", () => import("./Migrations/187_RefreshEscapeSearchText.ts")],
+  [188, "WorkflowStepMessage", () => import("./Migrations/188_WorkflowStepMessage.ts")],
+  [
+    189,
+    "DeletedThreadCleanupClaims",
+    () => import("./Migrations/189_DeletedThreadCleanupClaims.ts"),
+  ],
+  [
+    190,
+    "LatestAuthoredMessageIndex",
+    () => import("./Migrations/190_LatestAuthoredMessageIndex.ts"),
+  ],
+  [191, "FewerEventIndexWrites", () => import("./Migrations/191_FewerEventIndexWrites.ts")],
+  [192, "ResumingMessageIndex", () => import("./Migrations/192_ResumingMessageIndex.ts")],
+  [
+    193,
+    "RunningNativeSubagentIndex",
+    () => import("./Migrations/193_RunningNativeSubagentIndex.ts"),
+  ],
+  [
+    194,
+    "RefreshMultilineInlineCodeSearchText",
+    () => import("./Migrations/194_RefreshMultilineInlineCodeSearchText.ts"),
+  ],
+  [
+    195,
+    "SharedSessionSubagentIndexes",
+    () => import("./Migrations/195_SharedSessionSubagentIndexes.ts"),
+  ],
+  [196, "LaunchNotices", () => import("./Migrations/196_LaunchNotices.ts")],
+  [197, "SubagentThreadIndex", () => import("./Migrations/197_SubagentThreadIndex.ts")],
+  [198, "RunInstanceExecutionOrder", () => import("./Migrations/198_RunInstanceExecutionOrder.ts")],
 ] as const;
 
 const laneMigrations: ReadonlySet<string> = new Set([
@@ -552,7 +589,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Startup screens warn before steps that scan or rewrite every turn item, event, or message.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
   60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 130, 133, 134, 139, 149, 153,
-  161, 163, 165, 168, 180,
+  161, 163, 165, 168, 180, 187, 190, 191, 192, 194,
 ]);
 
 // The newest migration that can outlast the fixed 30-minute deadline of older service launchers on
@@ -878,6 +915,16 @@ export function checkMigrationHistory(
   return { history, latest, preview: history !== reconciled, rekeyed };
 }
 
+/**
+ * Callers check the tag of Effect's error, so this extends it. The message says which build to
+ * start, so the CLI prints it without a stack trace.
+ */
+class UnsupportedMigrationHistoryError extends Migrator.MigrationError {
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
+}
+
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
@@ -889,7 +936,10 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   `;
   const result = checkMigrationHistory(recorded, throughId);
   if (result.reason !== undefined) {
-    return yield* new Migrator.MigrationError({ kind: "BadState", message: result.reason });
+    return yield* new UnsupportedMigrationHistoryError({
+      kind: "BadState",
+      message: result.reason,
+    });
   }
   const divergent = result.history.flatMap(({ id, name }) => {
     const expected = manifestNames.get(id);
@@ -964,7 +1014,8 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   ];
   yield* Effect.gen(function* () {
     const prefetch =
-      latestRecordedId > 0 && pending.some(([id]) => id === 139 || id === 149 || id === 153)
+      latestRecordedId > 0 &&
+      pending.some(([id]) => id === 139 || id === 149 || id === 153 || id === 191)
         ? yield* migrationPrefetch()
         : undefined;
     for (const [index, entry] of pending.entries()) {

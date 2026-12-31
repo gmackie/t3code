@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import "../index.css";
 import "./viewer.css";
-import type { KiCadProjectManifest } from "@t3tools/contracts";
+import { type KiCadProjectManifest } from "@t3tools/contracts/kicad";
 type KiCadViewerSource = { filename: string; content: string };
 import { GerberBrowser } from "./GerberBrowser";
 import { NativeProjectViews } from "./NativeProjectViews";

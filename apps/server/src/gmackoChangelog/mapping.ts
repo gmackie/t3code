@@ -1,8 +1,8 @@
-import type {
-  GmackoChangelog,
-  GmackoChangelogBuild,
-  GmackoChangelogUpstreamNightly,
-} from "@t3tools/contracts";
+import {
+  type GmackoChangelog,
+  type GmackoChangelogBuild,
+  type GmackoChangelogUpstreamNightly,
+} from "@t3tools/contracts/gmackoChangelog";
 import {
   parseGmackoChangelogManifest,
   parseGmackoTag,

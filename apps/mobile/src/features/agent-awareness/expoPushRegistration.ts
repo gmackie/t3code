@@ -1,5 +1,5 @@
 import type { DevicePushToken } from "expo-notifications";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import type { SavedRemoteConnection } from "../../lib/connection";
 

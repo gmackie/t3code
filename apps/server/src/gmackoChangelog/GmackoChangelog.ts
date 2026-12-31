@@ -1,7 +1,7 @@
-import type {
-  GmackoChangelog as GmackoChangelogData,
-  GmackoChangelogInput,
-} from "@t3tools/contracts";
+import {
+  type GmackoChangelog as GmackoChangelogData,
+  type GmackoChangelogInput,
+} from "@t3tools/contracts/gmackoChangelog";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -9,7 +9,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { GitHubRelease, mapGmackoChangelog } from "./mapping.ts";

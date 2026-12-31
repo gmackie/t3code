@@ -1,12 +1,11 @@
 import { T, msg, useMessages } from "gt-react";
-import type {
-  EnvironmentId,
-  McpOAuthSignInEvent,
-  McpOAuthSignInInput,
-  McpOAuthStatus,
-  ProjectId,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import {
+  type McpOAuthSignInEvent,
+  type McpOAuthSignInInput,
+  type McpOAuthStatus,
+} from "@t3tools/contracts/agentTools";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRef, useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";

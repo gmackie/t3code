@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { IssueItem, ProjectIssueStatus } from "@t3tools/contracts";
+import { type IssueItem, type ProjectIssueStatus } from "@t3tools/contracts/issue";
 
 import {
   buildIssueThreadDraftPrompt,

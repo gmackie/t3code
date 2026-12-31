@@ -1,4 +1,6 @@
-import type { ServerSettings, ThreadToolOverrides, ProjectId } from "@t3tools/contracts";
+import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 
 import type { StdioServer } from "./StdioMcp.ts";
 import type { McpGatewayUpstream } from "./McpGateway.ts";
@@ -115,8 +117,6 @@ export const gatewayStillAllows = (
   // Under the portal-only policy the gateway relays nothing, Claude's own servers included.
   if (!settings.mcpGatewayEnabled || settings.gmackoPortalOnly || thread === null) return false;
   const tools = resolveAgentTools(settings, thread.projectId, thread.toolOverrides);
-  if ("fromClaude" in upstream && upstream.fromClaude)
-    return !tools.disabledAgentMcpServers?.includes(upstream.name);
   const server = tools.servers.find((candidate) => candidate.name === upstream.name);
   if (!server) return false;
   // The whole effective configuration, secrets included: a rotated or removed header or client

@@ -7,16 +7,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { CommandId, EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
-  CommandId,
-  EventId,
-  ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { EngineEventId, EngineName, PrincipalId, TenantId } from "@t3tools/engine/contracts";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";

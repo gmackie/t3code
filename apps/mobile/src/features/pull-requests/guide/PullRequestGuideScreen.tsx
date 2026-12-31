@@ -1,13 +1,12 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
-import type { FileDiffMetadata } from "@pierre/diffs";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Pressable, View } from "react-native";
 import { AppBar } from "../../../components/ui/AppBar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  guideDiffFiles,
   letterStopNotes,
   reviewGuideState,
   stepTourPosition,
@@ -20,7 +19,11 @@ import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
 import { PullRequestCardGroup, PullRequestCardRow } from "../PullRequestControls";
 import { PullRequestMarkdown, PullRequestMarkdownRepository } from "../PullRequestMarkdown";
-import { usePullRequestDiff, type PullRequestParams } from "../usePullRequestDiff";
+import {
+  usePullRequestDiff,
+  type PullRequestParams,
+  pullRequestTarget,
+} from "../usePullRequestDiff";
 import { ReviewGuideExcerpt } from "./ReviewGuideExcerpt";
 import { GuideNotice } from "./GuideNotice";
 import Animated from "react-native-reanimated";
@@ -28,7 +31,7 @@ import { PR_ROW_ENTER, PR_ROW_EXIT, PR_ROW_LAYOUT } from "../pullRequestAnimatio
 import { useEnvironmentQuery } from "../../../state/query";
 import { composerPullRequests } from "../../../state/pull-requests";
 import { usePullRequestPermissions } from "../usePullRequestPermissions";
-import { pullRequestTarget } from "../usePullRequestDiff";
+
 import { useReviewGuide } from "./useReviewGuide";
 
 export type GuideStopParams = PullRequestParams & {
@@ -113,7 +116,7 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
     route.params,
     sourceControlClients.get((detail.data ?? route.params.initialSummary)?.provider).changeRequest,
   );
-  const excerptFiles = diffFilesByPath(diff.patch);
+  const excerptFiles = useMemo(() => guideDiffFiles(diff.pages), [diff.pages]);
   const wanted = stop ? stopFilePaths(stop) : [];
   const loadedPaths = new Set(
     diff.parsed.kind === "files" ? diff.parsed.files.map((file) => file.path) : [],
@@ -316,17 +319,4 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
       </PullRequestMarkdownRepository>
     </View>
   );
-}
-
-function diffFilesByPath(patchText: string): Map<string, FileDiffMetadata> {
-  const files = new Map<string, FileDiffMetadata>();
-  try {
-    for (const patch of parsePatchFiles(patchText)) {
-      for (const file of patch.files) {
-        files.set(file.name, file);
-        if (file.prevName) files.set(file.prevName, file);
-      }
-    }
-  } catch {}
-  return files;
 }

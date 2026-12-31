@@ -1,4 +1,4 @@
-import type { BrowserTabsStatus } from "@t3tools/contracts";
+import { type BrowserTabsStatus } from "@t3tools/contracts/cua";
 import { CircleCheckIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";

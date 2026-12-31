@@ -1,19 +1,13 @@
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  GameRequest,
-  GameViewerInput,
-  UnityHookError,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { GameRequest, GameViewerInput } from "@t3tools/contracts/unityGame";
+import { UnityHookError } from "@t3tools/contracts/unityHooks";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import {
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-  HttpServerRespondable,
-} from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import { authenticateRawRouteWithScope } from "../http.ts";
 import * as GameSessions from "./GameSessions.ts";
 import { gameViewerDocument } from "./viewer.ts";

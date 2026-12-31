@@ -1,5 +1,5 @@
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  ProjectId,
   PROJECT_NOTES_MAX_LENGTH,
   ProjectKnowledgeError,
   ProjectKnowledgeNotes,
@@ -8,7 +8,7 @@ import {
   type ProjectKnowledgeReadInput,
   type ProjectKnowledgePassage,
   type ProjectKnowledgeSaveNotesInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectKnowledge";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

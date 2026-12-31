@@ -6,11 +6,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeSqlite from "node:sqlite";
 
-import type { BrowserImportPathContext } from "./Sources.ts";
 import {
+  type BrowserImportPathContext,
   BROWSER_IMPORT_SOURCES,
   resolveCookieDatabase,
   isSourceInstalled,
@@ -18,6 +18,7 @@ import {
   listSourceProfiles,
   sourcePathContext,
 } from "./Sources.ts";
+
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
 const helium = BROWSER_IMPORT_SOURCES.find((source) => source.id === "helium")!;

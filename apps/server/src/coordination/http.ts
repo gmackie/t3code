@@ -1,10 +1,7 @@
 import { bobOperationSchemas } from "@t3tools/contracts/bobContract";
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  EnvironmentHttpApi,
-  EnvironmentScopeRequiredError,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { EnvironmentScopeRequiredError } from "@t3tools/contracts/environmentConnectHttp";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";

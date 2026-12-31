@@ -7,11 +7,11 @@ import * as NodeUtil from "node:util";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   type RelayEnrollmentAction,
   RelayEnrollmentError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/relayEnrollment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

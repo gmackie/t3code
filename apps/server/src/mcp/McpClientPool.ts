@@ -1,13 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Connection keys use Node's synchronous digest.
 import * as NodeCrypto from "node:crypto";
 
-import {
-  mcpServerVariableRecord,
-  type ProjectId,
-  type ResolvedMcpServer,
-  type ServerSettings,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { mcpServerVariableRecord, type ResolvedMcpServer } from "@t3tools/contracts/agentTools";
+import { type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ServerSettings } from "@t3tools/contracts/settings";
 import {
   GMACKO_SERVER,
   approvedGmackoServer,

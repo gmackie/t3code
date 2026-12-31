@@ -4,7 +4,10 @@
  * works from remote browsers and mobile. One attempt runs per environment: starting again while one
  * waits answers with the same code.
  */
-import { ForgeGraphSignInError, type ForgeGraphSignInState } from "@t3tools/contracts";
+import {
+  ForgeGraphSignInError,
+  type ForgeGraphSignInState,
+} from "@t3tools/contracts/forgeGraphSignIn";
 import * as ForgeGraphApi from "@t3tools/source-control-forgegraph/server/ForgeGraphApi";
 import * as ForgeGraphDriver from "@t3tools/source-control-forgegraph/server/driver";
 import * as Clock from "effect/Clock";

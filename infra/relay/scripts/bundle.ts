@@ -5,7 +5,8 @@ import * as Bundle from "alchemy/Bundle/Bundle";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { Command, Flag } from "effect/cli";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 
 import { RELAY_API_SETTINGS } from "../src/deploymentConfig.ts";
 

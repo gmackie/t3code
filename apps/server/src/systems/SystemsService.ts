@@ -5,8 +5,8 @@
  * connection closing never cancels one, and a restart fails what was running.
  */
 import * as NodeWorkerThreads from "node:worker_threads";
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  type ProjectId,
   SystemsError,
   type SystemsCapabilitiesResult,
   type SystemsCompileInput,
@@ -41,7 +41,7 @@ import {
   type SystemsSignalPoint,
   type SystemsValidateInput,
   type SystemsValidateResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/systems";
 import {
   COMPILER_VERSION,
   compileChart,

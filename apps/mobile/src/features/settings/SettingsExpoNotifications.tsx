@@ -1,7 +1,7 @@
 import { useAtomCommand } from "../../state/use-atom-command";
 import { msg, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useState } from "react";
 import { Alert, Platform } from "react-native";

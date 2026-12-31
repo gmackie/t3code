@@ -5,7 +5,8 @@ import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 const account = "29d4ed56ca230e900e822109d233ef00101a5283a5a33301ce8f71d49d0f00f8";
 const script = "b590bef312881a184183a105fab4b5f965fc36545a41c9aec286ff967a907868";

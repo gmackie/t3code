@@ -5,7 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTty from "node:tty";
-import { ReverseStoreError } from "@t3tools/contracts";
+import { ReverseStoreError } from "@t3tools/contracts/reverse";
 import * as DateTime from "effect/DateTime";
 
 const SERIAL_BAUD_RATES = [

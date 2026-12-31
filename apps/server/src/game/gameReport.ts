@@ -1,4 +1,4 @@
-import type { GameCatalog, GameState } from "@t3tools/contracts";
+import { type GameCatalog, type GameState } from "@t3tools/contracts/unityGame";
 const escape = (text: string) =>
   text
     .replaceAll("&", "&amp;")

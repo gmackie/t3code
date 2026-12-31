@@ -3,7 +3,7 @@ import {
   METAMASK_SEPOLIA,
   type MetaMaskGrant,
   type MetaMaskRequestInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/metamask";
 import { requireWalletGrant, walletRpcParameters } from "./permissions.ts";
 
 const account = "0x1111111111111111111111111111111111111111";

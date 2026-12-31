@@ -1,15 +1,14 @@
+import type { HostPowerSnapshot } from "@t3tools/contracts/background";
 import {
   DesktopHostTelemetryMessage,
-  type DesktopCuaDriverRequest,
-  type DesktopCuaDriverReport,
   type DesktopHostTelemetrySnapshot,
   type DesktopTelemetryControlMessage,
   type DesktopTelemetryCancelDesktopUpdate,
   type DesktopTelemetryCommitDesktopUpdate,
   type DesktopTelemetryRequestDesktopUpdate,
   type DesktopUpdateStatusReport,
-  type HostPowerSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
+import { type DesktopCuaDriverRequest, type DesktopCuaDriverReport } from "@t3tools/contracts/cua";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

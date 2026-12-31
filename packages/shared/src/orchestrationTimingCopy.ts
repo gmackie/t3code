@@ -1,5 +1,4 @@
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 const tenthFormats = new Map<string | undefined, Intl.NumberFormat>();
 
@@ -17,6 +16,13 @@ export function formatLiveDuration(
     tenthFormats.set(locale, format);
   }
   return resolve(msg`${{ seconds: format.format(tenths / 10) }}s`);
+}
+
+export function formatWholeSecondsDuration(durationMs: number, resolve: M = mSource): string {
+  const totalSeconds =
+    Number.isFinite(durationMs) && durationMs > 0 ? Math.floor(durationMs / 1_000) : 0;
+  if (totalSeconds < 60) return resolve(msg`${{ seconds: totalSeconds }}s`);
+  return formatDuration(totalSeconds * 1_000, resolve);
 }
 
 /** @public */

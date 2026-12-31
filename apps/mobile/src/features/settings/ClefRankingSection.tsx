@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import {
-  AuthSettingsWriteScope,
   clefRankingSettings,
   isClefAccountId,
   isClefApiToken,
-  isManagedSettingPath,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

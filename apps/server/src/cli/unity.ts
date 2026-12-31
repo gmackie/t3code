@@ -1,9 +1,11 @@
-import { UnityCommandRequest, UnityHookRequest } from "@t3tools/contracts";
+import { UnityCommandRequest } from "@t3tools/contracts/unityCommand";
+import { UnityHookRequest } from "@t3tools/contracts/unityHooks";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { Argument, Command } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as UnityHooks from "../game/UnityHooks.ts";
 import * as ProcessRunner from "../processRunner.ts";

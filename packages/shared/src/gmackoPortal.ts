@@ -1,13 +1,11 @@
+import { GmackoPortalHostedServer, type ServerSettings } from "@t3tools/contracts/settings";
+import { isManagedSettingPath, type ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
 import {
-  GmackoPortalHostedServer,
-  isManagedSettingPath,
   isValidMcpServerName,
-  type ManagedPolicySummary,
   type McpServerConfig,
   type McpServerProjectOverride,
-  type ProjectId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 
 export const GMACKO_SERVER = "gmacko";

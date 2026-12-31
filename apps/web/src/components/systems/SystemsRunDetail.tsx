@@ -1,6 +1,7 @@
 import { msg, useMessages } from "gt-react";
 import { useState } from "react";
-import type { EnvironmentId, SystemsRun } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type SystemsRun } from "@t3tools/contracts/systems";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { systemsEnvironment } from "~/state/systems";
 import { useEnvironmentQuery } from "~/state/query";

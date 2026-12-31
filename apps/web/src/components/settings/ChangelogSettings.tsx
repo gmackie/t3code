@@ -1,9 +1,9 @@
 import { msg, useMessages } from "gt-react";
-import type {
-  GmackoChangelogBuild,
-  GmackoChangelogInput,
-  GmackoChangelogUpstreamNightly,
-} from "@t3tools/contracts";
+import {
+  type GmackoChangelogBuild,
+  type GmackoChangelogInput,
+  type GmackoChangelogUpstreamNightly,
+} from "@t3tools/contracts/gmackoChangelog";
 import { AlertTriangleIcon } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { flushSync } from "react-dom";

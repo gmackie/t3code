@@ -1,14 +1,13 @@
+import { CHECKPOINT_DIFF_TRUNCATED_MARKER } from "@t3tools/contracts/checkpointDiff";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CHECKPOINT_DIFF_TRUNCATED_MARKER,
-  type EnvironmentId,
   type HistoryMirrorBackfill,
   type HistoryMirrorBatch,
   type HistoryMirrorRecord,
   type HistoryMirrorBlob,
   HistoryMirrorRecordKind,
   type HistoryMirrorState,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/historyMirror";
 import {
   importHistoryMirrorKey,
   sealHistoryMirrorContent,

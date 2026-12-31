@@ -1,4 +1,4 @@
-import { DESKTOP_PREVIEW_CAPTURE_ACTIVITY } from "@t3tools/contracts";
+import { DESKTOP_PREVIEW_CAPTURE_ACTIVITY } from "@t3tools/contracts/ipc";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";

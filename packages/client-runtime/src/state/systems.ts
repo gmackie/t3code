@@ -1,11 +1,9 @@
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import {
-  WS_METHODS,
-  type EnvironmentId,
-  type ProjectId,
-  type SystemsRunEventsInput,
-} from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type SystemsRunEventsInput } from "@t3tools/contracts/systems";
 import * as Effect from "effect/Effect";
 import { request } from "../rpc/client.ts";
 import {

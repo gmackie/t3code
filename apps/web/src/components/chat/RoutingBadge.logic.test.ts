@@ -1,4 +1,6 @@
-import { ProviderInstanceId, ThreadId, type RoutingDecision } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type RoutingDecision } from "@t3tools/contracts/routing";
 import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 

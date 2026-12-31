@@ -1,4 +1,4 @@
-import type { SystemsDiagnostic } from "@t3tools/contracts";
+import { type SystemsDiagnostic } from "@t3tools/contracts/systems";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";

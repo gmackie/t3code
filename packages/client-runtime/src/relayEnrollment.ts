@@ -3,7 +3,7 @@ import {
   RelayEnrollmentError,
   type RelayEnrollmentFailure,
   type RelayEnrollmentState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/relayEnrollment";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { msg, type M } from "gt-i18n";

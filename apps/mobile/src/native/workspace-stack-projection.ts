@@ -181,12 +181,24 @@ export function assignStackScreens(
   routes: readonly { readonly key: string }[],
   replacing?: { readonly key: string; readonly replaced: string | undefined },
 ): ReadonlyMap<string, string> {
-  return new Map(
-    routes.map(({ key }) => {
-      const replaced = key === replacing?.key ? replacing.replaced : undefined;
-      return [key, previous.get(key) ?? (replaced && previous.get(replaced)) ?? key];
-    }),
-  );
+  const assigned = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const { key } of routes) {
+    const screen = previous.get(key);
+    if (screen === undefined) continue;
+    assigned.set(key, screen);
+    taken.add(screen);
+  }
+  for (const { key } of routes) {
+    if (assigned.has(key)) continue;
+    const replaced = key === replacing?.key ? replacing.replaced : undefined;
+    let screen = (replaced && previous.get(replaced)) ?? key;
+    // A page may return while another still uses the screen it once owned.
+    while (taken.has(screen)) screen += "+";
+    assigned.set(key, screen);
+    taken.add(screen);
+  }
+  return assigned;
 }
 
 /** Whether a route is presented over the stack (a sheet or modal) rather than pushed. */

@@ -1,12 +1,12 @@
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type GmackoRelayConfirmation,
   GmackoReleaseCallInput,
   type GmackoReleaseCallResult,
   type GmackoReleaseInput,
   GmackoReleaseView,
-  RelayEnrollmentError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/gmackoRelease";
+import { RelayEnrollmentError } from "@t3tools/contracts/relayEnrollment";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { msg, type M } from "gt-i18n";

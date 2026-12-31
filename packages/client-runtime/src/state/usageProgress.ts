@@ -1,6 +1,5 @@
-import type { UsageProviderKind, UsageSummary } from "@t3tools/contracts";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import type { UsageProviderKind, UsageSummary } from "@t3tools/contracts/usage";
+import { mSource, msg, type M } from "gt-i18n";
 
 interface UsageProgressEnvironment {
   readonly label: string;

@@ -1,4 +1,4 @@
-import type { SystemsDiagnostic } from "@t3tools/contracts";
+import { type SystemsDiagnostic } from "@t3tools/contracts/systems";
 import { Badge } from "~/components/ui/badge";
 
 export function Diagnostics({

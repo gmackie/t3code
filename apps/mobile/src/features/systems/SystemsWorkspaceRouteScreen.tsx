@@ -1,10 +1,11 @@
 import { msg, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ProjectId, type SystemsCompileResult } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type SystemsCompileResult } from "@t3tools/contracts/systems";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { formatTime, statusTone } from "@t3tools/client-runtime/systems-presentation";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 

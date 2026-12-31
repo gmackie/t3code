@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The scenario supplies a local text generation model.
 import * as NodeHttp from "node:http";
 
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 

@@ -1,14 +1,14 @@
 import { msg, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
-import type {
-  ReverseInvestigation,
-  ScopedThreadRef,
-  ReverseAnalysisInput,
-  ReverseAnalysisResult,
-  ReverseGhidraFunction,
-  ReverseGhidraOperation,
-  ReverseEmulateResult,
-} from "@t3tools/contracts";
+import {
+  type ReverseInvestigation,
+  type ReverseAnalysisInput,
+  type ReverseAnalysisResult,
+  type ReverseGhidraFunction,
+  type ReverseGhidraOperation,
+  type ReverseEmulateResult,
+} from "@t3tools/contracts/reverse";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { reverseEnvironment } from "~/state/reverse";
 import { useAtomCommand } from "~/state/use-atom-command";

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { Atom } from "effect/reactivity";
-import { MessageId, RunId } from "@t3tools/contracts";
+import * as Atom from "effect/reactivity/Atom";
+import { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 
 import { beginQueuedRunEdit, endQueuedRunEdit, getQueuedRunEdit } from "./queued-run-edit";
 import { appAtomRegistry } from "./atom-registry";

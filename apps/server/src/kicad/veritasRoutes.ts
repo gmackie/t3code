@@ -3,11 +3,8 @@ import * as SchemaForRoute from "effect/Schema";
 class KiCadRouteError extends SchemaForRoute.TaggedError<KiCadRouteError>()("KiCadRouteError", {
   cause: SchemaForRoute.Defect(),
 }) {}
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  VeritasCadAction,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { VeritasCadAction } from "@t3tools/contracts/veritasCad";
 import * as Config from "effect/Config";
 import * as Redacted from "effect/Redacted";
 import * as Effect from "effect/Effect";
@@ -15,12 +12,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import {
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-  HttpServerRespondable,
-} from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import { ServerConfig } from "../config.ts";
 import { authenticateRawRouteWithScope } from "../http.ts";
 import { kicadViewerSession } from "./http.ts";

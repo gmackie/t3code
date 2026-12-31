@@ -1,9 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { McpOAuthError } from "@t3tools/contracts";
+import { McpOAuthError } from "@t3tools/contracts/agentTools";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { HttpRouter } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as McpRemoteAuth from "./McpRemoteAuth.ts";
 import * as McpRemoteAuthHttp from "./mcpRemoteAuthHttp.ts";

@@ -3,17 +3,13 @@ import { expect, it, vi } from "@effect/vitest";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type GmackoReleaseCallInput,
-  type ResolvedMcpServer,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type GmackoReleaseCallInput } from "@t3tools/contracts/gmackoRelease";
+import { type ResolvedMcpServer } from "@t3tools/contracts/agentTools";
 import { RelayPortalMachineRequest } from "@t3tools/contracts/relay";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";

@@ -1,9 +1,7 @@
-import {
-  type ExecutionEnvironmentDescriptor,
-  OrchestratorMcpFailure,
-  ServerSelfUpdateError,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+import { type ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ServerSelfUpdateError } from "@t3tools/contracts/server";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import * as Context from "effect/Context";

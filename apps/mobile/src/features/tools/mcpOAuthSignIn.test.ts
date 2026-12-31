@@ -1,7 +1,7 @@
-import type { McpOAuthSignInEvent } from "@t3tools/contracts";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { type McpOAuthSignInEvent } from "@t3tools/contracts/agentTools";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource } from "gt-react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 

@@ -1,7 +1,7 @@
 import { msg, useMessages } from "gt-react-native";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { gameState } from "../../state/game";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import {
@@ -65,11 +65,12 @@ export function GameViewerRouteScreen({ route }: Props) {
   const m = useMessages();
 
   const navigation = useNavigation();
-  const { themeId, themeAppearance, themeVariables, systemColorsActive } =
+  const { themeId, customThemes, themeAppearance, themeVariables, systemColorsActive } =
     useAppearancePreferences();
   const theme = useMemo(() => {
     const palette = mobileHtmlRenderTheme({
       themeId,
+      customThemes,
       appearance: themeAppearance,
       variables: themeVariables,
       systemColors: systemColorsActive,
@@ -82,7 +83,7 @@ export function GameViewerRouteScreen({ route }: Props) {
         "--game-font-size": `${16 * PixelRatio.getFontScale()}px`,
       },
     };
-  }, [themeId, themeAppearance, themeVariables, systemColorsActive]);
+  }, [themeId, customThemes, themeAppearance, themeVariables, systemColorsActive]);
   const [initialTheme] = useState(theme);
   const { cwd } = route.params;
   const environmentId = EnvironmentId.make(route.params.environmentId);

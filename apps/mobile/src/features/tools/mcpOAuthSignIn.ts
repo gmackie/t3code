@@ -1,9 +1,10 @@
 import type { MessageResolver } from "../../i18n/messages";
 import { msg, useMessages } from "gt-react-native";
-import type { EnvironmentId, McpOAuthSignInEvent, ProjectId } from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type McpOAuthSignInEvent } from "@t3tools/contracts/agentTools";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";

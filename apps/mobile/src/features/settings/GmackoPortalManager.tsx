@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, GmackoPortalInput, GmackoPortalStatus } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type GmackoPortalInput, type GmackoPortalStatus } from "@t3tools/contracts/agentTools";
 import { portalReadDigests, portalTools } from "@t3tools/shared/gmackoPortalAdmin";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";

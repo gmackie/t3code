@@ -4,20 +4,20 @@ import {
   type AgentToolsList,
   type AgentToolsMcpServer,
   type AgentToolsSkill,
-  isManagedSettingPath,
-  type ManagedPolicySummary,
   mcpServerTransportSummary,
-  type ProjectId,
-  type ProviderInstanceId,
   type ResolvedMcpServer,
-  type ServerProvider,
-  type ServerSettings,
   type ThreadToolOverrides,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
+import { isManagedSettingPath, type ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import {
   applyThreadToolOverrides,
   isSkillDisabled,
   isT3McpServer,
+  mcpServerStartsEagerly,
 } from "@t3tools/shared/agentTools";
 import {
   allowsSharedGmackoPortal,
@@ -75,7 +75,13 @@ export function resolveAgentTools(
   const effective = applyThreadToolOverrides(projectTools(settings, projectId), threadOverrides);
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
     .filter(([name, server]) => server.enabled && name !== T3_MCP_PORTAL_NAME)
-    .map(([name, server]) => ({ name, transport: server.transport }))
+    .map(([name, { transport }]) => ({
+      name,
+      transport,
+      ...(transport.type === "stdio" && mcpServerStartsEagerly(settings, projectId, name)
+        ? { eager: true }
+        : {}),
+    }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
   // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
   const agentServersOff = settings.disabledAgentMcpServers.filter(

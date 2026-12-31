@@ -1,5 +1,4 @@
-import type { AgentFeedbackMode } from "@t3tools/contracts";
-
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";
 import { browserTabsInstructions } from "./mcpSession.ts";
 
@@ -12,8 +11,8 @@ export const AGENT_FEEDBACK_INSTRUCTIONS = {
 
 /** Session-invariant; harnesses with a native system-prompt append can carry it once per session. */
 export const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_request_linking>
-After creating, taking over or pushing to PRs, next call link_pull_request or link_pull_requests with full URLs for every stack layer. Host tools don't link. Report failures. Skip PRs only read, reviewed or mentioned. When asked to monitor or babysit, or requested work (e.g. merge) awaits checks or reviews, update and push if needed, then watch_pull_request and end your turn, even after an earlier unwatch. Otherwise act or hand back. Children never watch, even if asked. After PR work, a child's last line is PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. When available, use pull_request_*, ci_logs and ci_rerun over forge CLIs unless asked. pull_request_create links for you.
-If available, link_issue for issues taken on or filed, even via CLI. Skip read-only ones.
+If asked for no PR links, never link, unlink_pull_request each PR you open (even via CLI), watch only if asked. Otherwise link each PR you create, take over or push to: link_pull_request, full URL, every stack layer. Report failures. Skip PRs only read, reviewed or mentioned. To keep this thread open, pass settleThread:false on pull_request_merge or t3_thread_organize unsettle before a CLI merge. Call watch_pull_request when asked to monitor or babysit, or when your work, such as a merge, waits on checks or reviews, even after an earlier unwatch. Update and push the branch first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if told to. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, unwatch_pull_request any you watch. Use listed pull_request_* tools, ci_logs and ci_rerun, not forge CLIs, unless asked. pull_request_create links for you.
+If available, link_issue each issue you take on or file, even via CLI; skip ones you only read.
 </pull_request_linking>`;
 
 /**

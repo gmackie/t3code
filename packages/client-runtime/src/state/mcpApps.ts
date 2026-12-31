@@ -1,11 +1,13 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
-  EnvironmentId,
-  WS_METHODS,
   type McpPluginEntry,
   type McpPluginId,
   type McpPluginPanelId,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@t3tools/contracts/mcpPlugin";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";

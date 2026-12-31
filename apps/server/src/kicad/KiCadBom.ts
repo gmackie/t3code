@@ -4,7 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import type { KiCadBom } from "@t3tools/contracts";
+import { type KiCadBom } from "@t3tools/contracts/kicad";
 import { discoverKiCadProject, resolveKiCadProjectFile } from "./KiCadProject.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);

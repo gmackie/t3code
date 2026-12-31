@@ -1,16 +1,12 @@
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
-  MessageId,
   UnityHookWatch,
-  GameCatalog,
-  GameRequest,
-  GameState,
   UnityHookError,
-  type ThreadId,
   type UnityBridgeConnection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/unityHooks";
+import { GameCatalog, GameRequest, GameState } from "@t3tools/contracts/unityGame";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

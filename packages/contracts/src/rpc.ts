@@ -4,10 +4,36 @@ import {
   OrchestrationV2SearchThreadResult,
   OrchestrationV2SearchThreadsInput,
   OrchestrationV2SearchThreadsResult,
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationGetWorkflowScriptError,
+  OrchestrationV2GetNativeChildWorkError,
+  OrchestrationV2StopWorkflowError,
+  OrchestrationV2ForceStopThreadError,
+  OrchestrationV2DispatchCommandError,
+  OrchestrationV2GetShellSnapshotError,
+  OrchestrationV2CommandOutputError,
+  OrchestrationV2GetThreadProjectionError,
+  OrchestrationV2RpcSchemas,
+  OrchestrationV2ThreadHistoryPage,
+  OrchestrationV2ThreadHandoff,
+  OrchestrationV2ThreadLaunchError,
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import { BobOperationInput, BobConnectionState, BobCoordinationError } from "./bobCoordination.ts";
-import { AgentMcpServers } from "./agentTools.ts";
+import {
+  AgentMcpServers,
+  AgentToolsList,
+  AgentToolsListError,
+  AgentToolsListInput,
+  McpOAuthError,
+  McpOAuthServerInput,
+  McpOAuthSignInEvent,
+  McpOAuthSignInInput,
+  GmackoPortalInput,
+  GmackoPortalStatus,
+  McpOAuthStatusInput,
+  McpOAuthStatusResult,
+} from "./agentTools.ts";
 import { GmackoReleaseCallInput, GmackoReleaseCallResult } from "./gmackoRelease.ts";
 import {
   RelayEnrollmentAction,
@@ -61,6 +87,16 @@ import {
   ChatGptImportProfileInput,
   ChatGptHandoffInput,
   ChatGptHandoffState,
+  ProviderAuthCancelInput,
+  ProviderAuthCompleteInput,
+  ProviderAuthState,
+  ProviderAuthStartInput,
+  ProviderAuthRemoveMethodInput,
+  ProviderAuthRespondInput,
+  ProviderInstallCancelInput,
+  ProviderInstallState,
+  ProviderSetupError,
+  ProviderSetupInput,
 } from "./providerSetup.ts";
 import * as Schema from "effect/Schema";
 import {
@@ -156,18 +192,6 @@ import {
 } from "./baseSchemas.ts";
 import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
 import { SecretReference } from "./secretReference.ts";
-import {
-  ProviderAuthCancelInput,
-  ProviderAuthCompleteInput,
-  ProviderAuthState,
-  ProviderAuthStartInput,
-  ProviderAuthRemoveMethodInput,
-  ProviderAuthRespondInput,
-  ProviderInstallCancelInput,
-  ProviderInstallState,
-  ProviderSetupError,
-  ProviderSetupInput,
-} from "./providerSetup.ts";
 
 import {
   AcpRegistryAcceptUrlAuthInput,
@@ -303,19 +327,7 @@ import {
   ReviewDiffPreviewResult,
 } from "./review.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
-import {
-  AgentToolsList,
-  AgentToolsListError,
-  AgentToolsListInput,
-  McpOAuthError,
-  McpOAuthServerInput,
-  McpOAuthSignInEvent,
-  McpOAuthSignInInput,
-  GmackoPortalInput,
-  GmackoPortalStatus,
-  McpOAuthStatusInput,
-  McpOAuthStatusResult,
-} from "./agentTools.ts";
+
 import {
   ProjectIssueCreateInput,
   ProjectIssueCreateResult,
@@ -327,29 +339,6 @@ import {
   ProjectIssueStatusListResult,
   ProjectIssueStatusUpdateInput,
   ProjectIssueStatusUpdateResult,
-} from "./issue.ts";
-import { GmackoChangelog, GmackoChangelogInput } from "./gmackoChangelog.ts";
-import { ForgeGraphSignInError, ForgeGraphSignInState } from "./forgeGraphSignIn.ts";
-import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
-import {
-  ProviderMcpSignInCompleteInput,
-  ProviderMcpSignInCompleteResult,
-  ProviderMcpSignInError,
-  ProviderMcpSignInStartInput,
-  ProviderMcpSignInStartResult,
-  McpGatewayServerInput,
-  McpGatewaySignOutInput,
-  McpGatewayServers,
-  McpGatewayServersInput,
-  McpServerIcons,
-  McpGatewaySignInCompleteInput,
-  McpGatewaySignInStartResult,
-  ProviderUploadFeedbackError,
-  ProviderUploadFeedbackInput,
-  ProviderUploadFeedbackResult,
-} from "./provider.ts";
-import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
-import {
   IssueCandidates,
   IssueCandidatesInput,
   IssueCommentInput,
@@ -378,10 +367,33 @@ import {
   IssueUpdateInput,
   ThreadIssueKey,
 } from "./issue.ts";
+import { GmackoChangelog, GmackoChangelogInput } from "./gmackoChangelog.ts";
+import { ForgeGraphSignInError, ForgeGraphSignInState } from "./forgeGraphSignIn.ts";
+import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
+import {
+  ProviderMcpSignInCompleteInput,
+  ProviderMcpSignInCompleteResult,
+  ProviderMcpSignInError,
+  ProviderMcpSignInStartInput,
+  ProviderMcpSignInStartResult,
+  McpGatewayServerInput,
+  McpGatewaySignOutInput,
+  McpGatewayServers,
+  McpGatewayServersInput,
+  McpServerIcons,
+  McpGatewaySignInCompleteInput,
+  McpGatewaySignInStartResult,
+  ProviderUploadFeedbackError,
+  ProviderUploadFeedbackInput,
+  ProviderUploadFeedbackResult,
+} from "./provider.ts";
+import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
+
 import {
   GuestShareCreateError,
   GuestShareCreateInput,
   GuestShareCreateResult,
+  GuestShareListResult,
 } from "./guestShare.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
@@ -436,21 +448,7 @@ import {
   RelayClientInstallProgressEventSchema,
   RelayClientStatusSchema,
 } from "./relayClient.ts";
-import {
-  ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationGetWorkflowScriptError,
-  OrchestrationV2GetNativeChildWorkError,
-  OrchestrationV2StopWorkflowError,
-  OrchestrationV2ForceStopThreadError,
-  OrchestrationV2DispatchCommandError,
-  OrchestrationV2GetShellSnapshotError,
-  OrchestrationV2CommandOutputError,
-  OrchestrationV2GetThreadProjectionError,
-  OrchestrationV2RpcSchemas,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadHandoff,
-  OrchestrationV2ThreadLaunchError,
-} from "./orchestrationV2.ts";
+
 import {
   ProjectCreateNewInput,
   ProjectCreateNewResult,
@@ -474,6 +472,9 @@ import {
   ProjectWriteFileError,
   ProjectWriteFileInput,
   ProjectWriteFileResult,
+  Project,
+  ProjectMutation,
+  ProjectMutationError,
 } from "./project.ts";
 import {
   TerminalAttachInput,
@@ -503,6 +504,7 @@ import {
   PreviewStopLocalServerError,
   PreviewStopLocalServerInput,
   PreviewOpenInput,
+  PreviewReportOffscreenInput,
   PreviewReportStatusInput,
   PreviewResizeInput,
   PreviewAdjustInput,
@@ -589,6 +591,7 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
   RoutingOverview,
   RoutingSourceError,
@@ -686,7 +689,6 @@ import {
   SourceControlSignInResult,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
-import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
   ...ENGINE_WS_METHODS,
@@ -926,6 +928,7 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
+  serverGetWrappedHistory: "server.getWrappedHistory",
 
   routingGetOverview: "routing.getOverview",
   routingGetThreadHistory: "routing.getThreadHistory",
@@ -953,6 +956,7 @@ export const WS_METHODS = {
   secretsStorePasted: "secrets.storePasted",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
+  guestShareList: "guestShare.list",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -1729,6 +1733,12 @@ const WsRoutingGetThreadHistoryRpc = Rpc.make(WS_METHODS.routingGetThreadHistory
   payload: RoutingThreadHistoryInput,
   success: RoutingThreadHistory,
   error: Schema.Union([EnvironmentAuthorizationError, RoutingSourceError]),
+});
+
+const WsServerGetWrappedHistoryRpc = Rpc.make(WS_METHODS.serverGetWrappedHistory, {
+  payload: Schema.Struct({}),
+  success: WrappedHistory,
+  error: Schema.Union([EnvironmentAuthorizationError, WrappedReadError]),
 });
 
 const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
@@ -2936,7 +2946,7 @@ const WsPreviewReportProfilesRpc = Rpc.make(WS_METHODS.previewReportProfiles, {
 });
 
 const WsPreviewReportStatusRpc = Rpc.make(WS_METHODS.previewReportStatus, {
-  payload: PreviewReportStatusInput,
+  payload: Schema.Union([PreviewReportStatusInput, PreviewReportOffscreenInput]),
   error: Schema.Union([PreviewError, EnvironmentAuthorizationError]),
 });
 
@@ -3407,6 +3417,12 @@ const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   error: Schema.Union([GuestShareCreateError, EnvironmentAuthorizationError]),
 });
 
+const WsGuestShareListRpc = Rpc.make(WS_METHODS.guestShareList, {
+  payload: Schema.Struct({}),
+  success: GuestShareListResult,
+  error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+});
+
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -3519,6 +3535,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersConnectRpc,
   WsIssueTrackersBindProjectRpc,
   WsGuestShareCreateRpc,
+  WsGuestShareListRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerCheckComputerUseRpc,
@@ -3615,6 +3632,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRefreshUsageRatesRpc,
   WsRoutingGetOverviewRpc,
   WsRoutingGetThreadHistoryRpc,
+  WsServerGetWrappedHistoryRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,

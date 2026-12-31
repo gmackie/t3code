@@ -5,7 +5,9 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -13,8 +15,8 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
 import { openZipArchive } from "../../zipArchive.ts";
-import type { Asr } from "./config.ts";
-import { parseConfig } from "./config.ts";
+import { type Asr, parseConfig } from "./config.ts";
+
 import {
   type CleanupTagger,
   LOADING_BUDGET_MS,

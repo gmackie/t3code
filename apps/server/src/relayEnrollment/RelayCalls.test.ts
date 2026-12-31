@@ -12,7 +12,7 @@ import {
   type GmackoReleaseCallInput,
   type GmackoReleaseInput,
   type GmackoReleaseView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/gmackoRelease";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

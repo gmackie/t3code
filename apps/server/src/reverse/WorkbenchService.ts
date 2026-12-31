@@ -4,7 +4,7 @@ import {
   type ReverseFirmwareArtifact,
   type ReverseFirmwareSource,
   ReverseStoreError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reverse";
 import type {
   ReverseWorkbenchRequest,
   ReverseWorkbenchReply,

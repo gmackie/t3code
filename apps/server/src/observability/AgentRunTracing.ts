@@ -4,10 +4,8 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
   orchestrationV2RunWorkStartedAt,
-  type RunId,
-  type ThreadId,
-  type TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type RunId, type ThreadId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { SENTRY_RUN_ID_ATTRIBUTE, SENTRY_THREAD_ID_ATTRIBUTE } from "@t3tools/shared/sentry";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

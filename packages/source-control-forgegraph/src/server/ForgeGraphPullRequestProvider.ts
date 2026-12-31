@@ -1,8 +1,8 @@
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import {
-  SourceControlProviderKind,
   type PullRequestCapabilities,
   type PullRequestMergeMethod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";

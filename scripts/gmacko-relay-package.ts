@@ -10,8 +10,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Command, Flag } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { RELAY_API_SETTINGS } from "../infra/relay/src/deploymentConfig.ts";
 
@@ -49,6 +51,7 @@ export const configuration = {
     HOOK_ENDPOINT_RATE_LIMIT: "ratelimit",
     MOBILE_TELEMETRY_RATE_LIMIT: "ratelimit",
     HOST_REQUEST_CREATE_RATE_LIMIT: "ratelimit",
+    CONNECT_PROOF_RATE_LIMIT: "ratelimit",
     AGENT_ACTIVITY_PUBLISH_RATE_LIMIT: "ratelimit",
     RELAY_API_ZONE_NAME: "secret_text",
     RELAY_TUNNEL_ZONE_NAME: "secret_text",

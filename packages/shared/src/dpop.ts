@@ -1,4 +1,4 @@
-import { pipe } from "effect/Function";
+import * as Function from "effect/Function";
 import { p256 } from "@noble/curves/nist";
 import { sha256 } from "@noble/hashes/sha2";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -6,8 +6,12 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import { DpopPublicJwk as DpopPublicJwkSchema, normalizeDpopHtu } from "./dpopCommon.ts";
-import type { DpopPublicJwk as DpopPublicJwkType } from "./dpopCommon.ts";
+import {
+  DpopPublicJwk as DpopPublicJwkSchema,
+  normalizeDpopHtu,
+  type DpopPublicJwk as DpopPublicJwkType,
+} from "./dpopCommon.ts";
+
 import { stableStringify } from "./relaySigning.ts";
 
 const DPOP_TYP = "dpop+jwt";
@@ -95,7 +99,7 @@ function dpopThumbprintInput(jwk: DpopPublicJwkType): string {
 }
 
 export function computeDpopJwkThumbprint(jwk: DpopPublicJwkType): string {
-  return pipe(
+  return Function.pipe(
     dpopThumbprintInput(jwk),
     (input) => new TextEncoder().encode(input),
     sha256,

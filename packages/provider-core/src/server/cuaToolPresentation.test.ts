@@ -1,6 +1,6 @@
 import * as NodeAssert from "node:assert/strict";
 
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, it } from "vite-plus/test";
 
 import {

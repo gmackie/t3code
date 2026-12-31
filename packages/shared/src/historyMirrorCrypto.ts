@@ -1,4 +1,5 @@
-import type { EnvironmentId, HistoryMirrorRecord } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type HistoryMirrorRecord } from "@t3tools/contracts/historyMirror";
 
 const NONCE_BYTES = 12;
 // The server compiles without the DOM library, which is what names `CryptoKey` globally.
