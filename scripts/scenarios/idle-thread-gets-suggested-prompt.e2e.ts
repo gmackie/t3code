@@ -65,7 +65,7 @@ test(
       await t3.open(thread);
       const accept = screen.getByRole("button", "Use suggested prompt", { exact: true });
       try {
-        await accept.waitFor({ timeout: 45_000 });
+        await expect(accept).toBeVisible({ timeout: 45_000 });
       } finally {
         await app.screenshot("idle-thread-composer");
       }
