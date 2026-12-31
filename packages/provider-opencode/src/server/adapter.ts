@@ -1391,12 +1391,10 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             ),
           );
         }
-        // A server T3 starts serves this session alone. An external one shares
-        // added servers with every client in the directory, including threads
-        // that switched them off, so it gets none, like T3's own. One that fails
-        // to register must not stop the session.
+        // The portal owns configured servers unless the session explicitly permits native registration.
+        // External servers share their registrations with other clients and never receive them.
         yield* Effect.forEach(
-          connection.external
+          connection.external || mcpSession?.tools?.portalOnly !== false
             ? []
             : ((yield* McpProviderSession.withCommandsOnFirstUse(mcpSession, {
                 agent: "opencode",

@@ -367,6 +367,7 @@ const handlerFor = (
           Layer.provide(McpSignInNotices.layer.pipe(Layer.provide(layerServices))),
           Layer.provide(
             ServerSettings.ServerSettingsService.layerTest({
+              mcpGatewayEnabled: true,
               mcpServers: Object.fromEntries(
                 options.servers.map((server) => [
                   server.name,
@@ -1364,7 +1365,7 @@ it.live(
       const response = yield* Fiber.join(cancelled);
       assert.include(yield* Effect.promise(() => response.text()), "cancelled");
       const held = yield* hold(6);
-      const settings = DEFAULT_SERVER_SETTINGS;
+      const settings = { ...DEFAULT_SERVER_SETTINGS, mcpGatewayEnabled: true };
       yield* gateway
         .policyChanged({
           ...settings,

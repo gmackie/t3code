@@ -76,7 +76,10 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
       Object.defineProperty(next, key, {
         configurable: true,
         enumerable: true,
-        get: () => hostEnv.PATH ?? hostEnv[key],
+        get: () => {
+          const current = stripAppImageRuntimeEnv(baseEnv);
+          return current.PATH ?? current[key];
+        },
       });
     }
   }

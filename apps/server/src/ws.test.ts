@@ -1186,7 +1186,7 @@ it.effect(
         { kind: "synchronized", throughSequence: afterLongFiltered, eventLogId: store.eventLogId },
       ]);
 
-      // Transcript payload size does not cap metadata-only replay; long gaps still use changed keys.
+      // Covered changed-key replay does not load transcript payloads.
       const oversizeStore: OrchestrationEventStore.OrchestrationEventStore["Service"] = {
         ...store,
         streamProjectedApplicationEvents: () => Stream.empty,
@@ -1258,13 +1258,22 @@ it.effect(
           oversizeStore,
         ),
       );
-      assert.deepEqual(oversizeEvicted.at(-1), {
+      assert.deepEqual(oversizeEvicted, [{ kind: "snapshot-required" }]);
+      // Once changed rows no longer fit, bounded metadata event replay still certifies its cursor.
+      const metadataEvicted = Array.from(
+        yield* runShell({
+          afterSequence: afterLongFiltered,
+          httpSnapshotFallback: true,
+          requestCompletionMarker: true,
+        }),
+      );
+      assert.deepEqual(metadataEvicted.at(-1), {
         kind: "synchronized",
         throughSequence: evictedHead,
         eventLogId: store.eventLogId,
       });
       assert.equal(
-        oversizeEvicted.some((item) => item.kind === "snapshot-required"),
+        metadataEvicted.some((item) => item.kind === "snapshot-required"),
         false,
       );
     }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),

@@ -6,6 +6,7 @@ import { gatewayCandidate, gatewayStillAllows } from "./mcpGatewayPolicy.ts";
 
 const settingsWith = (url: string, authorization: string) => ({
   ...DEFAULT_SERVER_SETTINGS,
+  mcpGatewayEnabled: true,
   mcpServers: {
     [McpServerName.make("notes")]: {
       enabled: true,
@@ -42,6 +43,9 @@ it("allows a route whose config is the configured one with its references expand
   };
   const previous = gatewayCandidate(loopback, thread, "notes");
   assert.isDefined(previous);
+  const gatewayOff = { ...loopback, mcpGatewayEnabled: false };
+  assert.isFalse(gatewayStillAllows(gatewayOff, thread, previous!));
+  assert.isUndefined(gatewayCandidate(gatewayOff, thread, "notes"));
   const restricted = { ...loopback, gmackoPortalOnly: true };
   assert.isFalse(gatewayStillAllows(restricted, thread, previous!));
   assert.isUndefined(gatewayCandidate(restricted, thread, "notes"));

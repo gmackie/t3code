@@ -286,7 +286,13 @@ describe("projectShellReplay", () => {
         ),
       );
       expect(Array.from(result)).toEqual([
-        { kind: "thread.removed", sequence: 2, location: "active", threadId: "thread-a" },
+        {
+          kind: "thread.removed",
+          sequence: 2,
+          location: "active",
+          threadId: "thread-a",
+          deleted: true,
+        },
         { kind: "synchronized" },
         { kind: "thread.updated", sequence: 3 },
       ]);

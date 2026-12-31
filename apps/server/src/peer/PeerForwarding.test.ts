@@ -690,7 +690,6 @@ it.effect("an agent here works on a linked environment's threads within its own 
           {
             threadId: boxThread,
             runtimeMode: "auto",
-            link: `t3-thread://v2/${box.environmentId}/${boxThread}`,
             settledAt: null,
             snoozedUntil: null,
           },
