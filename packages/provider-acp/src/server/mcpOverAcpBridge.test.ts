@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { T3_MCP_PORTAL_NAME } from "@t3tools/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 
@@ -68,7 +69,7 @@ describe("AcpMcpOverAcpBridge", () => {
         },
       });
 
-      const connected = yield* bridge.connect({ serverId: "t3code-gmacko" });
+      const connected = yield* bridge.connect({ serverId: T3_MCP_PORTAL_NAME });
       expect(connected).toEqual({ connectionId: "connection-1" });
       const initialize = yield* bridge
         .message({ connectionId: connected.connectionId, method: "initialize" })
@@ -133,7 +134,7 @@ describe("AcpMcpOverAcpBridge", () => {
           return new Promise<Response>(() => {});
         },
       });
-      const connected = yield* bridge.connect({ serverId: "t3code-gmacko" });
+      const connected = yield* bridge.connect({ serverId: T3_MCP_PORTAL_NAME });
       const request = yield* bridge
         .message({ connectionId: connected.connectionId, method: "tools/list" })
         .pipe(Effect.forkChild);
@@ -170,7 +171,7 @@ describe("AcpMcpOverAcpBridge", () => {
           return Promise.resolve(reply(request.id, { tools: [] }));
         },
       });
-      const { connectionId } = yield* bridge.connect({ serverId: "t3code-gmacko" });
+      const { connectionId } = yield* bridge.connect({ serverId: T3_MCP_PORTAL_NAME });
       yield* bridge.message({ connectionId, method: "initialize" });
 
       const wait = yield* bridge
@@ -223,7 +224,7 @@ describe("AcpMcpOverAcpBridge", () => {
           return Response.json({ error: "invalid_mcp_credential" }, { status: 401 });
         },
       });
-      const { connectionId } = yield* bridge.connect({ serverId: "t3-code" });
+      const { connectionId } = yield* bridge.connect({ serverId: T3_MCP_PORTAL_NAME });
 
       const rpcFailure = yield* bridge
         .message({ connectionId, method: "unknown/method" })
