@@ -29,11 +29,24 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../ui/dialog";
+import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 
-type Change = { input: Exclude<GmackoPortalInput, { action: "status" }>; label: string };
+type Change = {
+  input: Exclude<GmackoPortalInput, { action: "status" }>;
+  label: string;
+  /** A tool's own confirmation text, and whether turning it on deserves a warning. */
+  message?: string;
+  risky?: boolean;
+};
 type Section = "connections" | "environments" | "grants" | "activity";
-type View = GmackoPortalStatus | { pending: "read" | "write" } | "read-error" | "write-error";
+type View =
+  | GmackoPortalStatus
+  | { pending: "read" }
+  // A save keeps the last state on screen, so the list doesn't jump back to the top.
+  | { pending: "write"; previous: GmackoPortalStatus | null }
+  | "read-error"
+  | "write-error";
 
 export function GmackoPortalManager({
   environmentId,
@@ -59,12 +72,20 @@ function PortalDialog({
   const [selected, setSelected] = useState<Section>("connections");
   const [pending, setPending] = useState<Change | null>(null);
   const busy = typeof view === "object" && view !== null && "pending" in view;
+  const status =
+    typeof view !== "object" || view === null
+      ? null
+      : !("pending" in view)
+        ? view
+        : view.pending === "write"
+          ? view.previous
+          : null;
 
   const run = async (input: GmackoPortalInput) => {
     if (busy) return;
     const read = input.action === "status";
     setPending(null);
-    const request = { pending: read ? "read" : "write" } as const;
+    const request: View = read ? { pending: "read" } : { pending: "write", previous: status };
     setView(request);
     const result = await command({ environmentId, input });
     setView((current) => {
@@ -80,7 +101,6 @@ function PortalDialog({
     { id: "grants", label: gt`Access`, icon: ShieldIcon },
     { id: "activity", label: gt`Activity`, icon: ActivityIcon },
   ] as const;
-  const status = typeof view === "object" && !busy ? view : null;
   const visible = sections.filter(({ id }) => {
     if (id === "environments") return status?.canManageEnvironments || status?.environments.length;
     if (id === "grants") return status?.canRevoke || status?.grants.length;
@@ -131,7 +151,9 @@ function PortalDialog({
         </DialogHeader>
         <DialogPanel>
           <div className="min-h-40 space-y-3 text-sm" aria-busy={busy}>
-            {status ? <SectionRows section={section} status={status} confirm={setPending} /> : null}
+            {status ? (
+              <SectionRows section={section} status={status} busy={busy} confirm={setPending} />
+            ) : null}
             {busy ? (
               <p role="status" className="text-muted-foreground">
                 {view.pending === "read" ? gt`Loading portal…` : gt`Saving change…`}
@@ -167,10 +189,12 @@ function PortalDialog({
 function SectionRows({
   section,
   status,
+  busy,
   confirm,
 }: {
   section: Section;
   status: GmackoPortalStatus;
+  busy: boolean;
   confirm: (change: Change) => void;
 }) {
   const gt = useGT();
@@ -201,10 +225,34 @@ function SectionRows({
     : status.environments.map((entry) => ({ ...entry, tools: null }));
   const byId = new Map(status.connections.map((entry) => [entry.id, entry]));
   const canChange = connection ? status.canManageConnections : status.canManageEnvironments;
+  const [query, setQuery] = useState("");
+  const search = connection ? query.trim().toLowerCase() : "";
+  const rows = entries.flatMap((entry) => {
+    const { id, label, enabled, tools } = entry;
+    const all = tools ? portalTools(status, { id, label, enabled, ...byId.get(id), tools }) : null;
+    if (!search || `${label} ${id}`.toLowerCase().includes(search)) {
+      return [{ ...entry, all, shown: all }];
+    }
+    const shown = all?.filter(({ name }) => name.toLowerCase().includes(search));
+    return shown?.length ? [{ ...entry, all, shown }] : [];
+  });
   return (
     <>
       <p className="text-muted-foreground">{description[section]}</p>
-      {status[section].length === 0 ? (
+      {connection && status.connections.some(({ tools }) => tools.length > 0) ? (
+        <Input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={gt`Search tools`}
+          aria-label={gt`Search tools`}
+        />
+      ) : null}
+      {search && rows.length === 0 ? (
+        <p role="status" className="py-6 text-center text-muted-foreground">
+          <T>No tools match your search.</T>
+        </p>
+      ) : status[section].length === 0 ? (
         <p className="py-6 text-center text-muted-foreground">{empty[section]}</p>
       ) : (
         <ul className="divide-y rounded-lg border px-3">
@@ -241,6 +289,7 @@ function SectionRows({
                       <Button
                         size="xs"
                         variant="destructive-outline"
+                        disabled={busy}
                         onClick={() =>
                           confirm({
                             label: grant.clientId,
@@ -257,70 +306,146 @@ function SectionRows({
                     )}
                   </li>
                 ))
-              : entries.map(({ id, label, enabled, tools }) => (
-                  <li key={id} className="flex items-center justify-between gap-3 py-3">
-                    <div className="min-w-0 wrap-anywhere">
-                      <p className="font-medium">{label}</p>
-                      <code className="text-muted-foreground text-xs">{id}</code>
-                      {tools ? (
-                        <details className="mt-1 text-xs">
+              : rows.map(({ id, label, enabled, all, shown }) => {
+                  const waiting = all?.filter(
+                    ({ availability }) => availability === "new" || availability === "changed",
+                  ).length;
+                  return (
+                    <li key={id} className="py-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 wrap-anywhere">
+                          <p className="font-medium">{label}</p>
+                          <code className="text-muted-foreground text-xs">{id}</code>
+                        </div>
+                        {canChange ? (
+                          <Switch
+                            checked={enabled}
+                            disabled={busy}
+                            aria-label={label}
+                            onCheckedChange={(next) => {
+                              const entry = connection && next ? byId.get(id) : undefined;
+                              const digests = entry && portalReadDigests(entry);
+                              confirm({
+                                label,
+                                input: {
+                                  endpoint,
+                                  action: connection ? "connection" : "environment",
+                                  id,
+                                  enabled: next,
+                                  ...(digests ? { digests } : {}),
+                                },
+                              });
+                            }}
+                          />
+                        ) : (
+                          <Badge variant={enabled ? "success" : "secondary"}>
+                            {enabled ? gt`Enabled` : gt`Disabled`}
+                          </Badge>
+                        )}
+                      </div>
+                      {all && shown ? (
+                        // A search opens every match.
+                        <details className="mt-1 text-xs" open={search ? true : undefined}>
                           <summary className="cursor-pointer text-muted-foreground">
-                            <T>Tools</T> ({tools.length})
+                            <T>Tools</T> ({all.length})
+                            {waiting ? (
+                              <Badge variant="warning" className="ml-1.5">
+                                {gt`Waiting for review: ${{ count: waiting }}`}
+                              </Badge>
+                            ) : null}
                           </summary>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {portalTools(status, {
-                              id,
-                              label,
-                              enabled,
-                              ...byId.get(id),
-                              tools,
-                            }).map(({ name, availability }) => (
-                              <code key={name} className="rounded bg-muted px-1.5 py-0.5">
-                                {name}
-                                {availability === "new" ? (
-                                  <Badge variant="warning" className="ml-1.5">
-                                    <T>New, waiting for review</T>
-                                  </Badge>
-                                ) : availability === "changed" ? (
-                                  <Badge variant="warning" className="ml-1.5">
-                                    <T>Changed, waiting for review</T>
-                                  </Badge>
-                                ) : null}
-                              </code>
-                            ))}
-                          </div>
+                          <ToolRows
+                            endpoint={endpoint}
+                            connectionId={id}
+                            tools={shown}
+                            busy={busy}
+                            confirm={confirm}
+                          />
                         </details>
                       ) : null}
-                    </div>
-                    {canChange ? (
-                      <Switch
-                        checked={enabled}
-                        aria-label={label}
-                        onCheckedChange={(next) => {
-                          const entry = connection && next ? byId.get(id) : undefined;
-                          const digests = entry && portalReadDigests(entry);
-                          confirm({
-                            label,
-                            input: {
-                              endpoint,
-                              action: connection ? "connection" : "environment",
-                              id,
-                              enabled: next,
-                              ...(digests ? { digests } : {}),
-                            },
-                          });
-                        }}
-                      />
-                    ) : (
-                      <Badge variant={enabled ? "success" : "secondary"}>
-                        {enabled ? gt`Enabled` : gt`Disabled`}
-                      </Badge>
-                    )}
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
         </ul>
       )}
     </>
+  );
+}
+
+function ToolRows({
+  endpoint,
+  connectionId,
+  tools,
+  busy,
+  confirm,
+}: {
+  endpoint: string;
+  connectionId: string;
+  tools: ReturnType<typeof portalTools>;
+  busy: boolean;
+  confirm: (change: Change) => void;
+}) {
+  const gt = useGT();
+  const effects = {
+    read: gt`Read only`,
+    write: gt`Can make changes`,
+    destructive: gt`Can delete data`,
+  };
+  const states = {
+    disabled: gt`Off`,
+    paused: gt`Paused`,
+    restricted: gt`Restricted`,
+    unknown: gt`Unknown`,
+    available: gt`Available`,
+    new: gt`New, waiting for review`,
+    changed: gt`Changed, waiting for review`,
+  };
+  return (
+    <ul className="mt-1 divide-y">
+      {tools.map((tool) => {
+        const effect = tool.effect ? effects[tool.effect] : gt`Unreviewed effect`;
+        const waiting = tool.availability === "new" || tool.availability === "changed";
+        return (
+          <li key={tool.name} className="flex items-center justify-between gap-3 py-2">
+            <div className="min-w-0 wrap-anywhere">
+              <code>{tool.name}</code>
+              <p className="text-muted-foreground">
+                {effect} ·{" "}
+                <span className={waiting ? "text-warning-foreground" : undefined}>
+                  {states[tool.availability]}
+                </span>
+              </p>
+            </div>
+            {tool.enabled === null ? null : (
+              <Switch
+                checked={tool.enabled}
+                disabled={busy}
+                aria-label={`${connectionId}.${tool.name}`}
+                onCheckedChange={(next) =>
+                  confirm({
+                    label: `${connectionId}.${tool.name}`,
+                    input: {
+                      endpoint,
+                      action: "tool",
+                      id: connectionId,
+                      tool: tool.name,
+                      enabled: next,
+                      ...(next && tool.digest ? { digest: tool.digest } : {}),
+                    },
+                    message: !next
+                      ? gt`This hides the tool and blocks calls from all clients on this account.`
+                      : tool.review === "changed"
+                        ? gt`${{ effect }}. This tool changed since you turned it on. Authorized clients can use it when permissions allow.`
+                        : gt`${{ effect }}. Authorized clients can use this tool when permissions allow.`,
+                    risky: next && (tool.effect !== "read" || tool.review === "changed"),
+                  })
+                }
+              />
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -342,15 +467,17 @@ function ConfirmChange({
     : enable
       ? gt`Enable ${{ label }}?`
       : gt`Disable ${{ label }}?`;
-  const description = revoke
-    ? gt`This client will need to sign in again to use the portal.`
-    : input.action === "environment"
-      ? enable
-        ? gt`Approved T3 sessions can route work here over a live link.`
-        : gt`The portal will stop routing new work here.`
-      : enable
-        ? gt`Authorized clients will be able to call this account’s approved tools.`
-        : gt`Authorized clients will lose access to this connection.`;
+  const description = change.message
+    ? change.message
+    : revoke
+      ? gt`This client will need to sign in again to use the portal.`
+      : input.action === "environment"
+        ? enable
+          ? gt`Approved T3 sessions can route work here over a live link.`
+          : gt`The portal will stop routing new work here.`
+        : enable
+          ? gt`Authorized clients will be able to call this account’s approved tools.`
+          : gt`Authorized clients will lose access to this connection.`;
   return (
     <AlertDialog
       open
@@ -367,7 +494,7 @@ function ConfirmChange({
           <Button variant="outline" onClick={cancel}>
             <T>Cancel</T>
           </Button>
-          <Button variant={enable ? "default" : "destructive"} onClick={apply}>
+          <Button variant={enable && !change.risky ? "default" : "destructive"} onClick={apply}>
             {revoke ? gt`Revoke` : enable ? gt`Enable` : gt`Disable`}
           </Button>
         </AlertDialogFooter>
