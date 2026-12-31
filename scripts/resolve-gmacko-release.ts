@@ -2,8 +2,14 @@
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Config, Effect, FileSystem, Option, Path, Schema } from "effect";
-import { Command, Flag } from "effect/cli";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 
 interface GmackoReleaseMetadata {
   readonly baseVersion: string;

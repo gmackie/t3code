@@ -1,12 +1,14 @@
-import { NodeServices } from "@effect/platform-node";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { oidcReturnTarget } from "@t3tools/shared/oidcAuth";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
-import { TestConsole } from "effect/testing";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import * as TestConsole from "effect/testing/TestConsole";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { run } from "./gmacko-relay-staging-sign-in.ts";
 
