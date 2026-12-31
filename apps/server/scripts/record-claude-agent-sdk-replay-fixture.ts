@@ -10,12 +10,12 @@ import {
   CLAUDE_AGENT_SDK_REPLAY_PROTOCOL,
 } from "../src/orchestration-v2/Adapters/ClaudeAdapter.testkit.ts";
 import { claudeRuntimeQueryPolicyForRuntimePolicy } from "../src/orchestration-v2/Adapters/ClaudeAdapter.ts";
-import type { RuntimeMode } from "@t3tools/contracts";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type { RuntimePolicyV2Override } from "../src/orchestration-v2/RuntimePolicy.ts";
 import { makeCheckpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
-import { CLAUDE_MODEL_SELECTION } from "../testkit/fixtures/shared.ts";
 import {
+  CLAUDE_MODEL_SELECTION,
   MESSAGE_STEERING_INITIAL_PROMPT,
   MULTI_TURN_FIRST_PROMPT,
   MESSAGE_STEERING_STEER_PROMPT,
@@ -38,6 +38,7 @@ import {
   WORKSPACE_NEVER_POLICY,
   WEB_SEARCH_PROMPT,
 } from "../testkit/fixtures/shared.ts";
+
 import { CLAUDE_BACKGROUND_SUBAGENT_AFTER_ROOT_PROMPT } from "../testkit/fixtures/claude_background_subagent_after_root/input.ts";
 import {
   CLAUDE_BACKGROUND_SUBAGENT_LIFECYCLE_FINAL_PROMPT,
@@ -45,6 +46,7 @@ import {
   CLAUDE_BACKGROUND_SUBAGENT_LIFECYCLE_RESUME_PROMPT,
   CLAUDE_BACKGROUND_SUBAGENT_LIFECYCLE_STOP_PROMPT,
 } from "../testkit/fixtures/claude_background_subagent_lifecycle/input.ts";
+import { CLAUDE_BACKGROUND_MCP_TASK_PROMPT } from "../testkit/fixtures/claude_background_mcp_task/input.ts";
 import { CLAUDE_BACKGROUND_MONITOR_WAKE_PROMPT } from "../testkit/fixtures/claude_background_monitor_wake/input.ts";
 import { CLAUDE_NESTED_BACKGROUND_SUBAGENT_WAKE_PROMPT } from "../testkit/fixtures/claude_nested_background_subagent_wake/input.ts";
 import { CLAUDE_NESTED_SUBAGENT_MODEL_PROMPT } from "../testkit/fixtures/claude_nested_subagent_model/input.ts";
@@ -62,6 +64,7 @@ import {
   TOOL_CALL_DENIED_WRITE_TARGET,
 } from "../testkit/fixtures/tool_call_denied_write/input.ts";
 import { CLAUDE_AUTO_MODE_PROMPT } from "../testkit/fixtures/claude_auto_mode/input.ts";
+import { CLAUDE_AUTO_MODE_BLOCKED_PROMPTS } from "../testkit/fixtures/claude_auto_mode_blocked/input.ts";
 import { CLAUDE_AUTO_MODE_UNAVAILABLE_WORKSPACE_FILES } from "../testkit/fixtures/claude_auto_mode_unavailable/input.ts";
 import {
   validateClaudeReplayRecordingSelection,
@@ -197,6 +200,15 @@ const CLAUDE_RECORDINGS = {
     enableTools: true,
     backgroundWakeCounts: [1],
   },
+  // Record with T3_CLAUDE_REPLAY_CWD at a workspace that has a slow "files" MCP server and sets
+  // CLAUDE_AUTO_BACKGROUND_TASKS=1 and CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=5000 in its settings.
+  claude_background_mcp_task: {
+    prompts: [CLAUDE_BACKGROUND_MCP_TASK_PROMPT],
+    defaultTranscriptFile: "fixtures/claude_background_mcp_task/claude_transcript.ndjson",
+    queryMode: "streaming",
+    enableTools: true,
+    backgroundWakeCounts: [1],
+  },
   claude_background_subagent_lifecycle: {
     prompts: [
       CLAUDE_BACKGROUND_SUBAGENT_LIFECYCLE_LAUNCH_PROMPT,
@@ -263,6 +275,14 @@ const CLAUDE_RECORDINGS = {
   claude_auto_mode: {
     prompts: [CLAUDE_AUTO_MODE_PROMPT],
     defaultTranscriptFile: "fixtures/claude_auto_mode/claude_transcript.ndjson",
+    queryMode: "streaming",
+    enableTools: true,
+    runtimeMode: "auto",
+  },
+  // Record with ANTHROPIC_BASE_URL at a scripted model whose auto mode check blocks the script.
+  claude_auto_mode_blocked: {
+    prompts: CLAUDE_AUTO_MODE_BLOCKED_PROMPTS,
+    defaultTranscriptFile: "fixtures/claude_auto_mode_blocked/claude_transcript.ndjson",
     queryMode: "streaming",
     enableTools: true,
     runtimeMode: "auto",

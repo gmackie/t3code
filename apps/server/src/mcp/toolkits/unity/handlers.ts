@@ -1,5 +1,5 @@
 import * as GameSessions from "../../../game/GameSessions.ts";
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 import * as UnityHooks from "../../../game/UnityHooks.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";

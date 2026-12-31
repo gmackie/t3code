@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { bobOperationSchemas } from "@t3tools/contracts/bobContract";
 import {
   planBelongsToProject,
@@ -9,7 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { request } from "../rpc/client.ts";
-import type { Atom } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createEnvironmentQueryAtomFamily,

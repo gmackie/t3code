@@ -1,4 +1,4 @@
-import { GmackoChangelogManifest } from "@t3tools/contracts";
+import { GmackoChangelogManifest } from "@t3tools/contracts/gmackoChangelog";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -54,4 +54,4 @@ export type {
   GmackoChangelogChange,
   GmackoChangelogCommit,
   GmackoChangelogManifest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/gmackoChangelog";

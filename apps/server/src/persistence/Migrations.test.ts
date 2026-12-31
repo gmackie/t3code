@@ -5,12 +5,15 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as CliError from "effect/cli/CliError";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Ref from "effect/Ref";
 import * as Logger from "effect/Logger";
 import * as Console from "effect/Console";
 import * as NodeUtil from "node:util";
-import type { DatabaseMigrationProgress as Progress } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import type { DatabaseMigrationProgress as Progress } from "@t3tools/contracts/server";
 import {
   databaseMigrationProgress,
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
@@ -154,6 +157,40 @@ describe("migration ledger reconciliation", () => {
 
         assert.deepStrictEqual(yield* readLedger, before);
         assert.strictEqual((yield* checkMigrations()).latest, BUILD_MIGRATION_HEAD);
+      }),
+    ),
+  );
+
+  it.effect("imports upstream 180–192 without repeating its migrations or losing lane tables", () =>
+    withFreshDatabase(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations();
+        const upstream = (yield* readLedger).filter((row) => row.migration_id >= 183);
+        yield* sql`DROP TABLE bob_execution_publications`;
+        yield* sql`DROP TABLE bob_execution_receipts`;
+        yield* sql`DROP TABLE bob_execution_admissions`;
+        yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id BETWEEN 180 AND 182`;
+        yield* sql`UPDATE effect_sql_migrations SET migration_id = -migration_id WHERE migration_id >= 183`;
+        yield* sql`UPDATE effect_sql_migrations SET migration_id = -migration_id - 3 WHERE migration_id < 0`;
+
+        assert.isBelow((yield* checkMigrations()).latest, BUILD_MIGRATION_HEAD);
+        assert.deepStrictEqual(
+          yield* runMigrations(),
+          migrationManifest.filter(([id]) => id >= 180 && id <= 182),
+        );
+        yield* assertLedgerMatchesManifest();
+        assert.deepStrictEqual(
+          (yield* readLedger).filter((row) => row.migration_id >= 183),
+          upstream,
+        );
+        yield* sql`INSERT INTO bob_execution_admissions
+          (request_id, attempt_id, owner, request_json, launch_json, admission_json)
+          VALUES ('imported', 'attempt', 'owner', '{}', '{}', '{}')`;
+        yield* sql`INSERT INTO bob_execution_publications (request_id, result_json)
+          VALUES ('imported', '{}')`;
+        assert.deepStrictEqual(yield* runMigrations(), []);
+        assert.deepEqual(yield* sql`PRAGMA quick_check`, [{ quick_check: "ok" }]);
       }),
     ),
   );
@@ -542,7 +579,7 @@ describe("migration ledger reconciliation", () => {
 
         assert.deepStrictEqual(
           yield* runMigrations(),
-          migrationManifest.filter(([id]) => id >= 136 && id <= 179),
+          migrationManifest.filter(([id]) => id >= 136 && !(id >= 180 && id <= 182)),
         );
 
         yield* assertLedgerMatchesManifest();
@@ -585,14 +622,14 @@ describe("migration ledger reconciliation", () => {
         assert.isTrue(Exit.isFailure(yield* Effect.exit(runMigrations())));
         assert.deepStrictEqual(
           (yield* readLedger).map((row) => row.migration_id),
-          migrationManifest.map(([id]) => id).filter((id) => id <= 176 || id >= 180),
+          migrationManifest.map(([id]) => id).filter((id) => id <= 176 || (id >= 180 && id <= 182)),
         );
         assert.strictEqual((yield* checkMigrations()).latest, 176);
 
         yield* sql`DROP TABLE provider_auto_update_releases`;
         assert.deepStrictEqual(
           yield* runMigrations(),
-          migrationManifest.filter(([id]) => id >= 177 && id <= 179),
+          migrationManifest.filter(([id]) => id >= 177 && !(id >= 180 && id <= 182)),
         );
         yield* assertLedgerMatchesManifest();
       }),
@@ -819,6 +856,7 @@ describe("runMigrations", () => {
       const failure = yield* Effect.flip(runMigrations());
       assert.equal(failure._tag, "MigrationError");
       assert.include(failure.message, `${newerMigrationId}_NewerV2Migration`);
+      assert.equal(CliError.getUserMessage(failure), failure.message);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
@@ -875,6 +913,82 @@ describe("runMigrations", () => {
       const details = rows.map((row) => row.detail).join("\n");
       assert.include(details, "orchestration_v2_projection_provider_threads_native_id_idx");
       assert.include(details, "<expr>=?");
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("builds the authored and resuming message indexes past a malformed user message", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 186 });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages
+          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+        VALUES ('broken', 'thread-a', 'user', 0, '2026-01-01', '2026-01-01', 'not json')
+      `;
+
+      yield* runMigrations({ toMigrationInclusive: 189 });
+
+      const indexes = yield* sql`PRAGMA index_list(orchestration_v2_projection_messages)`;
+      assert.includeMembers(
+        indexes.map((index) => index.name),
+        [
+          "orchestration_v2_projection_messages_latest_authored_idx",
+          "orchestration_v2_projection_messages_resuming_idx",
+        ],
+      );
+      const [authored] = yield* sql<{ readonly sql: string }>`
+        SELECT sql FROM sqlite_master
+        WHERE type = 'index' AND name = 'orchestration_v2_projection_messages_latest_authored_idx'
+      `;
+      assert.include(authored!.sql, "json_extract(payload_json, '$.scheduledTaskId') IS NULL");
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("refreshes the search text of settled messages with multiline or quoted code", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 190 });
+      const code = "Find `before\nold\\_東京\nafter`.";
+      const stale = "Find `before\nold_東京\nafter`.";
+      const quote = serializeAssistantCitation({
+        version: 1,
+        environmentId: EnvironmentId.make("environment"),
+        threadId: ThreadId.make("thread"),
+        messageId: MessageId.make("message"),
+        text: "東京",
+        start: 0,
+        end: 2,
+        prefix: "",
+        suffix: "",
+      });
+      const insert = (
+        id: string,
+        streaming: number,
+        text: string,
+        searchText: string | null,
+      ) => sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text
+        ) VALUES (
+          ${id}, 'thread', 'user', ${streaming}, '2026-12-01T00:00:00.000Z',
+          '2026-12-01T00:00:00.000Z', ${JSON.stringify({ text })}, ${searchText}
+        )
+      `;
+      yield* insert("code", 0, code, stale);
+      yield* insert("quote", 0, `See \`${quote}\`.`, null);
+      yield* insert("streaming", 1, code, stale);
+
+      yield* runMigrations({ toMigrationInclusive: 191 });
+
+      const rows = yield* sql`
+        SELECT message_id, search_text, cjk_bigrams
+        FROM orchestration_v2_projection_messages ORDER BY message_id
+      `;
+      assert.deepStrictEqual(rows, [
+        { message_id: "code", search_text: null, cjk_bigrams: "東京" },
+        { message_id: "quote", search_text: "See `東京`.", cjk_bigrams: "東京" },
+        { message_id: "streaming", search_text: stale, cjk_bigrams: null },
+      ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

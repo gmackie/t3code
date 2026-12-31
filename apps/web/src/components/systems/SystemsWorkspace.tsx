@@ -1,6 +1,7 @@
 import { msg, useMessages } from "gt-react";
 import { useState } from "react";
-import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { systemsEnvironment } from "~/state/systems";
 import { useEnvironmentQuery } from "~/state/query";

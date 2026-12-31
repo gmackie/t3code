@@ -1,15 +1,11 @@
 import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  ProjectId,
-  RunId,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, ProjectId, RunId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import * as Bob from "../../../coordination/BobCoordination.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Invocation from "../../McpInvocationContext.ts";

@@ -8,12 +8,14 @@ import {
   AuthAccessWriteScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
+} from "@t3tools/contracts/auth";
+import {
   formatConnectReachable,
   type EnvironmentCloudLinkStateResult,
   type EnvironmentCloudRecoverAction,
-  type EnvironmentId,
-  type PeerLinkSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import * as DateTime from "effect/DateTime";
 import { getMessages, msg, useGT, useMessages } from "gt-react";
 import {

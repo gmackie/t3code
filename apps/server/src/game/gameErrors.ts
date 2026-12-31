@@ -1,4 +1,4 @@
-import { UnityHookError } from "@t3tools/contracts";
+import { UnityHookError } from "@t3tools/contracts/unityHooks";
 import * as Effect from "effect/Effect";
 
 // Decode failures can carry viewer tickets, bridge tokens, or private command arguments.

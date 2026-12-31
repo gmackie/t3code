@@ -1,4 +1,4 @@
-import type { McpPluginEntry, McpPluginPanel } from "@t3tools/contracts";
+import { type McpPluginEntry, type McpPluginPanel } from "@t3tools/contracts/mcpPlugin";
 
 export interface PluginPanelChoice {
   readonly key: string;

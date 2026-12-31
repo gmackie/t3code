@@ -1,7 +1,7 @@
 import { msg, useMessages } from "gt-react";
 /* eslint-disable react/iframe-missing-sandbox -- The bundled CAD runtime needs same-origin module and worker access. */
 import { WorkspaceModeSwitcher } from "../chat/WorkspaceModeSwitcher";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
 import { ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";

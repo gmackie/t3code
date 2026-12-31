@@ -4,17 +4,17 @@ import {
 } from "@t3tools/client-runtime/contract-labels";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import {
-  AuthSettingsWriteScope,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
-  type EnvironmentId,
   clefRankingSettings,
   isClefAccountId,
   isClefApiToken,
-  isManagedSettingPath,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
@@ -34,7 +34,12 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirmAlert, prompt, promptSecrets } from "../../ui/uikit.ts";
-import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import {
+  hiddenSettingInUse,
+  hiddenSettingsTitle,
+  hiddenSettingsVisible,
+} from "@t3tools/client-runtime/hidden-settings";
+import { ActionRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { type SettingsTarget, useSettingsScopeFilter } from "./EnvironmentPicker.tsx";
 import { parseWorkflowSkippedRunsKept } from "./scopedServerSettings.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
@@ -61,7 +66,6 @@ export function LabsScreen() {
   const m = useMessages();
   const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
   const noticeDismissed = useAtomValue(preferencesAtom, (prefs) => prefs.labsWarningAccepted);
-  const groupTint = useAtomValue(preferencesAtom, (prefs) => prefs.sidebarThreadGroupTint);
   const boringSidebarEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.boringSidebarEnabled);
   const { selectedTargets: environments, availableTargets, selectAll } = useSettingsScopeFilter();
   const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
@@ -106,6 +110,7 @@ export function LabsScreen() {
   return (
     <SettingsPage>
       {preferencesLoaded && !noticeDismissed ? <LabsNotice key="labs-notice" /> : null}
+      <HiddenSettingsSection key="hidden" />
       <GroupedSection
         key="sidebar"
         title={m(msg("Sidebar"))}
@@ -119,11 +124,6 @@ export function LabsScreen() {
           title={m(msg("Boring sidebar (group by project)"))}
           value={boringSidebarEnabled}
           onChange={(value) => void savePreferences({ boringSidebarEnabled: value })}
-        />
-        <ToggleRow
-          title={m(msg("Group color background"))}
-          value={groupTint}
-          onChange={(value) => void savePreferences({ sidebarThreadGroupTint: value })}
         />
       </GroupedSection>
       {betaSection(
@@ -480,6 +480,31 @@ function WorkflowRetention({ environment }: { readonly environment: SettingsTarg
           }
         />
       ) : null}
+    </GroupedSection>
+  );
+}
+
+function HiddenSettingsSection() {
+  const m = useMessages();
+  const preferences = useAtomValue(preferencesAtom);
+  if (!hiddenSettingsVisible(preferences)) return null;
+  return (
+    <GroupedSection
+      title={m(hiddenSettingsTitle)}
+      footer={m(msg("Collapse short subagent and PR updates once a newer reply arrives."))}
+    >
+      <ToggleRow
+        title={m(msg("Fold background updates"))}
+        value={preferences.foldBackgroundUpdates}
+        onChange={(foldBackgroundUpdates) => void savePreferences({ foldBackgroundUpdates })}
+      />
+      {hiddenSettingInUse(preferences) ? null : (
+        <ActionRow
+          icon="eye.slash"
+          title={m(msg("Hide again"))}
+          onPress={() => void savePreferences({ hiddenSettingsUnlocked: false })}
+        />
+      )}
     </GroupedSection>
   );
 }

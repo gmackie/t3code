@@ -25,6 +25,9 @@ import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 import * as ManagedEndpointProvider from "./ManagedEndpointProvider.ts";
 import * as RelayConfiguration from "../Config.ts";
 
+// Matches `verifyRelayJwt`, which accepts a challenge for this long past its expiry.
+const LINK_CHALLENGE_CLOCK_TOLERANCE_SECONDS = 60;
+
 export class EnvironmentLinkProofExpired extends Schema.TaggedError<EnvironmentLinkProofExpired>()(
   "EnvironmentLinkProofExpired",
   {
@@ -72,7 +75,6 @@ export type EnvironmentLinkError =
   | DpopProofs.DpopProofReplayPersistenceError
   | EnvironmentLinks.EnvironmentLinkLookupPersistenceError
   | EnvironmentLinks.EnvironmentLinkUpsertPersistenceError
-  | EnvironmentLinks.EnvironmentLinkLookupPersistenceError
   | ManagedEndpointProvider.ManagedEndpointDeprovisioningFailed
   | EnvironmentCredentials.EnvironmentCredentialCreatePersistenceError
   | ManagedEndpointProvider.ManagedEndpointProviderError;
@@ -293,7 +295,10 @@ const make = Effect.gen(function* () {
         thumbprint: "relay-environment-link-challenge",
         jti: challenge.jti,
         iat: challenge.iat,
-        expiresAt: expiresAt.value,
+        // Its own expiry, not the proof's: a host with a slow clock signs proofs that end sooner.
+        expiresAt: DateTime.makeUnsafe(
+          (challenge.exp + LINK_CHALLENGE_CLOCK_TOLERANCE_SECONDS + 1) * 1_000,
+        ),
       });
       if (!consumedChallenge) {
         return yield* new EnvironmentLinkProofInvalid({
@@ -316,12 +321,12 @@ const make = Effect.gen(function* () {
         environmentId: verified.environmentId,
         includeRevoked: true,
       });
+      const key = { userId: input.userId, environmentId: verified.environmentId };
+      // Read before the link, so no teardown below can reach the tunnel of a link made since.
+      const allocated = yield* managedEndpointProvider.prepareDeprovision(key);
       // The account bearer alone must not move an active link, its tunnel and its trusted key to
       // another key. Unlinking first releases the tunnel.
-      const existing = yield* links.getForUser({
-        userId: input.userId,
-        environmentId: verified.environmentId,
-      });
+      const existing = yield* links.getForUser(key);
       if (existing !== null && existing.environmentPublicKey !== verified.environmentPublicKey) {
         return yield* new EnvironmentLinkProofInvalid({
           userId: input.userId,
@@ -330,16 +335,24 @@ const make = Effect.gen(function* () {
           stage: "validate_existing_link",
         });
       }
+      const renewOnly = input.request.renewOnly === true;
+      const linkRemoved = new EnvironmentLinkProofInvalid({
+        ...key,
+        reason: "link_removed",
+        stage: "validate_existing_link",
+      });
+      if (existing === null && renewOnly) return yield* linkRemoved;
       // An unlink whose teardown failed leaves its tunnel behind, and provisioning would reuse it by
       // name. Finish the teardown before any new link, publish-only too: once that link is active
       // it could turn tunnels on and inherit the old one. Forced, because a host whose link was
       // revoked keeps its connector up, and Cloudflare refuses to delete a connected tunnel.
       if (existing === null) {
-        const key = { userId: input.userId, environmentId: verified.environmentId };
-        const leftover = yield* managedEndpointProvider.prepareDeprovision(key);
         const removed = yield* managedEndpointProvider.deprovision({
           ...key,
-          target: leftover,
+          target: allocated,
+          ...(previousLink?.endpoint.connectorLeaseId === undefined
+            ? {}
+            : { connectorLeaseId: previousLink.endpoint.connectorLeaseId }),
           forceDisconnect: true,
         });
         if (!removed) {
@@ -354,11 +367,11 @@ const make = Effect.gen(function* () {
       if (existing !== null && !input.request.managedTunnelsEnabled) {
         yield* managedEndpointProvider
           .deprovision({
-            userId: input.userId,
-            environmentId: verified.environmentId,
-            ...(previousLink?.endpoint.connectorLeaseId === undefined
+            ...key,
+            target: allocated,
+            ...(existing.endpoint.connectorLeaseId === undefined
               ? {}
-              : { connectorLeaseId: previousLink.endpoint.connectorLeaseId }),
+              : { connectorLeaseId: existing.endpoint.connectorLeaseId }),
           })
           .pipe(
             Effect.tapError((error) =>
@@ -391,14 +404,23 @@ const make = Effect.gen(function* () {
       }
       const environmentCredential = yield* transactions
         .withTransaction(
-          links.upsert({ ...input, proof: verified, endpoint }).pipe(
-            Effect.andThen(
-              credentials.create({
-                environmentId: verified.environmentId,
-                environmentPublicKey: verified.environmentPublicKey,
-              }),
+          links
+            .upsert({
+              ...input,
+              proof: verified,
+              endpoint,
+              renews: renewOnly ? existing?.linkedAt : undefined,
+            })
+            .pipe(
+              Effect.flatMap((saved) =>
+                saved
+                  ? credentials.create({
+                      environmentId: verified.environmentId,
+                      environmentPublicKey: verified.environmentPublicKey,
+                    })
+                  : Effect.succeed(null),
+              ),
             ),
-          ),
         )
         .pipe(
           Effect.mapError((cause) =>
@@ -411,6 +433,33 @@ const make = Effect.gen(function* () {
               : cause,
           ),
         );
+      if (environmentCredential === null) {
+        if (
+          provisioned?.endpoint.providerKind === "t3_relay" &&
+          provisioned.endpoint.connectorLeaseId !== undefined
+        ) {
+          yield* managedEndpointProvider.release({
+            ...key,
+            providerKind: "t3_relay",
+            connectorLeaseId: provisioned.endpoint.connectorLeaseId,
+          });
+        }
+        // Removed meanwhile. The tunnel made here goes too, unless a newer link uses it.
+        const unused =
+          provisioned === null ? null : yield* managedEndpointProvider.prepareDeprovision(key);
+        if (
+          unused !== null &&
+          unused.tunnelId === provisioned?.runtime.tunnelId &&
+          (yield* links.getForUser(key))?.endpoint.providerKind !== "cloudflare_tunnel"
+        ) {
+          yield* managedEndpointProvider.deprovision({
+            ...key,
+            target: unused,
+            forceDisconnect: true,
+          });
+        }
+        return yield* linkRemoved;
+      }
       // A Cloudflare allocation is retained while T3 relay is canaried, but a
       // T3 relay connector credential should not survive a switch back to
       // Cloudflare. Revoke only the previous lease after the replacement link
@@ -418,15 +467,15 @@ const make = Effect.gen(function* () {
       if (
         input.request.managedTunnelsEnabled &&
         endpoint.providerKind === "cloudflare_tunnel" &&
-        previousLink?.endpoint.providerKind === "t3_relay" &&
-        previousLink.endpoint.connectorLeaseId !== undefined
+        existing?.endpoint.providerKind === "t3_relay" &&
+        existing.endpoint.connectorLeaseId !== undefined
       ) {
         yield* managedEndpointProvider
           .release({
             userId: input.userId,
             environmentId: verified.environmentId,
             providerKind: "t3_relay",
-            connectorLeaseId: previousLink.endpoint.connectorLeaseId,
+            connectorLeaseId: existing.endpoint.connectorLeaseId,
           })
           .pipe(
             Effect.tapError((error) =>

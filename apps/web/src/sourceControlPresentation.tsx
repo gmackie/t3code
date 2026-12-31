@@ -1,10 +1,11 @@
 import type { ElementType } from "react";
-import type { SourceControlProviderInfo } from "@t3tools/contracts";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import type {
-  ChangeRequestTerminology,
-  SourceControlDefinition,
+import type { SourceControlProviderInfo } from "@t3tools/contracts/sourceControl";
+import {
+  sourceControlClients,
+  type ChangeRequestTerminology,
+  type SourceControlDefinition,
 } from "@t3tools/client-runtime/source-control-clients";
+
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { SourceControlIconArtwork } from "./components/SourceControlIconArtwork";
 

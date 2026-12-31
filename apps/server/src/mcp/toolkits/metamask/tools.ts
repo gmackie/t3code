@@ -5,9 +5,10 @@ import {
   MetaMaskRequestInput,
   MetaMaskRequestResult,
   MetaMaskWalletStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/metamask";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as ServerBrowser from "../../../preview/ServerBrowser.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 

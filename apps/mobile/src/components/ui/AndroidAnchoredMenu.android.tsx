@@ -1,14 +1,25 @@
 import type { MenuAction, MenuComponentProps } from "@react-native-menu/menu";
-import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
-import { use, useRef, useState } from "react";
-import type {
-  AccessibilityProps,
-  PressableProps,
-  StyleProp,
-  ViewInstance,
-  ViewStyle,
+import {
+  cloneElement,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+  use,
+  useRef,
+  useState,
+} from "react";
+
+import {
+  type AccessibilityProps,
+  type PressableProps,
+  type StyleProp,
+  type ViewInstance,
+  type ViewStyle,
+  Pressable,
+  ScrollView,
+  View,
 } from "react-native";
-import { Pressable, ScrollView, View } from "react-native";
+
 import { useKeyboardState } from "react-native-keyboard-controller";
 
 import { useHardwareBack } from "../../lib/backHandler";
@@ -242,7 +253,7 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
       setPath((current) => [...current, action]);
       return;
     }
-    close();
+    if (!action.attributes?.keepsMenuPresented) close();
     if (action.id !== undefined) {
       props.onPressAction?.({
         nativeEvent: { event: action.id },

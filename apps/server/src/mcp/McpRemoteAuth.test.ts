@@ -1,6 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProjectId, type McpOAuthSignInEvent, type ServerSettings } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type McpOAuthSignInEvent } from "@t3tools/contracts/agentTools";
+import { type ServerSettings } from "@t3tools/contracts/settings";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

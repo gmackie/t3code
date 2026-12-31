@@ -1,4 +1,4 @@
-import type { GmackoReleaseInput } from "@t3tools/contracts";
+import { type GmackoReleaseInput } from "@t3tools/contracts/gmackoRelease";
 
 import type { RelaySite } from "./relaySites.ts";
 

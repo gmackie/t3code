@@ -1,7 +1,8 @@
 import { msg, useMessages } from "gt-react";
 import { bobOperationSchemas } from "@t3tools/contracts/bobContract";
 import { randomUUID } from "~/lib/utils";
-import type { EnvironmentId, ProjectId, IssueItem } from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type IssueItem } from "@t3tools/contracts/issue";
 import {
   BobCoordinationError,
   planBelongsToProject,

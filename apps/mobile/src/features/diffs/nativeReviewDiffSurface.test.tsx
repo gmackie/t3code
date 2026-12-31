@@ -9,10 +9,13 @@ import {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import type { HighlightNativeReviewDiffVisibleRowsInput } from "./nativeReviewDiffHighlighter";
-import type { NativeReviewDiffViewProps } from "./nativeReviewDiffSurface";
+import {
+  type NativeReviewDiffViewProps,
+  resolveNativeReviewDiffView,
+} from "./nativeReviewDiffSurface";
 import type { NativeReviewDiffData } from "../review/nativeReviewDiffAdapter";
 
 const mocks = vi.hoisted(() => ({
@@ -97,6 +100,7 @@ function RawView({
   );
 }
 
+vi.mock("./useDiffColorOverrides", () => ({ useDiffColorOverrides: () => null }));
 vi.mock("expo", () => ({ requireNativeView: () => RawView }));
 vi.mock("react-native", () => ({
   StyleSheet: { absoluteFill: {} },
@@ -143,7 +147,6 @@ vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
 }));
 vi.mock("../../lib/useUniwindTheme", () => ({ useUniwindTheme: () => ({}) }));
 
-import { resolveNativeReviewDiffView } from "./nativeReviewDiffSurface";
 import { useNativeReviewDiffBridge } from "../review/useNativeReviewDiffBridge";
 import {
   handlePullRequestDiffDebugEvent,

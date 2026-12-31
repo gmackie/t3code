@@ -13,7 +13,7 @@ const cleanEnv = () => {
   return env;
 };
 
-import type { KiCadLibraryMember } from "@t3tools/contracts";
+import { type KiCadLibraryMember } from "@t3tools/contracts/kicad";
 async function exportKiCadLibrary(
   kind: "footprint" | "symbol",
   input: string,

@@ -1,4 +1,4 @@
-import { UnityHookError, type UnityBridgeConnection } from "@t3tools/contracts";
+import { UnityHookError, type UnityBridgeConnection } from "@t3tools/contracts/unityHooks";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

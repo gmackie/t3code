@@ -1,5 +1,6 @@
 import { msg } from "gt-react";
-import type { ProviderInstanceId, RoutingDecision, RoutingThreadHistory } from "@t3tools/contracts";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type RoutingDecision, type RoutingThreadHistory } from "@t3tools/contracts/routing";
 
 import type { MessageResolver } from "~/i18n/messages";
 

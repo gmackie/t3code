@@ -1,11 +1,13 @@
 import { msg, useMessages } from "gt-react-native";
 import { LegendList } from "@legendapp/list/react-native";
-import type { EnvironmentId, SystemsRun, SystemsTraceEvent } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type SystemsRun, type SystemsTraceEvent } from "@t3tools/contracts/systems";
 import { formatTime, isActiveRun } from "@t3tools/client-runtime/systems-presentation";
 import { useMemo, useState, type ReactElement } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { Platform, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";

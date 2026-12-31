@@ -9,12 +9,12 @@ import {
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
-  isManagedSettingPath,
-  type EnvironmentId,
-  type McpServerConfig,
-  type ServerConfig,
-  type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type McpServerConfig } from "@t3tools/contracts/agentTools";
+import { type ServerConfig } from "@t3tools/contracts/server";
+import { type ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { TextInput, View } from "react-native";

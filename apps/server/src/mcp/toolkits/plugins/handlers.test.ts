@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, McpPluginId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { McpPluginId } from "@t3tools/contracts/mcpPlugin";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";

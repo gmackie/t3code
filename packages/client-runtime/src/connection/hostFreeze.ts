@@ -1,6 +1,5 @@
-import type { ServerEventLoopStall } from "@t3tools/contracts";
-import { mSource, msg, plural, part } from "gt-i18n";
-import type { M } from "gt-i18n";
+import type { ServerEventLoopStall } from "@t3tools/contracts/server";
+import { mSource, msg, plural, part, type M } from "gt-i18n";
 
 export interface HostFreezeNotice {
   readonly title: string;

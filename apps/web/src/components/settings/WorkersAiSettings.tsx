@@ -1,11 +1,7 @@
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
-import {
-  clefRankingSettings,
-  isManagedSettingPath,
-  isClefAccountId,
-  isClefApiToken,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { clefRankingSettings, isClefAccountId, isClefApiToken } from "@t3tools/contracts/settings";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 import { useId, useState } from "react";

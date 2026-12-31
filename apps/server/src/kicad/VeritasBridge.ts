@@ -9,7 +9,7 @@ import {
   VeritasCadLink,
   type VeritasCadAction,
   type VeritasCadStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/veritasCad";
 import { discoverKiCadProject, resolveKiCadProjectFile } from "./KiCadProject.ts";
 
 const emptyLink: VeritasCadLink = {

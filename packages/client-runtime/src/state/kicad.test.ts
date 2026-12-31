@@ -1,12 +1,12 @@
 import * as Layer from "effect/Layer";
 import { RemoteEnvironmentAuthorization } from "../authorization/service.ts";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { PrimaryConnectionTarget, type PreparedConnection } from "../connection/model.ts";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 const remoteHttpClientLayer = (fetch: typeof globalThis.fetch) =>
   FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)));
 import { fetchKiCadJson } from "./kicad.ts";

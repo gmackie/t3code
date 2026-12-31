@@ -1,6 +1,5 @@
-import { CLOUD_SPEECH_PROVIDER_NAMES, type CloudSpeechProvider } from "@t3tools/contracts";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { CLOUD_SPEECH_PROVIDER_NAMES, type CloudSpeechProvider } from "@t3tools/contracts/speech";
+import { mSource, msg, type M } from "gt-i18n";
 
 /** @public */
 export function cloudSpeechDisclosure(

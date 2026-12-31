@@ -1,4 +1,5 @@
-import type { NativeAppIconReference } from "@t3tools/contracts";
+import type { NativeAppIconReference } from "@t3tools/contracts/assets";
+
 import * as Cache from "effect/Cache";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

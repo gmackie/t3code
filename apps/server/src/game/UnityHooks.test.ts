@@ -5,8 +5,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { ExitCode } from "effect/process/ChildProcessSpawner";
-import type { UnityHookRequest } from "@t3tools/contracts";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { type UnityHookRequest } from "@t3tools/contracts/unityHooks";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as UnityHooks from "./UnityHooks.ts";
@@ -117,7 +117,7 @@ function layer(
             return Effect.succeed({
               stdout: typeof stdout === "function" ? stdout(input) : stdout,
               stderr: "",
-              code: ExitCode(code),
+              code: ChildProcessSpawner.ExitCode(code),
               timedOut: false,
               stdoutTruncated: false,
               stderrTruncated: false,

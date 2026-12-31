@@ -1,4 +1,5 @@
-import { McpPluginId, McpPluginPanelId, ProjectId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { McpPluginId, McpPluginPanelId } from "@t3tools/contracts/mcpPlugin";
+import { ProjectId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mcpAppSourceInput, mcpAppT3Context, type McpAppViewSource } from "./mcpAppSource";

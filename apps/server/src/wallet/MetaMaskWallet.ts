@@ -11,7 +11,7 @@ import {
   MetaMaskWalletStatus,
   type MetaMaskRequestInput,
   type MetaMaskFeeUpdate,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/metamask";
 import type { BrowserContext, Page } from "playwright-core";
 import { readWalletConfiguration } from "./configuration.ts";
 import { requireWalletGrant, walletRpcParameters } from "./permissions.ts";

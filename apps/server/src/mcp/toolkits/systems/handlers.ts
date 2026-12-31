@@ -1,4 +1,4 @@
-import type { SystemsError } from "@t3tools/contracts";
+import { type SystemsError } from "@t3tools/contracts/systems";
 import * as Effect from "effect/Effect";
 
 import * as SystemsService from "../../../systems/SystemsService.ts";

@@ -9,7 +9,7 @@ import {
   ReverseStoreError,
   type ReverseFirmwareArtifact,
   type ReverseInvestigation,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reverse";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { CaptureFormatError, parseCapture, type ParsedCapture } from "./CaptureFormats.ts";

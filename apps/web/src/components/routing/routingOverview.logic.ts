@@ -1,5 +1,5 @@
 import { msg, type Msg } from "gt-react";
-import type { RoutingMetricRow, RoutingWindow } from "@t3tools/contracts";
+import { type RoutingMetricRow, type RoutingWindow } from "@t3tools/contracts/routing";
 
 export type RoutingRange = "24h" | "7d";
 

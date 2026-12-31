@@ -1,6 +1,7 @@
 import { msg, useMessages } from "gt-react";
 import { useState } from "react";
-import type { EnvironmentId, ProjectId, SystemsModelPatchResult } from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type SystemsModelPatchResult } from "@t3tools/contracts/systems";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   parameterPatch,

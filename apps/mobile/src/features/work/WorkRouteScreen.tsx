@@ -2,7 +2,7 @@ import { msg, useMessages } from "gt-react-native";
 import { bobOperationSchemas } from "@t3tools/contracts/bobContract";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   planBelongsToProject,
   type GetPlanOutput,
@@ -13,7 +13,7 @@ import {
 } from "@t3tools/contracts/bobCoordination";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { useCallback, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";

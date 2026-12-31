@@ -1,7 +1,15 @@
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
-import type { EnvironmentId, McpAppPanelContext, ThreadId, TurnItemId } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ThreadId,
+  type TurnItemId,
+  CommandId,
+  MessageId,
+} from "@t3tools/contracts/baseSchemas";
+import { type McpAppPanelContext, McpAppRequestError } from "@t3tools/contracts/mcpApps";
+
 import {
   makeMcpAppHost,
   McpAppHostRefusal,
@@ -13,7 +21,7 @@ import {
 } from "@t3tools/client-runtime/mcp-apps";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { CommandId, McpAppRequestError, MessageId } from "@t3tools/contracts";
+
 import {
   mcpAppAllowAttribute,
   mcpAppFileName,
@@ -23,7 +31,8 @@ import {
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import Constants from "expo-constants";
 import { type M, msg, T, useGT, Var, useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
@@ -182,10 +191,11 @@ export function McpAppView(props: {
   const [closed, setClosed] = useState(false);
   const [presentedFullscreen, setPresentedFullscreen] = useState(false);
 
-  const { themeId, themeAppearance, themeVariables, systemColorsActive } =
+  const { themeId, customThemes, themeAppearance, themeVariables, systemColorsActive } =
     useAppearancePreferences();
   const theme = mobileHtmlRenderTheme({
     themeId,
+    customThemes,
     appearance: themeAppearance,
     variables: themeVariables,
     systemColors: systemColorsActive,

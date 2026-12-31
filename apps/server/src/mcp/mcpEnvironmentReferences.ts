@@ -1,4 +1,4 @@
-import type { McpServerVariable, ResolvedMcpServer } from "@t3tools/contracts";
+import type { McpServerVariable, ResolvedMcpServer } from "@t3tools/contracts/agentTools";
 
 // Policy compares the original transport, even when its values came from the login shell.
 const configured = Symbol("configuredMcpServer");

@@ -5,7 +5,7 @@ import {
   type GmackoPortalToolChange,
   McpOAuthError,
   McpServerTransport,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentTools";
 import {
   allowsSharedGmackoPortal,
   GMACKO_SERVER,

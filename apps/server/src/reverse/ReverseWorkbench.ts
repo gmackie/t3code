@@ -3,8 +3,8 @@
  * analyzers, the Ghidra session pool and the Veritas client; WebSocket RPCs and the workbench HTTP
  * route call it, and it checks the project exists before touching any investigation.
  */
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  type ProjectId,
   type ReverseAnalysisInput,
   type ReverseAnalysisResult,
   type ReverseDeleteInput,
@@ -48,7 +48,7 @@ import {
   ReverseStoreError,
   type ReverseStringsInput,
   type ReverseStringsResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reverse";
 import type {
   ReverseWorkbenchReply,
   ReverseWorkbenchRequest,

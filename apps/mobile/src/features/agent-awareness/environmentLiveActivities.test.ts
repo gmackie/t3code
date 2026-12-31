@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { ExpoPushConnection } from "./expoPushRegistration";
-import { EnvironmentId, type LiveActivityRegistration } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type LiveActivityRegistration } from "@t3tools/contracts/environmentHttp";
 import {
   createEnvironmentLiveActivitySync,
   type NativeActivity,

@@ -1,6 +1,5 @@
-import { THEME_CSS_MAX_LENGTH } from "@t3tools/contracts";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { THEME_CSS_MAX_LENGTH } from "@t3tools/contracts/server";
+import { mSource, msg, type M } from "gt-i18n";
 
 import {
   createVividThemeColors,
@@ -273,15 +272,17 @@ export function parseThemeFile(value: unknown, resolve: M = mSource): ThemeDefin
   };
 }
 
-/** A copy of `theme` under `name` and the id it derives. The collection stays behind. */
+/** A copy of `theme` under `name`, with the id it derives by default. The collection stays behind. */
 export function renameTheme(
   theme: ThemeDefinition,
   name: string,
+  id: string = themeIdFromName(name),
   resolve: M = mSource,
 ): ThemeDefinition {
   return parseThemeFile(
     {
       version: THEME_FILE_VERSION,
+      id,
       name,
       appearance: theme.appearance,
       colors: theme.colors,

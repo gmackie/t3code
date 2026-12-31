@@ -1,5 +1,5 @@
 import { msg, useMessages } from "gt-react";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { selectSelectedRightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
 import { cn } from "~/lib/utils";
 

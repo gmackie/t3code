@@ -1,4 +1,4 @@
-import type { McpServerConfig } from "@t3tools/contracts";
+import { type McpServerConfig } from "@t3tools/contracts/agentTools";
 
 export const GMACKO_PORTAL_NAME = "Gmacko Portal MCP";
 export {

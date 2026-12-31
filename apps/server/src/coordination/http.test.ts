@@ -1,13 +1,13 @@
 import * as Schema from "effect/Schema";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthSessionId,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
-  type AuthEnvironmentScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
+import { type AuthEnvironmentScope } from "@t3tools/contracts/auth";
 import { BobCoordinationError } from "@t3tools/contracts/bobCoordination";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

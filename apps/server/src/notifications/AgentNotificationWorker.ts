@@ -15,7 +15,7 @@ import {
 } from "../relay/AgentAwarenessRelay.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ExpoPush from "./ExpoPush.ts";
-import type { ThreadId } from "@t3tools/contracts";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 
 export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;

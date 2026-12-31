@@ -1,12 +1,12 @@
 import { msg, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
-import type {
-  ReverseCapture,
-  ReverseCaptureDecodeResult,
-  ReverseCaptureDecoder,
-  ReverseCaptureViewResult,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import {
+  type ReverseCapture,
+  type ReverseCaptureDecodeResult,
+  type ReverseCaptureDecoder,
+  type ReverseCaptureViewResult,
+} from "@t3tools/contracts/reverse";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { reverseEnvironment } from "~/state/reverse";
 import { useAtomCommand } from "~/state/use-atom-command";

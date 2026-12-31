@@ -1,6 +1,7 @@
 import { msg, useMessages } from "gt-react-native";
 import { type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ProjectId, type SystemsRun } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type SystemsRun } from "@t3tools/contracts/systems";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   formatTime,

@@ -5,7 +5,8 @@ import {
 } from "@t3tools/contracts/bobContract";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- receipt ids are synchronous sha256 digests of request ids.
 import * as NodeCrypto from "node:crypto";
-import { type OrchestrationV2RuntimeRequest, ProjectId, ThreadId } from "@t3tools/contracts";
+import { type OrchestrationV2RuntimeRequest } from "@t3tools/contracts/orchestrationV2";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   BobCoordinationError,
   type RecordExecutionReceiptInput,
@@ -21,7 +22,8 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Bob from "./BobCoordination.ts";
 import * as ExecutionPublish from "./ExecutionPublish.ts";
 import * as ProjectService from "../project/ProjectService.ts";

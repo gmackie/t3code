@@ -1,12 +1,12 @@
 import { msg, useMessages } from "gt-react";
 import { pullRequestCompletionScope } from "./PullRequestMarkdownTextarea";
-import type {
-  EnvironmentId,
-  PullRequestDetailView,
-  PullRequestRef,
-  PullRequestReviewThread,
-  PullRequestThreadCommentsResult,
-} from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  type PullRequestDetailView,
+  type PullRequestRef,
+  type PullRequestReviewThread,
+  type PullRequestThreadCommentsResult,
+} from "@t3tools/contracts/pullRequest";
 import { useState } from "react";
 
 import { pullRequestEnvironment } from "~/state/pullRequests";

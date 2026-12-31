@@ -1,31 +1,34 @@
+import type { EnvironmentId, ThreadId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
-  EnvironmentId,
-  ModelSelection,
-  ScopedThreadRef,
-  ThreadId,
   OrchestrationV2ThreadProjection,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2UserInputQuestion,
+} from "@t3tools/contracts/orchestrationV2";
+import type {
   ProviderApprovalFullAccessOverride,
   ProviderApprovalOption,
   ProviderApprovalPushHooks,
   ProviderApprovalDecision,
   ProviderRequestKind,
-  RuntimeRequestId,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/providerPolicy";
+import * as Atom from "effect/reactivity/Atom";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import {
   getProjectionArrayReplacementIndex,
   replaceProjectionArrayItem,
 } from "./orchestrationV2Projection.ts";
-import type { EnvironmentThreadShell } from "./models.ts";
+import {
+  type EnvironmentThreadShell,
+  type ThreadStructure,
+  type ThreadStructureVisibleTurnItem,
+} from "./models.ts";
 import type { PendingUserInputDraftAnswer } from "./pendingUserInput.ts";
 import * as DateTime from "effect/DateTime";
 import type { AtomCommandResult } from "./runtime.ts";
-import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+
+import { mSource, msg, type M } from "gt-i18n";
 
 export type ApprovalResponder = (
   requestId: RuntimeRequestId,

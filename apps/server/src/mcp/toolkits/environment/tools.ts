@@ -1,25 +1,29 @@
+import { McpServerName } from "@t3tools/contracts/agentTools";
+import { ProjectId, SecretRef, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts/orchestratorMcp";
+import { HostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
 import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
-  ExecutionEnvironmentDescriptor,
-  GmackoPortalConnectionChange,
   GmackoPortalHostedServer,
-  GmackoPortalToolChange,
-  HostPressureLevel,
-  McpOAuthSettings,
-  McpServerName,
-  OrchestratorMcpEnvironmentTarget,
-  OrchestratorMcpFailure,
-  ProjectId,
   ServerSettings,
-  SecretRef,
   ServerSettingsPatch,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import {
+  GmackoPortalConnectionChange,
+  GmackoPortalToolChange,
+  McpOAuthSettings,
+} from "@t3tools/contracts/agentTools";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as Instance from "../../../environment/InstanceOperations.ts";
 import * as LinkedMcp from "../../../environment/LinkedMcp.ts";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -117,6 +121,7 @@ const mcpServerFields = <Value extends Schema.Top>(value: Value) =>
     enabled: Schema.optionalKey(Schema.Boolean),
     command: Schema.optionalKey(TrimmedNonEmptyString),
     args: Schema.optionalKey(Schema.Array(Schema.String)),
+    eager: Schema.optionalKey(Schema.Boolean),
     env: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, value)),
     url: Schema.optionalKey(TrimmedNonEmptyString),
     headers: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, value)),
@@ -156,7 +161,7 @@ const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
 const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
   ...mcpShared,
   description:
-    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Requires full access and default interaction mode. `command` (+ `args`, `env`) or `url` (+ `headers`). For scoped OAuth use `auth: {type:'oauth', scopes, clientId?}`. For a separately registered client with a secret use `oauth` alone. Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. Use only `{ enabled }` to toggle without replacing settings. With `projectId`, change just that project. For an existing gmacko portal use `name: 'gmacko'` and `server: {portalOnly: true}` for just the portal and local T3 controls. To keep selected enabled local stdio or loopback servers inside that portal, include `machineServers` with their saved names in that same server object. For a saved HTTPS tool using a local header, include `hostedServers: [{name, url, projectId?}]` with its exact URL and the owning projectId only inside that entry. Never copy headers. This one call pauses all other servers. Never toggle individual saved servers for this mode. Omitted lists are cleared. Use `{portalOnly: false}` to restore saved servers.",
+    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Requires full access and default interaction mode. `eager`: start command servers with every session instead of first use. `command` (+ `args`, `env`) or `url` (+ `headers`). For scoped OAuth use `auth: {type:'oauth', scopes, clientId?}`. For a separately registered client with a secret use `oauth` alone. Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. Use only `{ enabled }` to toggle without replacing settings. With `projectId`, change just that project. For an existing gmacko portal use `name: 'gmacko'` and `server: {portalOnly: true}` for just the portal and local T3 controls. To keep selected enabled local stdio or loopback servers inside that portal, include `machineServers` with their saved names in that same server object. For a saved HTTPS tool using a local header, include `hostedServers: [{name, url, projectId?}]` with its exact URL and the owning projectId only inside that entry. Never copy headers. This one call pauses all other servers. Never toggle individual saved servers for this mode. Omitted lists are cleared. Use `{portalOnly: false}` to restore saved servers.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),

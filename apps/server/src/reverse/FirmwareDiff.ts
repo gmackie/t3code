@@ -1,4 +1,4 @@
-import type { ReverseDiffResult } from "@t3tools/contracts";
+import { type ReverseDiffResult } from "@t3tools/contracts/reverse";
 import type { GhidraFingerprint } from "./GhidraSession.ts";
 
 const MAX_ROWS = 2000;

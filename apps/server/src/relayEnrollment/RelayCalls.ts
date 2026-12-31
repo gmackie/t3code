@@ -6,8 +6,8 @@ import {
   GmackoRelayCallStatus,
   GmackoReleaseView,
   gmackoReleaseTools,
-  RelayEnrollmentError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/gmackoRelease";
+import { RelayEnrollmentError } from "@t3tools/contracts/relayEnrollment";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

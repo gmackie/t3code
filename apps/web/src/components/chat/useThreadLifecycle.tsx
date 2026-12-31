@@ -9,8 +9,12 @@ import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import type { Dispatch } from "react";
-import type { ComposerThreadTarget } from "../../composerDraftStore";
+import { type Dispatch, type SetStateAction, useRef, useState } from "react";
+import {
+  type ComposerThreadTarget,
+  composerDraftHasUserContent,
+  useComposerDraftStore,
+} from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import {
   isThreadWokeUnseen,
@@ -26,18 +30,17 @@ import type { usePendingThreadRequests } from "./usePendingThreadRequests";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type ProviderDriverKind,
-  type ScopedThreadRef,
-  type ThreadId,
-  ProviderInteractionMode,
-  RuntimeMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { effectiveSnoozed, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
   type BackgroundWorkStopRequest,
   isBackgroundWorkStopPending,
+  type RunStopPresentation,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { useMarkThreadVisited, useThreadActions } from "../../hooks/useThreadActions";
 import { settleAndAdvance } from "../../settleAndAdvance";
@@ -46,7 +49,7 @@ import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { canMarkLatestRunUnread } from "../threadActionMenu.logic";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type SetStateAction, useRef, useState } from "react";
+
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   isAtomCommandInterrupted,
@@ -64,12 +67,12 @@ import { getClientSettings } from "../../hooks/useSettings";
 import { eventDocument, useOwnerWindow } from "../../lib/ownerWindow";
 import { popOutThread, useReturnToMainWindow } from "../../threadPopoutActions";
 import { threadPopoutsSupported } from "../../threadPopoutStore";
-import { composerDraftHasUserContent, useComposerDraftStore } from "../../composerDraftStore";
+
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "~/state/session";
 import { readLinkedThreadOpen } from "../../state/linkedThreadView";
 import { threadTitlesRead } from "../../state/orchestration";
 import { linkedThreadRouteParams } from "../../linkedThreadSurface";
-import { threadEnvironment } from "../../state/threads";
+import { threadEnvironment, environmentThreadDetails } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { useChildThreadInputs, readThreadShell, waitForThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
@@ -94,9 +97,9 @@ import {
 } from "./ThreadActivityBanners";
 import { useForceStopThread } from "./useForceStopThread";
 import { useAtomValue } from "@effect/atom-react";
-import type { RunStopPresentation } from "@t3tools/client-runtime/state/thread-execution";
-import { Atom } from "effect/reactivity";
-import { environmentThreadDetails } from "../../state/threads";
+
+import * as Atom from "effect/reactivity/Atom";
+
 import { type SideThreadOpenIntent, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
@@ -522,7 +525,17 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     if (intent === undefined) {
       const open = await readLinkedThreadOpen(environmentId, threadEnvironmentId);
       if (superseded()) return;
-      if (open === "linked") {
+      // Work from there took a link from there to here, which never promised one back.
+      const detail =
+        threadDetailRef === null
+          ? null
+          : appAtomRegistry.get(environmentThreadDetails.threadAtom(threadDetailRef))?.projection;
+      const cameFromThere = [
+        activeThread?.delegatedFrom,
+        detail?.thread.launchedFrom,
+        ...(detail?.messages.map((message) => message.linkedSender) ?? []),
+      ].some((from) => from?.environmentId === threadEnvironmentId && from.threadId === threadId);
+      if (open === "linked" || (open === "unavailable" && !cameFromThere)) {
         void navigate({
           to: "/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId",
           params: linkedThreadRouteParams({ viaEnvironmentId: environmentId, ...threadRef }),
@@ -686,6 +699,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       ? runStopNowItem({
           resolve: messages,
           locale,
+          environmentId,
           threadId: activeThread.id,
           stop: runStop,
           canForceStop: forceStop.canForceStop,

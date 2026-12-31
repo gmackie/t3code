@@ -2,9 +2,10 @@ import {
   type GmackoReleaseCallInput,
   GmackoReleaseInput,
   gmackoReleaseTools,
-  type RelayEnrollmentFailure,
-} from "@t3tools/contracts";
-import type { ProjectId, ResolvedMcpServer, ThreadId } from "@t3tools/contracts";
+} from "@t3tools/contracts/gmackoRelease";
+import { type RelayEnrollmentFailure } from "@t3tools/contracts/relayEnrollment";
+import { type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ResolvedMcpServer } from "@t3tools/contracts/agentTools";
 import { GMACKO_SERVER } from "@t3tools/shared/gmackoPortal";
 import { portalAdminTools } from "@t3tools/shared/gmackoPortalAdmin";
 import * as Context from "effect/Context";
@@ -14,7 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 
 import * as GmackoPortalRelay from "./GmackoPortalRelay.ts";
 import { ROUTE_NAME, routeTool } from "./GmackoRoute.ts";

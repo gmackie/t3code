@@ -1,6 +1,6 @@
-import { McpAppRequestError } from "@t3tools/contracts";
+import { McpAppRequestError } from "@t3tools/contracts/mcpApps";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { act, useLayoutEffect, type ReactNode, type RefCallback } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";

@@ -1,12 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { it } from "@effect/vitest";
 import { expect } from "vite-plus/test";
-import {
-  ThreadId,
-  type GameState,
-  type UnityHookWatch,
-  type OrchestrationV2ServerCommand,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type GameState } from "@t3tools/contracts/unityGame";
+import { type UnityHookWatch } from "@t3tools/contracts/unityHooks";
+import { type OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Layer from "effect/Layer";

@@ -4,13 +4,15 @@ import {
   IssueProviderError,
   type ProjectIssueStatus,
   type ProjectIssueStatusListResult,
-  ProjectId,
   type LinearIssueValidationResult,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type ServerSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 const LINEAR_PROJECTS_QUERY = `
   query T3CodeLinearProjects {

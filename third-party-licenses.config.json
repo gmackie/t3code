@@ -148,7 +148,7 @@
       "generatedNotices": [
         {
           "licenseId": "Apache-2.0",
-          "copyrights": ["Copyright 2009, 2010, 2013 Andr\u00e9 Berg"]
+          "copyrights": ["Copyright 2009, 2010, 2013 André Berg"]
         }
       ]
     },
@@ -275,6 +275,15 @@
           "@ubjs/node source: https://github.com/jhugman/uniffi-bindgen-react-native/tree/dcb5c4ab2350d57f6d26f5fa81a99c77ed86d449/runtimes/napi",
           "T3 Code modifies native library resolution in @ubjs/node. The source change is available in patches/@ubjs__node@0.31.0-3.patch in the T3 Code source distribution."
         ]
+      }
+    },
+    {
+      "name": "@microsoft/copilot-sdk",
+      "version": "2.0.16",
+      "sourceUrl": "https://github.com/github/copilot-sdk",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright GitHub, Inc."]
       }
     },
     {

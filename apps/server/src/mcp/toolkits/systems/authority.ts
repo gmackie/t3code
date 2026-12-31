@@ -1,4 +1,6 @@
-import { linkOriginIsFenced, type ProjectId, type SystemsCapability } from "@t3tools/contracts";
+import { linkOriginIsFenced } from "@t3tools/contracts/orchestrationV2";
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type SystemsCapability } from "@t3tools/contracts/systems";
 import * as Effect from "effect/Effect";
 
 import { runtimeModeRank } from "../../delegatedTaskModes.ts";

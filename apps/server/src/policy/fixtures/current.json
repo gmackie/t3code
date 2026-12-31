@@ -172,15 +172,7 @@
       "value": false,
       "locked": true
     },
-    "enableAgentBrowserTabs": {
-      "value": false,
-      "locked": true
-    },
     "enableAgentDeviceAccess": {
-      "value": false,
-      "locked": true
-    },
-    "enableCua": {
       "value": false,
       "locked": true
     },
@@ -224,18 +216,6 @@
       "value": false,
       "locked": true
     },
-    "gmackoPortalHostedServers": {
-      "value": [],
-      "locked": true
-    },
-    "gmackoPortalMachineServers": {
-      "value": [],
-      "locked": true
-    },
-    "gmackoPortalOnly": {
-      "value": false,
-      "locked": true
-    },
     "guestSharingEnabled": {
       "value": false,
       "locked": true
@@ -252,18 +232,8 @@
       "value": "off",
       "locked": true
     },
-    "issues": {
-      "value": {
-        "linear": {}
-      },
-      "locked": true
-    },
     "keepAwakeWhileAgentsWork": {
       "value": true,
-      "locked": true
-    },
-    "mcpGatewayEnabled": {
-      "value": false,
       "locked": true
     },
     "mcpServers": {
@@ -354,10 +324,6 @@
       "value": [],
       "locked": true
     },
-    "simlockDeviceHostsEnabled": {
-      "value": false,
-      "locked": true
-    },
     "snoozeLimitedThreads": {
       "value": false,
       "locked": true
@@ -388,6 +354,40 @@
           "time": "09:00"
         }
       ],
+      "locked": true
+    },
+    "enableAgentBrowserTabs": {
+      "value": false,
+      "locked": true
+    },
+    "enableCua": {
+      "value": false,
+      "locked": true
+    },
+    "gmackoPortalHostedServers": {
+      "value": [],
+      "locked": true
+    },
+    "gmackoPortalMachineServers": {
+      "value": [],
+      "locked": true
+    },
+    "gmackoPortalOnly": {
+      "value": false,
+      "locked": true
+    },
+    "issues": {
+      "value": {
+        "linear": {}
+      },
+      "locked": true
+    },
+    "mcpGatewayEnabled": {
+      "value": false,
+      "locked": true
+    },
+    "simlockDeviceHostsEnabled": {
+      "value": false,
       "locked": true
     },
     "sourceControlHosts": {
@@ -523,6 +523,7 @@
     "previewTunnel": false,
     "worktreeLayoutCommands": false,
     "linkedEnvironments": false,
+    "mcpGateway": false,
     "providers": {
       "allowedDrivers": [
         "codex",
@@ -534,6 +535,7 @@
         "kiro",
         "pi",
         "muse",
+        "githubCopilot",
         "acpRegistry"
       ],
       "instances": {

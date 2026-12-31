@@ -23,7 +23,12 @@ import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import { RelayAgentActivityAggregateState } from "./relay.ts";
+import {
+  RelayAgentActivityAggregateState,
+  RelayEnvironmentConfigRequest,
+  RelayEnvironmentLinkProof,
+  RelayLinkProofRequest,
+} from "./relay.ts";
 
 import {
   AuthAccessTokenResult,
@@ -120,11 +125,6 @@ import {
   PullRequestOperationError,
   PullRequestUnavailableError,
 } from "./pullRequest.ts";
-import {
-  RelayEnvironmentConfigRequest,
-  RelayEnvironmentLinkProof,
-  RelayLinkProofRequest,
-} from "./relay.ts";
 
 const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
@@ -208,6 +208,8 @@ export class EnvironmentRequestInvalidError extends Schema.TaggedError<Environme
   {
     code: Schema.Literal("invalid_request"),
     reason: EnvironmentRequestInvalidReason,
+    /** A reason safe to show the user, when the request failed validation with one. */
+    detail: Schema.optionalKey(Schema.String),
     traceId: TrimmedNonEmptyString,
   },
   { httpApiStatus: 400 },
@@ -471,6 +473,7 @@ const T3_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "the-hosts-tunnel-is-offline",
   "port-7844-is-blocked-on-the-host",
   "the-tunnel-works-but-t3-code-does-not-answer",
+  "t3-code-on-the-host-returned-an-error",
   "the-t3-connect-address-does-not-resolve-or-answer",
   "this-device-cant-reach-t3-connect",
   "sign-in-account-or-link-problems",

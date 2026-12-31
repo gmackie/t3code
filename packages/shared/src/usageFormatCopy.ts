@@ -1,6 +1,5 @@
-import type { UsageSource } from "@t3tools/contracts";
-import { mSource, msg, plural, part } from "gt-i18n";
-import type { M } from "gt-i18n";
+import type { UsageSource } from "@t3tools/contracts/usage";
+import { mSource, msg, plural, part, type M } from "gt-i18n";
 
 import {
   formatRelativeHourShort as formatRelativeHourShortWith,

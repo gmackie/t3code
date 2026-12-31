@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { RunSpec } from "@t3tools/engine/contracts";
-import type { ServerAuthPolicy } from "@t3tools/contracts";
+import { type ServerAuthPolicy } from "@t3tools/contracts/auth";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

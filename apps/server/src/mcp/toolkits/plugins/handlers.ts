@@ -1,4 +1,5 @@
-import { type McpPluginError, OrchestratorMcpFailure } from "@t3tools/contracts";
+import { type McpPluginError } from "@t3tools/contracts/mcpPlugin";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 import * as McpPlugins from "../../../plugins/McpPlugins.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";

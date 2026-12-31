@@ -1,5 +1,6 @@
-import type { ThreadStructureTurnItem } from "./models.ts";
-import type { RunId, ToolActivityNativeAppReference } from "@t3tools/contracts";
+import type { ThreadStructure, ThreadStructureTurnItem } from "./models.ts";
+import { type RunId } from "@t3tools/contracts/baseSchemas";
+import { type ToolActivityNativeAppReference } from "@t3tools/contracts/providerRuntime";
 
 /** What the floating computer card shows until the live capture's first frame arrives. */
 export interface ComputerUsePreview {
@@ -44,3 +45,16 @@ export function isRunUsingComputer(
       item.toolSurface === "computer",
   );
 }
+
+export const selectLatestComputerUseFromStructure = (structure: ThreadStructure | null) =>
+  selectLatestComputerUse(structure?.turnItems ?? []);
+
+export const selectComputerUseRunIds = (structure: ThreadStructure | null) => [
+  ...new Set(
+    (structure?.turnItems ?? []).flatMap((item) =>
+      item.type === "dynamic_tool" && item.toolSurface === "computer" && item.runId !== null
+        ? [item.runId]
+        : [],
+    ),
+  ),
+];

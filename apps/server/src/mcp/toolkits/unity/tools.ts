@@ -1,14 +1,11 @@
 import * as GameSessions from "../../../game/GameSessions.ts";
-import {
-  GameRequest,
-  UnityCommandRequest,
-  UnityCommandResult,
-  OrchestratorMcpFailure,
-  UnityHookRequest,
-  UnityHookResult,
-} from "@t3tools/contracts";
+import { GameRequest } from "@t3tools/contracts/unityGame";
+import { UnityCommandRequest, UnityCommandResult } from "@t3tools/contracts/unityCommand";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { UnityHookRequest, UnityHookResult } from "@t3tools/contracts/unityHooks";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as UnityHooks from "../../../game/UnityHooks.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";

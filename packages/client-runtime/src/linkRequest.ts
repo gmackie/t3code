@@ -1,15 +1,14 @@
 import { errorDisplayMessage } from "./errors/translatable.ts";
-import {
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type OrchestrationV2TurnItem,
-  type PeerLinkRequestAnswerInput,
-  type PeerLinkName,
-  type PeerLinkSummary,
-  resolveEnvironmentMachineKind,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import type {
+  PeerLinkRequestAnswerInput,
+  PeerLinkName,
+  PeerLinkSummary,
+} from "@t3tools/contracts/peerLink";
+import { resolveEnvironmentMachineKind, type ServerConfig } from "@t3tools/contracts/server";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Option from "effect/Option";
 
@@ -20,8 +19,7 @@ import {
 } from "./connection/presentation.ts";
 import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 export type LinkRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>;
 
@@ -37,6 +35,26 @@ export const offersThreadHandoff = (
   config: Pick<ServerConfig, "environment" | "managedPolicy"> | null | undefined,
 ): boolean =>
   config?.environment.capabilities.threadImport === true && offersLinkedEnvironments(config);
+/** Why an environment's links can't be shown, or null when they can. */
+export function linkedEnvironmentsUnavailable(
+  input: {
+    /** False once the environment was removed from this device. */
+    readonly saved: boolean;
+    readonly connected: boolean;
+    readonly canRead: boolean;
+    readonly config: Parameters<typeof offersLinkedEnvironments>[0];
+  },
+  resolve: M = mSource,
+): string | null {
+  if (!input.saved) return resolve(msg("This environment is no longer saved on this device."));
+  if (!input.connected) return resolve(msg("Connect this environment to manage it."));
+  if (!input.canRead) {
+    return resolve(msg("This connection does not have permission to manage the environment."));
+  }
+  return offersLinkedEnvironments(input.config)
+    ? null
+    : resolve(msg("Linked environments are not available on this environment."));
+}
 
 /**
  * The machines an environment's agents can work on, by name: its unexpired links (the server
@@ -302,7 +320,9 @@ export function linkRequestTarget(
     environmentId: machine?.environmentId ?? (chosen as EnvironmentId),
     label: machine?.label ?? linkRequestTargetName(item, resolve),
     urls: machine?.urls ?? [],
-    linked: machine?.linked ?? false,
+    // A card naming a machine exists because its link is gone or allows less than the agent
+    // asks, so it links again (which replaces the link) even if this app still lists the old one.
+    linked: item.environmentId === undefined && (machine?.linked ?? false),
   };
 }
 

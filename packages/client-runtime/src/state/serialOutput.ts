@@ -1,4 +1,4 @@
-import type { ReverseSerialChunk } from "@t3tools/contracts";
+import { type ReverseSerialChunk } from "@t3tools/contracts/reverse";
 
 /** What a serial console shows: recent output as text, and the last chunk seen. */
 export interface SerialOutputState {

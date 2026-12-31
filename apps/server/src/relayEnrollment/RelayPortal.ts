@@ -1,4 +1,4 @@
-import { RelayEnrollmentError } from "@t3tools/contracts";
+import { RelayEnrollmentError } from "@t3tools/contracts/relayEnrollment";
 import { GMACKO_SERVER, gmackoPortalConnection } from "@t3tools/shared/gmackoPortal";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

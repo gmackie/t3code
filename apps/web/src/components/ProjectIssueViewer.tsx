@@ -2,7 +2,8 @@ import { msg, useMessages } from "gt-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/projects";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, IssueItem, ProjectId, ProjectIssueStatus } from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type IssueItem, type ProjectIssueStatus } from "@t3tools/contracts/issue";
 import { ClipboardListIcon, KanbanIcon, ListIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 

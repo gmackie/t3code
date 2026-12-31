@@ -1,5 +1,5 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import { ProjectId } from "@t3tools/contracts";
+import { type EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+
 import { createFileRoute } from "@tanstack/react-router";
 
 import { ProjectIssueViewer } from "../components/ProjectIssueViewer";

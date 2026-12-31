@@ -1,12 +1,7 @@
 import { msg, useMessages } from "gt-react";
-import type {
-  EnvironmentId,
-  McpAppOpenPanelResult,
-  McpPluginId,
-  McpPluginPanelId,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type McpAppOpenPanelResult } from "@t3tools/contracts/mcpApps";
+import { type McpPluginId, type McpPluginPanelId } from "@t3tools/contracts/mcpPlugin";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useEffect, useState } from "react";
 

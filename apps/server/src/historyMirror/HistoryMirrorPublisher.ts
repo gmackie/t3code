@@ -1,10 +1,9 @@
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type HistoryMirrorBatch,
   type HistoryMirrorRecord,
   type HistoryMirrorRecordKind,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/historyMirror";
 import {
   importHistoryMirrorKey,
   sealHistoryMirrorContent,

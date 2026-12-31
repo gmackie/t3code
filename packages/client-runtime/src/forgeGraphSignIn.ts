@@ -6,7 +6,7 @@ import { msg, mSource as m } from "gt-i18n";
  *
  * @module client-runtime/forgeGraphSignIn
  */
-import type { ForgeGraphSignInState } from "@t3tools/contracts";
+import { type ForgeGraphSignInState } from "@t3tools/contracts/forgeGraphSignIn";
 import * as Cause from "effect/Cause";
 
 import { squashAtomCommandFailure } from "./state/runtime.ts";

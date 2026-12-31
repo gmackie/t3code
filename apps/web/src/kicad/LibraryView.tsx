@@ -5,7 +5,7 @@ import { useEnvironmentQuery } from "../state/query";
 import { cadQuery } from "./query";
 
 export type LibraryKind = "footprint" | "symbol";
-import type { KiCadLibraryMember as LibraryMember } from "@t3tools/contracts";
+import { type KiCadLibraryMember as LibraryMember } from "@t3tools/contracts/kicad";
 export type LibraryRead = (path: string, signal: AbortSignal) => Promise<string>;
 
 function payload(text: string): LibraryMember[] {

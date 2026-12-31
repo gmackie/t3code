@@ -1,12 +1,13 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { mSource, msg, type M } from "gt-i18n";
 
 import {
   formatThreadLink,
   replaceThreadLinks,
   threadLinkCandidates,
   threadLinkLabelText,
+  type ParsedThreadLinks,
   type ThreadLink,
 } from "./threadLinks.ts";
 
@@ -27,7 +28,7 @@ export function unknownThreadLinkLabel(
  * link, which may open elsewhere.
  */
 export function relabelThreadLinks(
-  markdown: string,
+  markdown: string | ParsedThreadLinks,
   messageEnvironmentId: EnvironmentId,
   title: (ref: ScopedThreadRef, label: string | undefined) => string | undefined,
   resolve: M = mSource,

@@ -1,7 +1,5 @@
 import {
   UnityBridgeConnection,
-  UnityCommandRequest,
-  UnityCommandResult,
   type UnityTarget,
   UnityHookAssertion,
   UnityHookCatalog,
@@ -10,7 +8,8 @@ import {
   UnityHookResult,
   UnityHookSample,
   UnityHookWatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/unityHooks";
+import { UnityCommandRequest, UnityCommandResult } from "@t3tools/contracts/unityCommand";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ServerConfig from "../config.ts";

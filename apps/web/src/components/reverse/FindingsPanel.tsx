@@ -1,6 +1,7 @@
 import { msg, useMessages, type Msg } from "gt-react";
 import { useEffect, useRef, useState } from "react";
-import type { ReverseFindingRecord, ScopedThreadRef } from "@t3tools/contracts";
+import { type ReverseFindingRecord } from "@t3tools/contracts/reverse";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { reverseEnvironment } from "~/state/reverse";
 import { useAtomCommand } from "~/state/use-atom-command";

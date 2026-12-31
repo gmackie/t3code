@@ -1,8 +1,8 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   type LiveActivityRegistration,
   type LiveActivitySnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
 import * as Schema from "effect/Schema";
 import type { AgentActivityProps } from "../../widgets/AgentActivity";
 import type { ExpoPushConnection } from "./expoPushRegistration";

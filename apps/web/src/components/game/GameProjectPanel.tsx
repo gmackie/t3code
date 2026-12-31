@@ -1,5 +1,5 @@
 import { msg, useMessages } from "gt-react";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { environmentEndpointUrl } from "@t3tools/client-runtime/environment";
 import * as Option from "effect/Option";
 import { useEffect, useRef, useState } from "react";

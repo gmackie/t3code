@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import type { ReverseToolchainResult } from "@t3tools/contracts";
+import { type ReverseToolchainResult } from "@t3tools/contracts/reverse";
 
 type Tool = ReverseToolchainResult["tools"][number];
 

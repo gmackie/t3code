@@ -4,8 +4,13 @@
  * `t3-code` server; a connection is what asks the user to allow access, so
  * checking status never opens the browser's debugging port.
  */
-import type { BrowserTabsAction, BrowserTabsBrowser, BrowserTabsStatus } from "@t3tools/contracts";
-import { BrowserTabsError } from "@t3tools/contracts";
+import {
+  type BrowserTabsAction,
+  type BrowserTabsBrowser,
+  type BrowserTabsStatus,
+  BrowserTabsError,
+} from "@t3tools/contracts/cua";
+
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveNodeExecutable } from "@t3tools/shared/nodeRuntime";
 import * as Context from "effect/Context";

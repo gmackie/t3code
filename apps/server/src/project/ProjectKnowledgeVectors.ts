@@ -1,4 +1,5 @@
-import type { ProjectId, ProjectKnowledgePassage } from "@t3tools/contracts";
+import { type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type ProjectKnowledgePassage } from "@t3tools/contracts/projectKnowledge";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";

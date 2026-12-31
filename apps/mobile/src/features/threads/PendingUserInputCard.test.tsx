@@ -1,6 +1,10 @@
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import type { ReactNode } from "react";
-import { act } from "react";
+import {
+  type EnvironmentId,
+  type RuntimeRequestId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { type ReactNode, act } from "react";
+
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 

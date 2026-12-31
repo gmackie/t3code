@@ -5,14 +5,11 @@ import { msg, type Msg } from "gt-react";
  * one environment about one thread.
  */
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  RoutingOverview,
-  RoutingThreadHistory,
-  ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type RoutingOverview, type RoutingThreadHistory } from "@t3tools/contracts/routing";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";

@@ -9,7 +9,7 @@ import {
   type MetaMaskConfiguration,
   type MetaMaskRequestInput,
   MetaMaskApproval,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/metamask";
 import { MetaMaskWallet } from "./MetaMaskWallet.ts";
 
 const fixtures = vi.hoisted(() => ({

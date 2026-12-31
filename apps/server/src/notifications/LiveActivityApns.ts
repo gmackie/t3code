@@ -1,6 +1,6 @@
 import * as NodeHttp2 from "node:http2";
 import { importPKCS8, SignJWT } from "jose";
-import { LiveActivityError } from "@t3tools/contracts";
+import { LiveActivityError } from "@t3tools/contracts/environmentHttp";
 import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";

@@ -5,12 +5,8 @@ import {
 } from "@t3tools/contracts/bobContract";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Bob ids are synchronous sha256 digests and UUIDs computed inside row mapping.
 import * as NodeCrypto from "node:crypto";
-import {
-  CommandId,
-  ProjectId,
-  ThreadId,
-  OrchestrationV2ThreadLaunchInput,
-} from "@t3tools/contracts";
+import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2ThreadLaunchInput } from "@t3tools/contracts/orchestrationV2";
 import {
   BobCoordinationError,
   type SubmitExecutionInput,

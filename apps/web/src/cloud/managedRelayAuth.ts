@@ -1,4 +1,8 @@
-import { ManagedRelay, setManagedRelaySession } from "@t3tools/client-runtime/relay";
+import {
+  ManagedRelay,
+  setManagedRelaySession,
+  type ManagedRelaySessionInput,
+} from "@t3tools/client-runtime/relay";
 import {
   reportAtomCommandResult,
   runAtomCommand,
@@ -18,10 +22,12 @@ export function deactivateManagedRelayAuthentication(): void {
 export function activateManagedRelayAuthentication(
   accountId: string,
   readClerkToken: () => Promise<string | null>,
+  readSignIn?: ManagedRelaySessionInput["readSignIn"],
 ): void {
   setManagedRelaySession(appAtomRegistry, {
     accountId,
     readClerkToken,
+    ...(readSignIn ? { readSignIn } : {}),
   });
 }
 

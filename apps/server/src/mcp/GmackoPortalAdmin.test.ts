@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { type McpServerConfig } from "@t3tools/contracts";
+import { type McpServerConfig } from "@t3tools/contracts/agentTools";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

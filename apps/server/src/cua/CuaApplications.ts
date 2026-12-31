@@ -1,5 +1,5 @@
 import * as NodeModule from "node:module";
-import { CuaApplication, CuaApplicationsError } from "@t3tools/contracts";
+import { CuaApplication, CuaApplicationsError } from "@t3tools/contracts/cua";
 import type * as CuaSdk from "@trycua/cua-driver";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,5 +1,5 @@
 import { msg, useMessages } from "gt-react";
-import type { KiCadBom } from "@t3tools/contracts";
+import { type KiCadBom } from "@t3tools/contracts/kicad";
 import { Download, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useEnvironmentQuery } from "../state/query";

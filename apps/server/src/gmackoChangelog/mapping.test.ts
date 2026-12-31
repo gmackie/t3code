@@ -1,4 +1,4 @@
-import type { GmackoChangelogManifest } from "@t3tools/contracts";
+import { type GmackoChangelogManifest } from "@t3tools/contracts/gmackoChangelog";
 import { encodeGmackoChangelogManifest } from "@t3tools/shared/gmackoChangelog";
 import { assert, describe, it } from "@effect/vitest";
 

@@ -1,4 +1,4 @@
-import type { CuaWindowPreviewFrame } from "@t3tools/contracts";
+import { type CuaWindowPreviewFrame } from "@t3tools/contracts/cua";
 import { useEffect, useRef, useState } from "react";
 
 export function useComputerPreviewFrame(nextFrame: CuaWindowPreviewFrame | null) {

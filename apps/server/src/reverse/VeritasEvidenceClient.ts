@@ -3,7 +3,7 @@ import {
   type ReverseFirmwareArtifact,
   type ReverseFirmwareSource,
   ReverseStoreError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reverse";
 
 // Messages here are written for the user and carry no host paths, so they reach clients as-is.
 const veritasError = (message: string) =>

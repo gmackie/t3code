@@ -1,10 +1,10 @@
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthOrchestrationReadScope,
-  AuthSessionId,
   LiveActivityError,
   type LiveActivityRegistration,
   type LiveActivitySnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { makeAggregateState } from "@t3tools/shared/agentActivityAggregate";
 import * as Context from "effect/Context";

@@ -6,15 +6,19 @@
  */
 import {
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
+  type ServerSettings,
+} from "@t3tools/contracts/settings";
+import {
   ProviderInstanceId,
-  settingsSecretLiteral,
   type ProviderInstanceConfig,
+} from "@t3tools/contracts/providerInstance";
+import { settingsSecretLiteral } from "@t3tools/contracts/settingsSecretValue";
+import {
   type RoutingDecision,
   type RoutingOverview,
   type RoutingThreadHistory,
-  type ServerSettings,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/routing";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -1,6 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,10 +15,10 @@ import { ThreadWorkspaceRouteScreen } from "./ThreadWorkspaceRouteScreen";
 const queries = vi.hoisted(() => ({ diff: vi.fn() }));
 vi.mock("../../state/queries", () => ({ useCheckpointDiff: queries.diff }));
 vi.mock("../../state/use-thread-selection", () => ({
-  useThreadSelection: () => ({ selectedThreadProject: null }),
+  useThreadSelection: () => ({ selectedThreadProject: null, selectedThreadDetailRef: {} }),
 }));
 vi.mock("../../state/use-selected-thread-worktree", () => ({
-  useSelectedThreadWorktree: () => ({ selectedThreadCwd: null }),
+  useSelectedThreadWorktree: () => ({ selectedThreadCwd: null, selectedThreadWorktreePath: null }),
 }));
 vi.mock("../../state/review", () => ({
   reviewEnvironment: {},
@@ -40,22 +39,24 @@ vi.mock("../../state/vcs", () => ({ vcsEnvironment: {} }));
 vi.mock("../../state/presentation", () => ({
   useEnvironmentConnection: () => ({ isReady: true, connection: null }),
 }));
-vi.mock("../../state/use-thread-detail", () => ({
-  useSelectedThreadProjection: () => ({
-    projection: {
-      messages: [],
-      checkpoints: [1, 2].map((n) => ({
-        appRunOrdinal: n,
-        id: `checkpoint-${n}`,
-        ref: `ref-${n}`,
-        runId: `run-${n}`,
-        status: "ready",
-        files: [],
-        capturedAt: DateTime.makeUnsafe(0),
-      })),
-    },
-  }),
-}));
+vi.mock("../../state/use-thread-detail", () => ({ useThreadOutline: () => null }));
+vi.mock("../../state/filesystem", () => ({ filesystemEnvironment: {} }));
+vi.mock("../../state/threads", async () => {
+  const Atom = await import("effect/reactivity/Atom");
+  const checkpoints = Atom.make(
+    [1, 2].map((n) => ({
+      checkpointId: `checkpoint-${n}`,
+      checkpointTurnCount: n,
+      checkpointRef: `ref-${n}`,
+      runId: `run-${n}`,
+      status: "ready",
+      files: [],
+      assistantMessageId: null,
+      completedAt: "2026-01-01T00:00:00.000Z",
+    })),
+  );
+  return { environmentThreadDetails: { checkpointSummariesAtom: () => checkpoints } };
+});
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, View: "div" }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ isFocused: () => true }) }));
 vi.mock("../../components/ui/ScreenContent", () => ({
@@ -84,7 +85,11 @@ vi.mock("../review/ReviewSheet", () => ({
     route: { params: { environmentId: EnvironmentId; threadId: ThreadId } };
   }) => {
     const reviewCache = useReviewCacheForThread(route.params);
-    const { selectedSection, selectSection } = useReviewSections({ ...route.params, reviewCache });
+    const { selectedSection, selectSection } = useReviewSections({
+      ...route.params,
+      reviewCache,
+      repositoryPath: null,
+    });
     return (
       <aside>
         <button onClick={() => selectSection("turn:1")}>First turn</button>

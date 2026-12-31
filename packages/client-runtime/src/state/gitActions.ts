@@ -2,10 +2,9 @@ import type {
   GitRunStackedActionInput,
   GitStackedAction,
   VcsStatusResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
 import { type ChangeRequestTerminology, sourceControlClients } from "../sourceControlClients.ts";
-import { mSource, msg, select, part } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { mSource, msg, select, part, type M } from "gt-i18n";
 
 export type GitActionIconName = "commit" | "push" | "pr";
 

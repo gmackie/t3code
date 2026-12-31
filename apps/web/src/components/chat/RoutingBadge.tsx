@@ -1,5 +1,5 @@
 import { msg, useMessages } from "gt-react";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ArrowDownRightIcon, WaypointsIcon } from "lucide-react";
 
 import { useRoutingThreadHistory } from "../../state/routing";

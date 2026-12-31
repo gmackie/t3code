@@ -1,15 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
+import { AuthOrchestrationReadScope, type AuthClientSession } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationReadScope,
   AuthSessionId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   EnvironmentId,
   ThreadId,
-  type AuthClientSession,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { AgentAwarenessState } from "@t3tools/shared/agentAwareness";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

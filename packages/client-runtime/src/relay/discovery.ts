@@ -1,14 +1,13 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-import type {
-  RelayClientEnvironmentRecord,
-  RelayEnvironmentStatusResponse,
-} from "@t3tools/contracts/relay";
-import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
 import {
+  type RelayClientEnvironmentRecord,
+  type RelayEnvironmentStatusResponse,
   RelayEnvironmentConnectScope,
   RelayEnvironmentStatusScope,
 } from "@t3tools/contracts/relay";
+import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
+
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -308,11 +307,16 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
         return;
       }
       const accountId = yield* relayAccountId(clerkToken);
+      // This list decides which machines the client keeps, so it has to be the signed-in account's.
+      const identity = Option.getOrUndefined(yield* session.identity);
+      if (Option.isNone(accountId) || accountId.value !== identity?.accountId) {
+        return yield* new ConnectionBlockedError({
+          reason: "authentication",
+          ...translatableDetail(msg("The T3 Connect session is unavailable.")),
+        });
+      }
       const previousAccountId = yield* Ref.get(activeAccountId);
-      if (
-        Option.isSome(previousAccountId) &&
-        (!Option.isSome(accountId) || previousAccountId.value !== accountId.value)
-      ) {
+      if (Option.isSome(previousAccountId) && previousAccountId.value !== accountId.value) {
         generation = yield* Ref.updateAndGet(accountGeneration, (current) => current + 1);
         yield* Ref.set(refreshGeneration, generation);
       }
@@ -401,13 +405,16 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* (
         listed.every((environment) => known.has(environment.environmentId))
       ) {
         // A refresh already holding the lock checks every status itself; one queued behind
-        // this recheck publishes after it, so a late reply never overwrites newer state.
+        // this recheck publishes after it, so a late reply never overwrites newer state. After one
+        // that finished during this check, `listed` may be the older answer: list again.
         return yield* refreshLock.withPermitsIfAvailable(1)(
-          Effect.forEach(
-            listed,
-            (environment) => refreshStatus(generation, clerkToken, environment),
-            { concurrency: "unbounded", discard: true },
-          ).pipe(Effect.andThen(startFocusCooldown(generation))),
+          known === current.environments
+            ? Effect.forEach(
+                listed,
+                (environment) => refreshStatus(generation, clerkToken, environment),
+                { concurrency: "unbounded", discard: true },
+              ).pipe(Effect.andThen(startFocusCooldown(generation)))
+            : Ref.set(registrationCheckRequested, true),
         );
       }
       yield* refresh;

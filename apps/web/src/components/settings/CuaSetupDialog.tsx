@@ -1,4 +1,4 @@
-import type { CuaHostStatus } from "@t3tools/contracts";
+import { type CuaHostStatus } from "@t3tools/contracts/cua";
 import { T, useGT, Var } from "gt-react";
 import { useRef, useState } from "react";
 

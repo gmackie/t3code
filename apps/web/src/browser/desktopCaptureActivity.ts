@@ -1,4 +1,4 @@
-import { DESKTOP_PREVIEW_CAPTURE_ACTIVITY } from "@t3tools/contracts";
+import { DESKTOP_PREVIEW_CAPTURE_ACTIVITY } from "@t3tools/contracts/ipc";
 import { flushSync } from "react-dom";
 
 import { acquireBrowserSurfaceActivity } from "./browserSurfaceStore";

@@ -1,5 +1,5 @@
 import { bobOperationSchemas } from "@t3tools/contracts/bobContract";
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
   planBelongsToProject,
   type GetPlanOutput,

@@ -1,4 +1,4 @@
-import { RelayEnrollmentError } from "@t3tools/contracts";
+import { RelayEnrollmentError } from "@t3tools/contracts/relayEnrollment";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Signature from "effect/crypto/Signature";

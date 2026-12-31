@@ -1,4 +1,5 @@
-import { OrchestratorMcpFailure, type ReverseStoreError } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { type ReverseStoreError } from "@t3tools/contracts/reverse";
 import * as Effect from "effect/Effect";
 
 import * as ReverseWorkbench from "../../../reverse/ReverseWorkbench.ts";

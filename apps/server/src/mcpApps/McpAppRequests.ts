@@ -1,3 +1,4 @@
+import { type ThreadId, type TurnItemId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   isMcpAppPluginPanelSource,
   McpAppRequestError,
@@ -12,13 +13,10 @@ import {
   type McpAppToolInfo,
   type McpAppToolInfoInput,
   type McpAppUpdateModelContextInput,
-  type McpPluginId,
-  type McpPluginPanelId,
-  type OrchestrationV2AppThread,
-  type ProjectId,
-  type ThreadId,
-  type TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/mcpApps";
+import { type McpPluginId, type McpPluginPanelId } from "@t3tools/contracts/mcpPlugin";
+import { type OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+
 import { mcpAppToolCallableByApp, type McpAppReference } from "@t3tools/shared/mcpApp";
 import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";

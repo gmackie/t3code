@@ -1,4 +1,4 @@
-import type { McpPluginEntry } from "@t3tools/contracts";
+import { type McpPluginEntry } from "@t3tools/contracts/mcpPlugin";
 import { describe, expect, it } from "vite-plus/test";
 
 import { pluginPanelChoices, pluginPanelRouteParams } from "./pluginPanels";

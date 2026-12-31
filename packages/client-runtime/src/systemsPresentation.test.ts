@@ -1,4 +1,4 @@
-import type { SystemsSignalSeries } from "@t3tools/contracts";
+import { type SystemsSignalSeries } from "@t3tools/contracts/systems";
 import { describe, expect, it } from "vite-plus/test";
 
 import { plotSignals, runtimeLabel } from "./systemsPresentation.ts";

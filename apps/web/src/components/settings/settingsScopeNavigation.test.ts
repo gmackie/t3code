@@ -1,4 +1,5 @@
-import { EnvironmentId, ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
+import { EnvironmentId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -102,6 +103,8 @@ describe("settings scope navigation", () => {
       beforeLoad: redirectSettingsEntry,
     });
     const router = createRouter({
+      isServer: true,
+      origin: "http://localhost",
       routeTree: root.addChildren([
         settings.addChildren(
           ["general", "access"].map((path) =>
@@ -111,10 +114,9 @@ describe("settings scope navigation", () => {
       ]),
       history: createMemoryHistory({ initialEntries: ["/settings/access"] }),
     });
+    router.update({ isServer: false });
     await router.navigate({ href: "/settings#authorized-clients" });
-    expect(router.state.redirect?.options.href).toBe("/settings/general#authorized-clients");
-    await router.navigate({ href: "/settings/general#authorized-clients" });
-    expect(router.state.redirect?.options.href).toBe("/settings/access#authorized-clients");
+    expect(router.state.location.href).toBe("/settings/access#authorized-clients");
   });
 
   it("clears a checkout when selecting all environments and all projects", async () => {

@@ -7,23 +7,31 @@ import { Button } from "../../components/ui/Button";
 import { Notice } from "../../components/ui/Notice";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import {
-  AuthSettingsWriteScope,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
-  isManagedSettingPath,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+  DEFAULT_SERVER_SETTINGS,
+} from "@t3tools/contracts/settings";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+
+import {
+  hiddenSettingInUse,
+  hiddenSettingsTitle,
+  hiddenSettingsVisible,
+} from "@t3tools/client-runtime/hidden-settings";
+
 import { AutoSettleDaysField } from "./components/AutoSettleDaysField";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { settingSwitch } from "@t3tools/client-runtime/scoped-switch";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { AppText as Text } from "../../components/ui/AppText";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
@@ -32,17 +40,19 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { cloudAuthMode, useCloudAuth } from "../cloud/cloudAuth";
 import { openAccount } from "../layout/account-presentation";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
+import { ScopedSwitchRow } from "../../components/ui/ScopedSwitchRow";
+import { useEnvironments } from "../../state/environments";
+
+import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { ClefRankingSection } from "./ClefRankingSection";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
 import { type SettingsTarget, useSettingsEnvironmentFilter } from "./settings-environment-filter";
-import {
-  managedSettingReason,
-  resolveMobileSettingsTargets,
-  uniformMobileSetting,
-} from "./settings-scoped-server";
+import { managedSettingReason, resolveMobileSettingsTargets } from "./settings-scoped-server";
+
+import { useHiddenSettingsState } from "./useHiddenSettings";
 
 export function SettingsLabsRouteScreen() {
   const m = useMessages();
@@ -53,8 +63,12 @@ export function SettingsLabsRouteScreen() {
   const { isLoaded, isSignedIn } = useCloudAuth();
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const boringSidebarEnabled =
-    AsyncResult.isSuccess(preferences) && preferences.value.boringSidebarEnabled === true;
+  const hiddenSettings = useHiddenSettingsState();
+  const { environments } = useEnvironments();
+  const connected = environments.some(
+    (environment) =>
+      environment.connection.phase === "connected" && environment.serverConfig != null,
+  );
 
   // Preference load errors resolve to empty preferences, so this only waits out the first read.
   if (!AsyncResult.isSuccess(preferences))
@@ -81,21 +95,38 @@ export function SettingsLabsRouteScreen() {
             onDismiss={() => void savePreferences({ labsWarningAccepted: true })}
           />
         )}
+        {/* First, so opening Labs with the search phrase shows it without scrolling. */}
+        {hiddenSettingsVisible(hiddenSettings) ? (
+          <View className="gap-3">
+            <SettingsSection title={m(hiddenSettingsTitle)}>
+              <SettingsSwitchRow
+                icon="text.bubble"
+                label={gt`Fold background updates`}
+                value={hiddenSettings.foldBackgroundUpdates}
+                onValueChange={(value) => void savePreferences({ foldBackgroundUpdates: value })}
+              />
+            </SettingsSection>
+            <Text className="px-2 text-sm text-foreground-muted">
+              {gt`Collapse short subagent and PR updates once a newer reply arrives.`}
+            </Text>
+            {hiddenSettingInUse(hiddenSettings) ? null : (
+              <Button
+                label={gt`Hide again`}
+                tone="secondary"
+                onPress={() => void savePreferences({ hiddenSettingsUnlocked: false })}
+              />
+            )}
+          </View>
+        ) : null}
         <View className="gap-3">
           <SettingsSection title={gt`Sidebar`}>
             <SettingsSwitchRow
               icon="folder"
               label={gt`Boring sidebar (group by project)`}
-              value={boringSidebarEnabled}
+              value={preferences.value.boringSidebarEnabled === true}
               onValueChange={(value) => {
                 void savePreferences({ boringSidebarEnabled: value });
               }}
-            />
-            <SettingsSwitchRow
-              icon="paintbrush"
-              label={gt`Group color background`}
-              value={preferences.value.sidebarThreadGroupTint === true}
-              onValueChange={(value) => void savePreferences({ sidebarThreadGroupTint: value })}
             />
           </SettingsSection>
           <Text className="px-2 text-sm text-foreground-muted">
@@ -168,7 +199,7 @@ export function SettingsLabsRouteScreen() {
           icon="trash"
           capability="deleteOldToolCalls"
           setting="deleteOldToolCalls"
-          description={gt`Permanently delete tool calls and reasoning after a subagent is idle for 2 days or another thread for 30 days, and long tool input and output from before a compaction after 2 days. Messages and answers stay. Runs only when the database is over 1 GiB.`}
+          description={gt`Permanently delete outdated tool calls from old threads.`}
         />
         <MachineBetaSection
           targets={selectedTargets}
@@ -184,6 +215,11 @@ export function SettingsLabsRouteScreen() {
           setting="mcpGatewayEnabled"
           description={gt`T3 Code handles HTTP MCP sign-in. Sign in again here if you signed in elsewhere. Once T3 Code knows the tools, Claude starts command servers on first use. To start a server every session, use Settings → Tools. Changes apply when the agent restarts.`}
         />
+        {connected ? null : (
+          <Text className="px-2 text-sm text-foreground-muted">
+            {gt`Connect an environment to try its betas.`}
+          </Text>
+        )}
       </ScrollView>
     </SettingsScreen>
   );
@@ -213,12 +249,11 @@ export function AutoSettleSettingsRows(props: {
     selectedTargets.filter(supportsSharedSettingsSync),
     projectMembers,
   );
+  const pageTargets = resolveMobileSettingsTargets(selectedTargets, projectMembers);
   // The page saves to all its targets, so any read-only one blocks the save.
   const canWriteSettings =
     displayTargets.length > 0 &&
-    resolveMobileSettingsTargets(selectedTargets, projectMembers).every((target) =>
-      writableEnvironments.has(target.environment.environmentId),
-    );
+    pageTargets.every((target) => writableEnvironments.has(target.environment.environmentId));
   const reference = displayTargets[0] ?? null;
   const referenceSettings = reference?.settings ?? null;
 
@@ -230,6 +265,7 @@ export function AutoSettleSettingsRows(props: {
     patch: Partial<AutoSettleSettings> & {
       autoResumeLimitedThreads?: boolean;
       snoozeLimitedThreads?: boolean;
+      sidebarAutoSettleKeepPullRequests?: boolean;
     },
   ) => props.write(patch);
 
@@ -248,54 +284,94 @@ export function AutoSettleSettingsRows(props: {
   );
 
   const disabled = !canWriteSettings || props.pending;
-  const disabledFor = (...keys: string[]) =>
-    disabled || managedSettingReason(displayTargets, keys, m) !== undefined;
-  const afterDays = referenceSettings.sidebarAutoSettleAfterDays;
+  const managed = (...keys: string[]) => managedSettingReason(displayTargets, keys, m);
+  const disabledFor = (...keys: string[]) => disabled || managed(...keys) !== undefined;
+  const inactiveDays = displayTargets.flatMap(
+    ({ settings }) => settings.sidebarAutoSettleAfterDays ?? [],
+  );
+  /** The first count in use, so turning it on for the rest keeps what is already set. */
+  const afterDays = inactiveDays[0] ?? AUTO_SETTLE_DEFAULT_DAYS;
+  const settlesInactive = inactiveDays.length === displayTargets.length;
+  // An older environment would settle these threads anyway.
+  const offersKeepPullRequests =
+    inactiveDays.length > 0 &&
+    pageTargets.every(
+      ({ environment }) =>
+        environment.serverConfig.environment.capabilities.threadAutoSettlementScope === true,
+    );
+  const switchRow = (
+    key:
+      | "autoResumeLimitedThreads"
+      | "snoozeLimitedThreads"
+      | "sidebarAutoSettleOnMerge"
+      | "sidebarAutoSettleKeepPullRequests",
+    icon: ComponentProps<typeof ScopedSwitchRow>["icon"],
+    label: string,
+    description: string,
+  ) => (
+    <ScopedSwitchRow
+      icon={icon}
+      label={label}
+      description={description}
+      state={{
+        ...settingSwitch(displayTargets, (settings) => settings[key], managed(key), m),
+        disabled: disabledFor(key),
+      }}
+      saving={false}
+      onChange={(value) => writeToAll({ [key]: value })}
+    />
+  );
 
   return (
     <View className="gap-6">
       {!projectSelected ? (
-        <SettingsSection title={gt`Usage limits`}>
-          <SettingsSwitchRow
-            icon="clock"
-            label={gt`Resume after usage limits`}
-            subtitle={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
-            value={uniformMobileSetting(displayTargets, "autoResumeLimitedThreads")}
-            disabled={disabledFor("autoResumeLimitedThreads")}
-            onValueChange={(value) => writeToAll({ autoResumeLimitedThreads: value })}
-          />
-          <SettingsSwitchRow
-            icon="clock"
-            label={gt`Snooze until limits reset`}
-            subtitle={gt`Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.`}
-            value={uniformMobileSetting(displayTargets, "snoozeLimitedThreads")}
-            disabled={disabledFor("snoozeLimitedThreads")}
-            onValueChange={(value) => writeToAll({ snoozeLimitedThreads: value })}
-          />
+        <SettingsSection
+          separated
+          title={gt`Usage limits`}
+          footer={gt`Snoozed threads continue only if resuming is on. You can cancel a resume in its thread.`}
+        >
+          {switchRow(
+            "autoResumeLimitedThreads",
+            "clock",
+            gt`Resume threads`,
+            gt`When their limits reset`,
+          )}
+          {switchRow(
+            "snoozeLimitedThreads",
+            "alarm",
+            gt`Snooze threads`,
+            gt`Until their limits reset`,
+          )}
         </SettingsSection>
       ) : null}
-      <SettingsSection title={gt`Auto-settle`}>
-        <SettingsSwitchRow
-          icon="arrow.triangle.branch"
-          label={gt`Auto-settle merged threads`}
-          value={referenceSettings.sidebarAutoSettleOnMerge}
-          disabled={disabledFor("sidebarAutoSettleOnMerge")}
-          onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
-        />
-        <SettingsSwitchRow
+      <SettingsSection separated title={gt`Auto-settle`}>
+        {switchRow(
+          "sidebarAutoSettleOnMerge",
+          PullRequestGlyph.merged,
+          gt`Merged threads`,
+          gt`When the pull request merges`,
+        )}
+        <ScopedSwitchRow
           icon="clock"
-          label={gt`Auto-settle inactive threads`}
-          value={afterDays !== null}
-          disabled={disabledFor("sidebarAutoSettleAfterDays")}
-          onValueChange={(value) =>
-            writeToAll({ sidebarAutoSettleAfterDays: value ? AUTO_SETTLE_DEFAULT_DAYS : null })
-          }
+          label={gt`Inactive threads`}
+          description={gt`After days without activity`}
+          state={{
+            ...settingSwitch(
+              displayTargets,
+              (settings) => settings.sidebarAutoSettleAfterDays !== null,
+              managed("sidebarAutoSettleAfterDays"),
+              m,
+            ),
+            disabled: disabledFor("sidebarAutoSettleAfterDays"),
+          }}
+          saving={false}
+          onChange={(on) => writeToAll({ sidebarAutoSettleAfterDays: on ? afterDays : null })}
         />
-        {afterDays !== null ? (
-          <View className="flex-row items-center gap-4 px-4 py-4 android:min-h-14 android:py-3">
-            <View className="w-[22px] android:w-6" />
-            <Text className="flex-1 text-foreground text-lg android:text-base">
-              <T>Inactive days</T>
+        {settlesInactive ? (
+          <View className="min-h-14 flex-row items-center gap-3 px-4 py-3">
+            <View className="size-6" />
+            <Text textRole="body" className="flex-1 text-foreground">
+              {gt`Inactive days`}
             </Text>
             <AutoSettleDaysField
               value={afterDays}
@@ -304,6 +380,14 @@ export function AutoSettleSettingsRows(props: {
             />
           </View>
         ) : null}
+        {offersKeepPullRequests
+          ? switchRow(
+              "sidebarAutoSettleKeepPullRequests",
+              PullRequestGlyph.pullRequest,
+              gt`Keep threads with a PR`,
+              gt`Until it merges or closes`,
+            )
+          : null}
       </SettingsSection>
       {!props.pending && mismatches.length > 0 ? (
         <SettingsSection title={gt`Across environments`}>
@@ -327,12 +411,14 @@ export function AutoSettleSettingsRows(props: {
   );
 }
 
-export function WorkingSectionSettings() {
+export function SidebarSettings() {
   const gt = useGT();
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const workingShelfEnabled =
     AsyncResult.isSuccess(preferences) && preferences.value.workingShelfEnabled !== false;
+  const boringSidebarEnabled =
+    AsyncResult.isSuccess(preferences) && preferences.value.boringSidebarEnabled === true;
 
   return (
     <View className="gap-3">
@@ -352,6 +438,19 @@ export function WorkingSectionSettings() {
           list when they need you. While this is on, active threads are ordered by time and cannot
           be moved.
         </T>
+      </Text>
+      <SettingsSection>
+        <SettingsSwitchRow
+          icon="folder"
+          label={gt`Boring sidebar (group by project)`}
+          value={boringSidebarEnabled}
+          onValueChange={(value) => {
+            void savePreferences({ boringSidebarEnabled: value });
+          }}
+        />
+      </SettingsSection>
+      <Text className="px-2 text-sm text-foreground-muted">
+        {gt`Organize threads into project folders, similar to ${{ claudeCode: "Claude Code" }} and ${{ codex: "Codex" }}.`}
       </Text>
     </View>
   );
@@ -403,7 +502,7 @@ function MachineBetaSection({
   readonly targets: readonly SettingsTarget[];
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability?: "fastWorktreeCheckout" | "deleteOldToolCalls" | "threadGroups";
+  readonly capability?: "deleteOldToolCalls" | "threadGroups" | "fastWorktreeCheckout";
   readonly setting: MachineBetaSetting;
   readonly description: string;
   readonly signIn?: { readonly loading: boolean; readonly onPress: () => void } | undefined;

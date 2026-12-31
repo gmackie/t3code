@@ -6,19 +6,21 @@
  */
 import * as NodeCrypto from "node:crypto";
 
+import { ForwardCompatibleArray } from "@t3tools/contracts/baseSchemas";
 import {
-  ForwardCompatibleArray,
   RoutingSourceError,
   type RoutingAlert,
   type RoutingDecision,
   type RoutingMetricRow,
   type RoutingUsageCounter,
   type RoutingWindow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/routing";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 export interface PistacheConfig {
   /** Router origin, without the `/v1` the OpenAI-compatible gateway lives under. */

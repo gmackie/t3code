@@ -1,13 +1,13 @@
 import type {
-  ThreadId,
   ToolActivityIcon,
   ToolActivitySource,
   ToolActivitySurface,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerRuntime";
 import {
   isT3McpServerName,
   resolveT3McpToolDefinition,
 } from "@t3tools/shared/t3McpToolPresentation";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import {
   cuaToolPresentation,

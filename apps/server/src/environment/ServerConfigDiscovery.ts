@@ -1,4 +1,8 @@
-import type { EditorId, FileManagerRevealKind, RemoteOpenTarget } from "@t3tools/contracts";
+import {
+  type EditorId,
+  type FileManagerRevealKind,
+  type RemoteOpenTarget,
+} from "@t3tools/contracts/editor";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

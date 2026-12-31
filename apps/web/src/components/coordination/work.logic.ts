@@ -1,4 +1,4 @@
-import type { IssueItem } from "@t3tools/contracts";
+import { type IssueItem } from "@t3tools/contracts/issue";
 import type { GetPlanOutput, GetItemOutput } from "@t3tools/contracts/bobCoordination";
 
 function issueScope(

@@ -1,9 +1,9 @@
-import type {
-  GmackoPortalConnection,
-  GmackoPortalConnectionChange,
-  GmackoPortalStatus,
-  GmackoPortalToolChange,
-} from "@t3tools/contracts";
+import {
+  type GmackoPortalConnection,
+  type GmackoPortalConnectionChange,
+  type GmackoPortalStatus,
+  type GmackoPortalToolChange,
+} from "@t3tools/contracts/agentTools";
 import type { RelayPortalMachineRequest } from "@t3tools/contracts/relay";
 import { portalMachineTools } from "@t3tools/shared/gmackoPortalAdmin";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";

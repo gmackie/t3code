@@ -1,4 +1,4 @@
-import type { SourceControlDiscoveryResult } from "@t3tools/contracts";
+import { type SourceControlDiscoveryResult } from "@t3tools/contracts/sourceControl";
 import * as Option from "effect/Option";
 
 /**

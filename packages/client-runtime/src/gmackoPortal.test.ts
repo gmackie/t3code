@@ -5,8 +5,8 @@ import {
   type GmackoReleaseCallInput,
   type GmackoReleaseCallResult,
   type GmackoReleaseView,
-  RelayEnrollmentError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/gmackoRelease";
+import { RelayEnrollmentError } from "@t3tools/contracts/relayEnrollment";
 
 import {
   createReleaseTracker,
