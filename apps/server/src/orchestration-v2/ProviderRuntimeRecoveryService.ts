@@ -424,11 +424,24 @@ export const make = Effect.gen(function* () {
           item.type === "user_input_request" ? [[item.requestId, item] as const] : [],
         ),
       );
-      // The lost provider callback cannot resume; persisted questions can be
-      // answered by a new user message in threads that accept messages.
+      // Builder approval belongs to its original live callback. Check durable
+      // ownership since an ordinary provider can share the same instance name.
+      const permitsMessageAnswer =
+        !pendingRequests.some((r) => r.kind === "user_input") ||
+        !(yield* sql`SELECT 1 FROM bob_builder_usage WHERE thread_id=${projection.thread.id}`.pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderRuntimeRecoveryError({
+                operation: "read-projections",
+                threadId: projection.thread.id,
+                cause,
+              }),
+          ),
+        )).length;
       const questions = pendingRequests.filter((request) => {
         const item = questionItems.get(request.id);
         return (
+          permitsMessageAnswer &&
           request.kind === "user_input" &&
           request.responseCapability.type === "live" &&
           item?.nodeId === request.nodeId &&
@@ -442,7 +455,8 @@ export const make = Effect.gen(function* () {
       const messageRequests = pendingRequests.filter(
         (request) =>
           recoveredRequestIds.has(request.id) ||
-          (request.responseCapability.type === "message" &&
+          (permitsMessageAnswer &&
+            request.responseCapability.type === "message" &&
             (request.kind !== "user_input" ||
               questionItems.get(request.id)?.nodeId === request.nodeId)),
       );

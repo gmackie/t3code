@@ -29,6 +29,7 @@ import {
   managedEndpointDigestInput,
   managedEndpointForHostname,
   managedEndpointHostname,
+  managedIngressHostnames,
   managedEndpointTunnelName,
   t3RelayEndpointForHostname,
 } from "../deploymentConfig.ts";
@@ -367,9 +368,14 @@ export class ManagedEndpointDnsClientError extends Schema.TaggedError<ManagedEnd
 export class ManagedEndpointDnsClient extends Context.Service<
   ManagedEndpointDnsClient,
   {
-    readonly listRecords: (
-      hostname: string,
-    ) => Effect.Effect<ReadonlyArray<{ readonly id: string }>, ManagedEndpointDnsClientError>;
+    readonly listRecords: (hostname: string) => Effect.Effect<
+      ReadonlyArray<{
+        readonly id: string;
+        readonly type?: string;
+        readonly content?: string | null | undefined;
+      }>,
+      ManagedEndpointDnsClientError
+    >;
     readonly createRecord: (
       request: ManagedEndpointCnameRecordInput,
     ) => Effect.Effect<{ readonly id: string }, ManagedEndpointDnsClientError>;
@@ -379,6 +385,7 @@ export class ManagedEndpointDnsClient extends Context.Service<
     ) => Effect.Effect<unknown, ManagedEndpointDnsClientError>;
     readonly deleteRecord: (
       dnsRecordId: string,
+      hostname: string,
     ) => Effect.Effect<unknown, ManagedEndpointDnsClientError>;
   }
 >()("t3code-relay/environments/ManagedEndpointProvider/ManagedEndpointDnsClient") {}
@@ -645,6 +652,62 @@ const make = Effect.gen(function* () {
   const tunnelLimits = yield* ManagedTunnelLimits.ManagedTunnelLimits;
   const connectorTokens = yield* ManagedEndpointConnectorTokens.ManagedEndpointConnectorTokens;
 
+  const tunnelIngress = (hostname: string, stage: string, service: string) => [
+    ...managedIngressHostnames(hostname, stage, config.relayIssuer).map((name) => ({
+      hostname: name,
+      service,
+    })),
+    { service: "http_status:404" },
+  ];
+
+  const aliasFor = (hostname: string) =>
+    config.blderTunnelZone
+      ? managedIngressHostnames(
+          hostname,
+          config.managedEndpointNamespace ?? "",
+          config.relayIssuer,
+        )[1]
+      : undefined;
+
+  // A record ID belongs to one zone. Inspect both exact names before touching either
+  // so a conflicting record cannot be adopted or leave a half-provisioned pair.
+  const ensureTunnelPair = Effect.fnUntraced(function* (
+    primary: ManagedEndpointCnameRecordInput,
+    alias: string,
+    previousTunnelId: string | null,
+  ) {
+    const inspect = Effect.fnUntraced(function* (hostname: string) {
+      const records = yield* dns.listRecords(hostname);
+      const existing = records[0];
+      if (!existing) return null;
+      if (
+        records.length !== 1 ||
+        existing.type !== "CNAME" ||
+        (existing.content !== primary.content &&
+          (previousTunnelId === null ||
+            existing.content !== `${previousTunnelId}.cfargotunnel.com`))
+      ) {
+        return yield* new ManagedEndpointDnsClientError({
+          operation: "update-record",
+          hostname,
+          cause: "conflicting tunnel record",
+        });
+      }
+      return existing.id;
+    });
+    const write = Effect.fnUntraced(function* (name: string, id: string | null) {
+      const record = { ...primary, name };
+      if (id === null) return (yield* dns.createRecord(record)).id;
+      yield* dns.updateRecord(id, record);
+      return id;
+    });
+    const primaryId = yield* inspect(primary.name);
+    const aliasId = yield* inspect(alias);
+    const id = yield* write(primary.name, primaryId);
+    yield* write(alias, aliasId);
+    return id;
+  });
+
   const updateExistingDnsRecords = Effect.fnUntraced(function* (
     records: ReadonlyArray<{ readonly id: string }>,
     preferredDnsRecordId: string | null,
@@ -656,7 +719,8 @@ const make = Effect.gen(function* () {
     }
     yield* Effect.forEach(
       records,
-      (record) => (record.id === keptRecord.id ? Effect.void : dns.deleteRecord(record.id)),
+      (record) =>
+        record.id === keptRecord.id ? Effect.void : dns.deleteRecord(record.id, dnsRecord.name),
       { discard: true },
     );
     yield* dns.updateRecord(keptRecord.id, dnsRecord);
@@ -913,7 +977,7 @@ const make = Effect.gen(function* () {
       const cf = yield* requireCloudflareSettings(config, input);
       const recordedEndpoint = ManagedEndpointAllocations.resolveReadyManagedEndpoint({
         allocation,
-        baseDomain: cf.baseDomain,
+        baseDomain: RelayConfiguration.tunnelBaseDomain(config, allocation.hostname),
       });
       if (
         recordedEndpoint === null ||
@@ -961,18 +1025,26 @@ const make = Effect.gen(function* () {
         if (Option.isNone(configuration)) {
           return "recovery_required";
         }
-        const hostname = normalizeHostname(allocation.hostname);
-        // Cloudflare routes by the first matching rule, so an earlier wildcard or catch-all wins.
-        const rule = configuration.value.ingress.find((entry) => {
-          if (entry.hostname == null) return true;
-          const candidate = normalizeHostname(entry.hostname);
-          return (
-            candidate === hostname ||
-            (candidate.startsWith("*.") && hostname.endsWith(candidate.slice(1)))
-          );
+        const hostnames = managedIngressHostnames(
+          allocation.hostname,
+          cf.namespace,
+          config.relayIssuer,
+        );
+        const routesOrigin = hostnames.every((name) => {
+          const hostname = normalizeHostname(name);
+          // Cloudflare routes by the first matching rule, so an earlier wildcard or catch-all wins.
+          const rule = configuration.value.ingress.find((entry) => {
+            if (entry.hostname == null) return true;
+            const candidate = normalizeHostname(entry.hostname);
+            return (
+              candidate === hostname ||
+              (candidate.startsWith("*.") && hostname.endsWith(candidate.slice(1)))
+            );
+          });
+          // A path-restricted rule leaves other paths to later rules, so it cannot prove routing.
+          return rule?.service === originService && !rule.path;
         });
-        // A path-restricted rule leaves other paths to later rules, so it cannot prove routing.
-        if (rule?.service === originService && !rule.path) {
+        if (routesOrigin) {
           return "ready";
         }
       }
@@ -987,10 +1059,7 @@ const make = Effect.gen(function* () {
           },
           tunnels
             .putConfiguration(input.tunnelId, {
-              ingress: [
-                { hostname: allocation.hostname, service: originService },
-                { service: "http_status:404" },
-              ],
+              ingress: tunnelIngress(allocation.hostname, cf.namespace, originService),
             })
             .pipe(
               Effect.as("configured" as const),
@@ -1276,14 +1345,30 @@ const make = Effect.gen(function* () {
       let tunnelDisconnected = false;
       const deprovision = Effect.gen(function* () {
         const dnsRecordId = allocation.dnsRecordId;
-        if (dnsRecordId !== null) {
-          yield* ignoreNotFound(dns.deleteRecord(dnsRecordId)).pipe(
+        const alias = aliasFor(allocation.hostname);
+        if (dnsRecordId !== null || (alias && tunnelId !== null)) {
+          yield* Effect.gen(function* () {
+            if (!alias) {
+              if (dnsRecordId !== null)
+                yield* ignoreNotFound(dns.deleteRecord(dnsRecordId, allocation.hostname));
+              return;
+            }
+            if (tunnelId === null) return;
+            for (const name of [alias, allocation.hostname]) {
+              const records = yield* dns.listRecords(name);
+              for (const record of records) {
+                if (record.type === "CNAME" && record.content === `${tunnelId}.cfargotunnel.com`) {
+                  yield* ignoreNotFound(dns.deleteRecord(record.id, name));
+                }
+              }
+            }
+          }).pipe(
             Effect.mapError(
               (cause) =>
                 new ManagedEndpointDeprovisioningFailed({
                   ...input,
                   stage: "delete-dns-record",
-                  dnsRecordId,
+                  ...(dnsRecordId === null ? {} : { dnsRecordId }),
                   cause,
                 }),
             ),
@@ -1510,7 +1595,7 @@ const make = Effect.gen(function* () {
       }
       const requestedHostname = managedEndpointHostname(
         cf.namespace,
-        cf.baseDomain,
+        RelayConfiguration.tunnelBaseDomain(config) ?? cf.baseDomain,
         environmentHash,
       );
       const requestedTunnelName = managedEndpointTunnelName(cf.namespace, environmentHash);
@@ -1641,13 +1726,7 @@ const make = Effect.gen(function* () {
           },
           tunnels
             .putConfiguration(tunnel.id, {
-              ingress: [
-                {
-                  hostname,
-                  service: formatOriginService(input.origin),
-                },
-                { service: "http_status:404" },
-              ],
+              ingress: tunnelIngress(hostname, cf.namespace, formatOriginService(input.origin)),
             })
             .pipe(
               Effect.mapError(
@@ -1709,10 +1788,11 @@ const make = Effect.gen(function* () {
             generation: tunnelGeneration,
           },
           Effect.gen(function* () {
-            const dnsRecordId = yield* ensureDnsRecord(
-              hostname,
-              allocation.dnsRecordId,
-              dnsRecord,
+            const alias = aliasFor(hostname);
+            const dnsRecordId = yield* (
+              alias
+                ? ensureTunnelPair(dnsRecord, alias, allocation.tunnelId)
+                : ensureDnsRecord(hostname, allocation.dnsRecordId, dnsRecord)
             ).pipe(
               Effect.mapError(
                 (cause) =>
@@ -1869,7 +1949,11 @@ export const layerCloudflareClients = (
   tunnelClient: ManagedTunnelBinding.ManagedTunnelClient,
   dnsClient: Cloudflare.DNS.ReadWriteDnsClient,
   alchemyRuntimeContext: Alchemy.BaseRuntimeContext,
+  blderZone?: string,
 ) => {
+  const blderDns = blderZone ? tunnelClient.dnsForZone(blderZone) : undefined;
+  const dnsFor = (hostname: string) =>
+    blderDns && /^prod-[a-f0-9]{16}\.blder\.bot$/u.test(hostname) ? blderDns : dnsClient;
   // Created once per isolate so its cached pause survives layer rebuilds.
   const cloudflare = makeCloudflareApiGate(alchemyRuntimeContext);
   return Layer.unwrap(
@@ -1978,7 +2062,7 @@ export const layerCloudflareClients = (
         }),
         layerDnsClient({
           listRecords: (hostname) =>
-            gate(dnsClient.listDnsRecords({ search: hostname })).pipe(
+            gate(dnsFor(hostname).listDnsRecords({ search: hostname })).pipe(
               Effect.map((response) =>
                 response.result.filter(
                   (record): record is typeof record & { readonly id: string } =>
@@ -1996,7 +2080,7 @@ export const layerCloudflareClients = (
               ),
             ),
           createRecord: (request) =>
-            gate(dnsClient.createDnsRecord(request)).pipe(
+            gate(dnsFor(request.name).createDnsRecord(request)).pipe(
               Effect.map((response) => ({ id: response.id })),
               Effect.mapError(
                 (cause) =>
@@ -2008,7 +2092,7 @@ export const layerCloudflareClients = (
               ),
             ),
           updateRecord: (dnsRecordId, request) =>
-            gate(dnsClient.updateDnsRecord(dnsRecordId, request)).pipe(
+            gate(dnsFor(request.name).updateDnsRecord(dnsRecordId, request)).pipe(
               Effect.mapError(
                 (cause) =>
                   new ManagedEndpointDnsClientError({
@@ -2019,8 +2103,8 @@ export const layerCloudflareClients = (
                   }),
               ),
             ),
-          deleteRecord: (dnsRecordId) =>
-            gate(dnsClient.deleteDnsRecord(dnsRecordId)).pipe(
+          deleteRecord: (dnsRecordId, hostname) =>
+            gate(dnsFor(hostname).deleteDnsRecord(dnsRecordId)).pipe(
               Effect.mapError(
                 (cause) =>
                   new ManagedEndpointDnsClientError({

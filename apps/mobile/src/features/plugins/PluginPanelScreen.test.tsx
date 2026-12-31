@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   toolInfo: vi.fn(),
   readResource: vi.fn(),
   signIn: vi.fn(),
+  setParams: vi.fn(),
   view: null as null | {
     readonly source: { readonly html: string };
     readonly onMessage: (event: ViewMessage) => void;
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Platform: { OS: process.env.T3_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios" },
   View: (props: { readonly children?: ReactNode; readonly onLayout?: (event: object) => void }) => {
     useLayoutEffect(() => {
@@ -54,7 +56,12 @@ vi.mock("react-native-webview", () => ({
 }));
 vi.mock("@react-navigation/native", () => ({
   useRoute: () => ({ name: "PluginPanel" }),
-  useNavigation: () => ({ isFocused: () => true, canGoBack: () => true, goBack: vi.fn() }),
+  useNavigation: () => ({
+    isFocused: () => true,
+    canGoBack: () => true,
+    goBack: vi.fn(),
+    setParams: mocks.setParams,
+  }),
 }));
 vi.mock("@react-navigation/elements", async () => {
   const { createContext } = await import("react");
@@ -76,6 +83,11 @@ vi.mock("../../components/ui/Button", () => ({
     <button disabled={props.disabled} onClick={props.onPress}>
       {props.label}
     </button>
+  ),
+}));
+vi.mock("../../components/ui/IconButton", () => ({
+  IconButton: (props: { readonly accessibilityLabel: string; readonly onPress: () => void }) => (
+    <button aria-label={props.accessibilityLabel} onClick={props.onPress} />
   ),
 }));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({
@@ -186,9 +198,9 @@ afterEach(async () => {
   mocks.view = null;
 });
 
-async function render(environmentId = "remote") {
+async function render(environmentId = "remote", fullscreen = false) {
   await act(async () =>
-    root.render(<PluginPanelScreen route={{ params: { ...params, environmentId } }} />),
+    root.render(<PluginPanelScreen route={{ params: { ...params, environmentId, fullscreen } }} />),
   );
 }
 
@@ -267,6 +279,30 @@ describe("server-installed mobile plugin panels", () => {
     expect(container.querySelector('[aria-label="Plugin app"]')).not.toBeNull();
     expect(container.textContent).not.toContain("Sign in to");
     expect(mocks.messages.find((message) => message.id === "refresh")?.error).toBeDefined();
+  });
+
+  it("keeps the panel's document, and so its session, while it fills the window and comes back", async () => {
+    await render();
+    await initialize();
+    const document = mocks.view!.source.html;
+    await act(async () =>
+      send({ id: "fill", method: "ui/request-display-mode", params: { mode: "fullscreen" } }),
+    );
+    expect(mocks.setParams).toHaveBeenLastCalledWith({ fullscreen: true });
+    await render("remote", true);
+    expect(mocks.view!.source.html).toBe(document);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Exit full screen"]')!.click(),
+    );
+    expect(mocks.setParams).toHaveBeenLastCalledWith({ fullscreen: false });
+    await render();
+    expect(mocks.view!.source.html).toBe(document);
+    expect(mocks.openPanel).toHaveBeenCalledTimes(1);
+    const shown = mocks.messages.flatMap((message) => {
+      const { displayMode } = (message as { params?: { displayMode?: string } }).params ?? {};
+      return displayMode === undefined ? [] : [displayMode];
+    });
+    expect(shown).toEqual(["fullscreen", "inline"]);
   });
 
   it("reopens against the new environment when two machines have the same project and plugin ids", async () => {

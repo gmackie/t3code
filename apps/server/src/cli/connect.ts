@@ -12,7 +12,7 @@ import { RelayOkResponse } from "@t3tools/contracts/relay";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
-import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { normalizeSecureRelayUrl, relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -833,7 +833,7 @@ const connectStatusCommand = Command.make("status", {
           Option.isSome(cloudUserId) &&
           normalizedStoredRelay &&
           configuredRelayUrl &&
-          normalizedStoredRelay !== configuredRelayUrl,
+          relayIdentityOrigin(normalizedStoredRelay) !== relayIdentityOrigin(configuredRelayUrl),
         );
         const status: CloudCliStatus = {
           desired,

@@ -1364,6 +1364,38 @@ class EnvironmentExecutionHttpApi extends HttpApiGroup.make("execution")
       success: Schema.Unknown,
       error: [BobCoordinationError, EnvironmentScopeRequiredError],
     }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("profile", "/api/v1/execution/profiles/query", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Unknown,
+      success: Schema.Unknown,
+      error: [BobCoordinationError, EnvironmentScopeRequiredError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("bundle", "/api/v1/execution/requests/bundle", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Unknown,
+      success: Schema.Unknown,
+      error: [BobCoordinationError, EnvironmentScopeRequiredError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("status", "/api/v1/execution/requests/status", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Unknown,
+      success: Schema.Unknown,
+      error: [BobCoordinationError, EnvironmentScopeRequiredError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("control", "/api/v1/execution/requests/control", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Unknown,
+      success: Schema.Unknown,
+      error: [BobCoordinationError, EnvironmentScopeRequiredError],
+    }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentExecutionHttpApi)

@@ -401,6 +401,7 @@ it.effect(
           target: { kind: "appimage", appImage: removedAppImage, executableName: "t3code" },
           shimPath: launcher,
           t3Home: baseDir,
+          stateDirName: "userdata",
         }),
       );
       yield* fs.writeFileString(updatedAppImage, "", { mode: 0o755 });

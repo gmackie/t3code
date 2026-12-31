@@ -4,6 +4,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type RelayHostRequest } from "@t3tools/contracts/relayHostRequests";
 import { type RelayPortalRequest } from "@t3tools/contracts/relay";
 
+import type { HistoryMirrorRead } from "@t3tools/contracts/historyMirror";
 import { hostKeyThumbprint, hostRequestCode } from "@t3tools/shared/hostRequest";
 import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
 import * as Cause from "effect/Cause";
@@ -273,6 +274,30 @@ export const requestManagedRelayPortal = Effect.fn(
   if (!current()) return yield* Effect.interrupt;
   return response;
 });
+
+export interface HistoryRequest {
+  readonly session: ManagedRelaySession;
+  readonly payload: HistoryMirrorRead;
+  readonly environmentId: EnvironmentId;
+}
+
+export const requestManagedHistory = Effect.fn("clientRuntime.managedRelaySession.history")(
+  function* (
+    registry: AtomRegistry.AtomRegistry,
+    { session, payload, environmentId }: HistoryRequest,
+  ) {
+    const current = () => registry.get(managedRelaySessionAtom) === session;
+    if (!current()) return yield* Effect.interrupt;
+    const clerkToken = yield* readSessionClerkToken(session);
+    const claims = yield* decodeRelayJwt(clerkToken);
+    if (!current() || claims.sub !== session.accountId) return yield* Effect.interrupt;
+    const result = yield* ManagedRelay.readHistory({ clerkToken, payload, environmentId }).pipe(
+      Effect.catchTags({ RelayAuthInvalidError: () => Effect.succeed(null) }),
+    );
+    if (!current()) return yield* Effect.interrupt;
+    return result;
+  },
+);
 
 /** Removes the link the user saw, never one the machine made since then. */
 export const deregisterManagedRelayEnvironment = Effect.fn(

@@ -123,6 +123,10 @@ export function loadRepoEnv({
 }
 
 function resolvePublicConfig(...sources: readonly Environment[]): T3CodePublicConfig {
+  const oidcIssuer = firstNonEmpty(sources, "T3CODE_OIDC_ISSUER", "VITE_T3CODE_OIDC_ISSUER");
+  const relayUrl = firstNonEmpty(sources, "T3CODE_RELAY_URL", "VITE_T3CODE_RELAY_URL");
+  const production =
+    oidcIssuer === "https://id.gmac.io/api/auth" && relayUrl === "https://relay.gmac.io";
   return {
     clerkPublishableKey: firstNonEmpty(
       sources,
@@ -141,14 +145,14 @@ function resolvePublicConfig(...sources: readonly Environment[]): T3CodePublicCo
       "T3CODE_CLERK_CLI_OAUTH_CLIENT_ID",
       "VITE_CLERK_CLI_OAUTH_CLIENT_ID",
     ),
-    oidcIssuer: firstNonEmpty(sources, "T3CODE_OIDC_ISSUER", "VITE_T3CODE_OIDC_ISSUER"),
+    oidcIssuer,
     oidcClientId: firstNonEmpty(sources, "T3CODE_OIDC_CLIENT_ID", "VITE_T3CODE_OIDC_CLIENT_ID"),
     oidcRedirectUri: firstNonEmpty(
       sources,
       "T3CODE_OIDC_REDIRECT_URI",
       "VITE_T3CODE_OIDC_REDIRECT_URI",
     ),
-    relayUrl: firstNonEmpty(sources, "T3CODE_RELAY_URL", "VITE_T3CODE_RELAY_URL"),
+    relayUrl: production ? "https://relay.blder.bot" : relayUrl,
     mobileOtlpTracesUrl: firstNonEmpty(
       sources,
       "T3CODE_MOBILE_OTLP_TRACES_URL",

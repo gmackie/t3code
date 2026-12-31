@@ -4,7 +4,7 @@ import {
 } from "@t3tools/shared/relayAuth";
 import type { TelemetryTier } from "@t3tools/contracts/settings";
 import { makeConsent } from "@t3tools/shared/relayTracing";
-import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { normalizeSecureRelayUrl, relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import * as Schema from "effect/Schema";
 
 import { isHostedStaticApp } from "../hostedPairing";
@@ -148,7 +148,7 @@ export function oidcPublicConfig(): OidcPublicConfig | null {
   );
   const redirectUri =
     trimNonEmpty(import.meta.env.VITE_T3CODE_OIDC_REDIRECT_URI) ??
-    (relayUrl ? `${relayUrl.replace(/\/$/u, "")}/oauth/callback` : null);
+    (relayUrl ? `${relayIdentityOrigin(relayUrl.replace(/\/$/u, ""))}/oauth/callback` : null);
   if (!issuer || !clientId || !relayUrl || !redirectUri?.startsWith("https://")) return null;
   return { issuer, clientId, redirectUri, relayUrl };
 }

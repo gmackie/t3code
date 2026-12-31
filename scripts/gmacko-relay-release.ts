@@ -13,8 +13,11 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
-import { Argument, Command } from "effect/cli";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { Change, Intent, Worker } from "../infra/relay/src/legacyRelayIntent.ts";
 import { relayAccess } from "./gmacko-relay-access.ts";
@@ -276,30 +279,38 @@ const run = Effect.fn("relay.release")(function* (mode: (typeof modes)[number]) 
     versionId,
   };
   const client = yield* HttpClient.HttpClient;
-  yield* client
-    .execute(
-      HttpClientRequest.get(health).pipe(HttpClientRequest.setHeader("cache-control", "no-cache")),
-    )
-    .pipe(
-      Effect.flatMap((response) =>
-        response.text.pipe(
-          Effect.flatMap((body) =>
-            verifyHealth(
-              worker.versionId,
-              response.status,
-              response.headers["x-runway-version"],
-              body,
+  yield* Effect.forEach(
+    ["https://relay.blder.bot/health", health],
+    (url) =>
+      client
+        .execute(
+          HttpClientRequest.get(url).pipe(HttpClientRequest.setHeader("cache-control", "no-cache")),
+        )
+        .pipe(
+          Effect.flatMap((response) =>
+            response.text.pipe(
+              Effect.flatMap((body) =>
+                verifyHealth(
+                  worker.versionId,
+                  response.status,
+                  response.headers["x-runway-version"],
+                  body,
+                ),
+              ),
             ),
           ),
+          Effect.timeout("30 seconds"),
+          Effect.mapError((error) =>
+            isReceiptError(error)
+              ? error
+              : new ReceiptError({
+                  message: "Relay health unavailable",
+                  cause: Redacted.make(error),
+                }),
+          ),
         ),
-      ),
-      Effect.timeout("30 seconds"),
-      Effect.mapError((error) =>
-        isReceiptError(error)
-          ? error
-          : new ReceiptError({ message: "Relay health unavailable", cause: Redacted.make(error) }),
-      ),
-    );
+    { discard: true },
+  );
   const predecessor = yield* verifyServing(worker, yield* access.deployments());
   if (mode === "retry") {
     const operationId = yield* reconcile(

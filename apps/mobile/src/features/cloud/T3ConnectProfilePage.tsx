@@ -1,3 +1,4 @@
+import { SavedHistory } from "./SavedHistory";
 import { errorDisplayMessage, findErrorTraceId } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 
@@ -205,45 +206,47 @@ Trace ID: ${{ traceId }}`
         </View>
       ) : environments.length > 0 ? (
         environments.map((environment) => (
-          <ClerkRow
-            key={environment.environmentId}
-            title={environment.label}
-            subtitle={`${linkedAtLabel(environment.linkedAt, locale, m)} · ${endpointLabel(environment, m)}`}
-            accessory={
-              deregisteringEnvironmentId === environment.environmentId ? (
-                <AppActivityIndicator
-                  colorClassName={"accent-clerk-foreground-muted"}
-                  size="small"
-                />
-              ) : (
-                <View pointerEvents={deregisteringEnvironmentId === null ? "auto" : "none"}>
-                  <Menu
-                    actions={environmentMenuActions}
-                    isAnchoredToRight
-                    onPressAction={() =>
-                      confirmDeregister(m, environment, () => void handleDeregister(environment))
-                    }
-                  >
-                    <Pressable
-                      accessibilityLabel={gt`Actions for ${{ environment: environment.label }}`}
-                      accessibilityRole="button"
-                      disabled={deregisteringEnvironmentId !== null}
-                      className="size-[30px] items-center justify-center active:opacity-60 disabled:opacity-50"
+          <View key={environment.environmentId}>
+            <ClerkRow
+              title={environment.label}
+              subtitle={`${linkedAtLabel(environment.linkedAt, locale, m)} · ${endpointLabel(environment, m)}`}
+              accessory={
+                deregisteringEnvironmentId === environment.environmentId ? (
+                  <AppActivityIndicator
+                    colorClassName={"accent-clerk-foreground-muted"}
+                    size="small"
+                  />
+                ) : (
+                  <View pointerEvents={deregisteringEnvironmentId === null ? "auto" : "none"}>
+                    <Menu
+                      actions={environmentMenuActions}
+                      isAnchoredToRight
+                      onPressAction={() =>
+                        confirmDeregister(m, environment, () => void handleDeregister(environment))
+                      }
                     >
-                      <View className="rotate-90">
-                        <SymbolView
-                          name="ellipsis"
-                          size={18}
-                          tintColorClassName={"accent-clerk-foreground-muted"}
-                          type="monochrome"
-                        />
-                      </View>
-                    </Pressable>
-                  </Menu>
-                </View>
-              )
-            }
-          />
+                      <Pressable
+                        accessibilityLabel={gt`Actions for ${{ environment: environment.label }}`}
+                        accessibilityRole="button"
+                        disabled={deregisteringEnvironmentId !== null}
+                        className="size-[30px] items-center justify-center active:opacity-60 disabled:opacity-50"
+                      >
+                        <View className="rotate-90">
+                          <SymbolView
+                            name="ellipsis"
+                            size={18}
+                            tintColorClassName={"accent-clerk-foreground-muted"}
+                            type="monochrome"
+                          />
+                        </View>
+                      </Pressable>
+                    </Menu>
+                  </View>
+                )
+              }
+            />
+            <SavedHistory key={environment.linkedAt} environment={environment} />
+          </View>
         ))
       ) : (
         <ClerkRow

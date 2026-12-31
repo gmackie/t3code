@@ -194,6 +194,7 @@ import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpPlugins from "./plugins/McpPlugins.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
+import * as PromptSuggestionService from "./orchestration-v2/PromptSuggestionService.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import * as BobCoordination from "./coordination/BobCoordination.ts";
@@ -3826,6 +3827,7 @@ const layerWsRpc = (
         const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
         const threadViewers = yield* ThreadViewers.ThreadViewers;
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const promptSuggestions = yield* PromptSuggestionService.PromptSuggestionService;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const workflows = yield* Workflows.Workflows;
@@ -4377,7 +4379,11 @@ const layerWsRpc = (
               ),
             ),
           [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: (input) =>
-            providerSessionManager.subscribePromptSuggestion(input.threadId),
+            promptSuggestions.subscribe({
+              threadId: input.threadId,
+              // Generating spends the server's model usage, which a read-only session may not do.
+              generate: currentSession.scopes.includes(AuthOrchestrationOperateScope),
+            }),
           [WS_METHODS.workflowsSubscribe]: (input) =>
             input.changes === true ? workflows.watch : Workflows.wholeLists(workflows.watch),
           [WS_METHODS.workflowsCounts]: (_input) => workflows.counts,

@@ -107,6 +107,13 @@ it.live("the package lists every binding the relay Worker can have", () =>
         bindingNames(stage, { ...clerk, ...database }),
         bindingNames(stage, { ...nathan, ...axiom }),
         bindingNames(stage, everySetting),
+        bindingNames(stage, {
+          ...nathan,
+          ...database,
+          RELAY_DOMAIN: "relay.gmac.io",
+          RELAY_TUNNEL_ZONE_NAME: "gmacko.com",
+          RELAY_BLDER_TUNNEL_ZONE_ID: "dummy",
+        }),
       ]),
     );
     const always = relays.reduce((left, right) => left.filter((name) => right.includes(name)));

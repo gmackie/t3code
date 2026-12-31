@@ -97,6 +97,26 @@ clearance for each operation, staging first. Verify the serving deployment and 1
 before and after fresh `GET /health` samples. Both the version UUID in `x-runway-version`
 and a successful DB result are necessary. A missing header leaves version identity unknown.
 
+### GMACKO domain compatibility
+
+Production clients reach the API at `https://relay.blder.bot`. Keep `relay.gmac.io` on the
+same Worker. Its HTTPS origin remains the token issuer, OAuth resource and callback origin.
+Changing it also changes the encryption context of saved Portal grants. DPoP proofs cover the
+actual request URL. The token cache stays separate for each transport. Keep the existing
+receipt target URL for evidence issued against that target.
+
+During migration each managed production tunnel serves its exact `prod-<digest>` label on
+both `gmacko.com` and `blder.bot`, followed by the 404 rule. Neither zone needs a new wildcard.
+Keep the original managed zone for the relay edge. Preserve the public
+`RELAY_BLDER_TUNNEL_ZONE_ID` binding and DNS read and write access to both zones on the
+relay token. New production Cloudflare tunnels then use `blder.bot` as their primary name.
+Ingress and DNS alone do not change discovery. The managed DNS binding, allocation hostname
+and zone-specific record ID must agree with the linked HTTP and WebSocket URLs. A partial
+switch can strand an environment or direct repairs to the wrong zone. Keep the original
+records while old clients still use them. Recheck both CNAME targets against the tunnel ID
+after tunnel replacement, and remove both records when retiring a migrated tunnel.
+This applies to Cloudflare tunnels only. The separate relay edge route has its own lifecycle.
+
 ### Request telemetry
 
 Off by default. The relay reports to Dataflare and KVWN only when these are bound to the Worker:
@@ -123,8 +143,8 @@ unresolved intents block admission. Never clear a lock or journal to retry an un
 
 On an independently commissioned observer, `preflight` and `retry` accept only a short-lived
 Workers Metadata Read grant through the protected issuer. They cannot upload, sign or reissue
-receipts. The observer checks the pinned account, Worker tag, domain, deployment and version
-health. For receipt recovery, an independent operator must reconcile provider history and
+receipts. The observer checks the pinned account, Worker tag, both production domains and the
+serving deployment. Both health responses must report the same version and a healthy database. For receipt recovery, an independent operator must reconcile provider history and
 obtain the original changeset lookup, scoped preview and queued receipt reports from the
 authorized receipt service. Preserve the originals. Compare the operation and deployment IDs,
 release and reports in [ReceiptEvidence](../../scripts/gmacko-relay-release.ts) at

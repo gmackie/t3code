@@ -105,6 +105,84 @@ describe("Spec: GMACKO T3 relay endpoints", () => {
     config: { preferredManagedEndpointProvider: "t3_relay" },
   });
 
+  it.effect("keeps both production tunnel names through port changes and replacement", () => {
+    const owner = Story.User.ref("user_migration");
+    const key = { userId: owner.userId, environmentId: "env-migration" };
+    return Story.make({
+      name: "gmacko-tunnel-migration",
+      config: {
+        managedEndpointBaseDomain: "gmacko.com",
+        blderTunnelZone: true,
+        managedEndpointNamespace: "prod",
+        relayIssuer: "https://relay.gmac.io",
+      },
+    })(
+      Story.User.exists(owner),
+      Story.do("provision, reconnect, replace and retire a migrated tunnel", ({ ctx }) =>
+        ctx.run(
+          Effect.gen(function* () {
+            const provider = yield* ManagedEndpointProvider.ManagedEndpointProvider;
+            const provision = () => provider.provision({ ...key, origin: ORIGIN });
+            const initial = yield* provision();
+            const current = new URL(initial.endpoint.httpBaseUrl).hostname;
+            expect(current).toMatch(/^prod-[a-f0-9]{16}\.blder\.bot$/u);
+            const old = current.replace("blder.bot", "gmacko.com");
+            const records = () => Array.from(ctx.cloudflare.dnsRecords.values());
+            expect(
+              records()
+                .map((r) => r.name)
+                .sort(),
+            ).toEqual([current, old]);
+            const tunnelId = initial.runtime.tunnelId!;
+            expect(
+              yield* provider.reconcileOrigin({
+                ...key,
+                tunnelId,
+                endpoint: initial.endpoint,
+                origin: { ...ORIGIN, localHttpPort: 4884 },
+              }),
+            ).toBe("ready");
+            expect(ctx.cloudflare.tunnels.get(tunnelId)?.ingress).toEqual([
+              { hostname: current, service: "http://127.0.0.1:4884" },
+              { hostname: old, service: "http://127.0.0.1:4884" },
+              { service: "http_status:404" },
+            ]);
+            expect(yield* provider.release({ ...key, markReleased: true })).toBe(true);
+            const replacement = yield* provision();
+            expect(replacement.runtime.tunnelId).not.toBe(tunnelId);
+            expect(records()).toHaveLength(2);
+            for (const record of records()) {
+              expect(record.content).toBe(`${replacement.runtime.tunnelId}.cfargotunnel.com`);
+            }
+            expect(yield* provider.deprovision(key)).toBe(true);
+            expect(records()).toHaveLength(0);
+            ctx.cloudflare.dnsRecords.set("primary-conflict", {
+              id: "primary-conflict",
+              name: current,
+              content: "website.example",
+              proxied: true,
+            });
+            expect(yield* Effect.flip(provision())).toMatchObject({ stage: "ensure-dns-record" });
+            expect(ctx.cloudflare.dnsRecords.get("primary-conflict")?.content).toBe(
+              "website.example",
+            );
+            ctx.cloudflare.dnsRecords.delete("primary-conflict");
+            ctx.cloudflare.dnsRecords.set("unrelated", {
+              id: "unrelated",
+              name: old,
+              content: "website.example",
+              proxied: true,
+            });
+            expect(yield* Effect.flip(provision())).toMatchObject({ stage: "ensure-dns-record" });
+            expect(yield* provider.deprovision(key)).toBe(true);
+            expect(records()).toHaveLength(1);
+            expect(ctx.cloudflare.dnsRecords.get("unrelated")?.content).toBe("website.example");
+          }),
+        ),
+      ),
+    );
+  });
+
   it.effect("serves a T3 relay endpoint without Cloudflare and honours only its own lease", () => {
     const user = Story.User.ref("user_t3");
     const box = Story.Host.ref("env-t3");

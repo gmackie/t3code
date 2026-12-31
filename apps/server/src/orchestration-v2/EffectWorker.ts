@@ -3,6 +3,7 @@ import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
 } from "@t3tools/contracts/orchestrationV2";
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { causeErrorTag, errorTag } from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -778,6 +779,10 @@ export const layerExecutor: Layer.Layer<
                 reason: effect.request.reason,
               })
               .pipe(
+                Effect.provideService(
+                  ThreadCommandExecutor.CloseRecoveredInputs,
+                  effect.request.closeRecoveredInputs ? {} : undefined,
+                ),
                 Effect.mapError(
                   (cause) =>
                     new OrchestrationEffectExecutionError({

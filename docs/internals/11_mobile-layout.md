@@ -4,7 +4,12 @@
 
 - Feature screens never branch on width or platform. Keep selection in the [stack](../../apps/mobile/src/Stack.tsx).
   Declare `<Inspector>` and call `showInspector()`. The shell chooses sheet or column.
+  Keep mounted route keys stable across layout changes: changing one makes UIKit pop the screen
+  and can abort `react-native-screens` when another screen is on top.
   iPadOS 18–25 shares JS columns with Android.
+- Full-screen pages with live web views hide the surrounding chrome in place via `fullscreen`.
+  A modal moves and reloads the web view, ending its session. The Expo dev launcher prevents
+  hiding the status bar, so only builds without it hide that bar.
 - Android mounts Home twice. For Back, accept focus or `usePaneRole() === "sidebar"`.
   Use [selectWorkspaceDetail](../../apps/mobile/src/features/layout/workspace/workspace-detail-selection.ts)
   to replace selection and `StackActions.push` for a Back path. Sidebar transitions also fire for layout changes.

@@ -166,22 +166,25 @@ describe("migration ledger reconciliation", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* runMigrations();
-        const upstream = (yield* readLedger).filter((row) => row.migration_id >= 183);
+        const upstream = (yield* readLedger).filter((row) => row.migration_id >= 186);
+        yield* sql`DROP TABLE bob_execution_controls`;
+        yield* sql`DROP TABLE bob_builder_usage`;
+        yield* sql`DROP TABLE bob_execution_store`;
         yield* sql`DROP TABLE bob_execution_publications`;
         yield* sql`DROP TABLE bob_execution_receipts`;
         yield* sql`DROP TABLE bob_execution_admissions`;
-        yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id BETWEEN 180 AND 182`;
-        yield* sql`UPDATE effect_sql_migrations SET migration_id = -migration_id WHERE migration_id >= 183`;
-        yield* sql`UPDATE effect_sql_migrations SET migration_id = -migration_id - 3 WHERE migration_id < 0`;
+        yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id BETWEEN 180 AND 185`;
+        yield* sql`UPDATE effect_sql_migrations SET migration_id = -migration_id WHERE migration_id >= 186`;
+        yield* sql`UPDATE effect_sql_migrations SET migration_id = -migration_id - 6 WHERE migration_id < 0`;
 
         assert.isBelow((yield* checkMigrations()).latest, BUILD_MIGRATION_HEAD);
         assert.deepStrictEqual(
           yield* runMigrations(),
-          migrationManifest.filter(([id]) => id >= 180 && id <= 182),
+          migrationManifest.filter(([id]) => id >= 180 && id <= 185),
         );
         yield* assertLedgerMatchesManifest();
         assert.deepStrictEqual(
-          (yield* readLedger).filter((row) => row.migration_id >= 183),
+          (yield* readLedger).filter((row) => row.migration_id >= 186),
           upstream,
         );
         yield* sql`INSERT INTO bob_execution_admissions
@@ -579,7 +582,12 @@ describe("migration ledger reconciliation", () => {
 
         assert.deepStrictEqual(
           yield* runMigrations(),
-          migrationManifest.filter(([id]) => id >= 136 && !(id >= 180 && id <= 182)),
+          manifestFrom(
+            136,
+            "BoundedShellLookups",
+            "BobExecutionAdmission",
+            "BobExecutionPublications",
+          ),
         );
 
         yield* assertLedgerMatchesManifest();
@@ -629,7 +637,12 @@ describe("migration ledger reconciliation", () => {
         yield* sql`DROP TABLE provider_auto_update_releases`;
         assert.deepStrictEqual(
           yield* runMigrations(),
-          migrationManifest.filter(([id]) => id >= 177 && !(id >= 180 && id <= 182)),
+          manifestFrom(
+            177,
+            "BoundedShellLookups",
+            "BobExecutionAdmission",
+            "BobExecutionPublications",
+          ),
         );
         yield* assertLedgerMatchesManifest();
       }),
@@ -919,14 +932,14 @@ describe("runMigrations", () => {
   it.effect("builds the authored and resuming message indexes past a malformed user message", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 186 });
+      yield* runMigrations({ toMigrationInclusive: 189 });
       yield* sql`
         INSERT INTO orchestration_v2_projection_messages
           (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
         VALUES ('broken', 'thread-a', 'user', 0, '2026-01-01', '2026-01-01', 'not json')
       `;
 
-      yield* runMigrations({ toMigrationInclusive: 189 });
+      yield* runMigrations({ toMigrationInclusive: 192 });
 
       const indexes = yield* sql`PRAGMA index_list(orchestration_v2_projection_messages)`;
       assert.includeMembers(
@@ -947,7 +960,7 @@ describe("runMigrations", () => {
   it.effect("refreshes the search text of settled messages with multiline or quoted code", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 190 });
+      yield* runMigrations({ toMigrationInclusive: 193 });
       const code = "Find `before\nold\\_東京\nafter`.";
       const stale = "Find `before\nold_東京\nafter`.";
       const quote = serializeAssistantCitation({
@@ -978,7 +991,7 @@ describe("runMigrations", () => {
       yield* insert("quote", 0, `See \`${quote}\`.`, null);
       yield* insert("streaming", 1, code, stale);
 
-      yield* runMigrations({ toMigrationInclusive: 191 });
+      yield* runMigrations({ toMigrationInclusive: 194 });
 
       const rows = yield* sql`
         SELECT message_id, search_text, cjk_bigrams

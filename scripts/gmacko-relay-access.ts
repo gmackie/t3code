@@ -5,7 +5,8 @@ import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 const account = "29d4ed56ca230e900e822109d233ef00101a5283a5a33301ce8f71d49d0f00f8";
 const script = "b590bef312881a184183a105fab4b5f965fc36545a41c9aec286ff967a907868";
@@ -96,6 +97,22 @@ const Bundle = Schema.Struct({
 });
 const decodeBundle = Schema.decodeEffect(Schema.fromJsonString(Bundle));
 
+export function productionDomains(workerName: string) {
+  const domain = (name: string) =>
+    Schema.Struct({
+      id: Schema.NonEmptyString,
+      zone_id: Schema.NonEmptyString,
+      service: Schema.Literal(workerName),
+      hostname: Schema.Literal(name),
+      environment: Schema.Literal("production"),
+      enabled: Schema.Literal(true),
+      previews_enabled: Schema.Literal(false),
+    });
+  const current = domain("relay.blder.bot");
+  const previous = domain("relay.gmac.io");
+  return Schema.Union([Schema.Tuple([current, previous]), Schema.Tuple([previous, current])]);
+}
+
 export const relayAccess = Effect.fn("relay.access")(function* (input: Redacted.Redacted<string>) {
   const bundle = yield* decodeBundle(Redacted.value(input), { onExcessProperty: "error" }).pipe(
     Effect.mapError(() => refuse("Expected only observer credentials on stdin")),
@@ -141,20 +158,7 @@ export const relayAccess = Effect.fn("relay.access")(function* (input: Redacted.
   const workerName = matches[0]?.id;
   if (matches.length !== 1 || !workerName || !/^[a-z0-9_-]+$/i.test(workerName))
     return yield* refuse("Expected the pinned production Worker");
-  yield* get(
-    `workers/domains?service=${workerName}`,
-    Schema.Tuple([
-      Schema.Struct({
-        id: Schema.NonEmptyString,
-        zone_id: Schema.NonEmptyString,
-        service: Schema.Literal(workerName),
-        hostname: Schema.Literal("relay.gmac.io"),
-        environment: Schema.Literal("production"),
-        enabled: Schema.Literal(true),
-        previews_enabled: Schema.Literal(false),
-      }),
-    ]),
-  );
+  yield* get(`workers/domains?service=${workerName}`, productionDomains(workerName));
   return {
     workerName,
     accountId,

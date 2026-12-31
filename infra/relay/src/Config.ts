@@ -76,6 +76,7 @@ export class RelayConfiguration extends Context.Service<
     readonly cloudMintPrivateKey: Redacted.Redacted<string>;
     readonly cloudMintPublicKey: string;
     readonly managedEndpointBaseDomain: string | undefined;
+    readonly blderTunnelZone?: boolean;
     readonly managedEndpointNamespace: string | undefined;
     readonly managedEndpointCleanupMode?: ManagedEndpointCleanupMode;
     readonly preferredManagedEndpointProvider?: RelayManagedEndpointProvider;
@@ -86,6 +87,21 @@ export class RelayConfiguration extends Context.Service<
     readonly t3Chat?: T3ChatSettings;
   }
 >()("t3code-relay/Config/RelayConfiguration") {}
+
+// The relay edge provider still uses the original zone. Only exact production
+// Cloudflare tunnel names can move independently while allocations are switched.
+export function tunnelBaseDomain(settings: RelayConfiguration["Service"], hostname?: string) {
+  if (
+    settings.blderTunnelZone &&
+    settings.managedEndpointBaseDomain === "gmacko.com" &&
+    settings.managedEndpointNamespace === "prod" &&
+    settings.relayIssuer === "https://relay.gmac.io" &&
+    (hostname === undefined || /^prod-[a-f0-9]{16}\.blder\.bot$/u.test(hostname))
+  ) {
+    return "blder.bot";
+  }
+  return settings.managedEndpointBaseDomain;
+}
 
 export const layer = (configuration: RelayConfiguration["Service"]) =>
   Layer.succeed(RelayConfiguration, RelayConfiguration.of(configuration));

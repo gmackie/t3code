@@ -1,8 +1,20 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isSecureRelayUrl, normalizeSecureRelayUrl } from "./relayUrl.ts";
+import { relayIdentityOrigin, isSecureRelayUrl, normalizeSecureRelayUrl } from "./relayUrl.ts";
 
 describe("normalizeSecureRelayUrl", () => {
+  it("keeps the production issuer stable only for the exact new transport origin", () => {
+    expect(relayIdentityOrigin("https://relay.blder.bot")).toBe("https://relay.gmac.io");
+    for (const origin of [
+      "https://relay.gmac.io",
+      "https://relay.blder.bot:8443",
+      "https://relay.blder.bot.example",
+      "https://relay-stg.blder.bot",
+    ]) {
+      expect(relayIdentityOrigin(origin)).toBe(origin);
+    }
+  });
+
   it("normalizes secure relay origins", () => {
     expect(normalizeSecureRelayUrl(" https://relay.example.test/// ")).toBe(
       "https://relay.example.test",

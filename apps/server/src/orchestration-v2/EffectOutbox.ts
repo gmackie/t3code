@@ -148,6 +148,7 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("delegated-tasks.stop"),
+    closeRecoveredInputs: Schema.optional(Schema.Boolean),
     reason: Schema.optional(Schema.String),
   }),
 ]);

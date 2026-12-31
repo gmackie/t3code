@@ -38,10 +38,11 @@ import {
   type RelayHostRequest,
   type RelayHostRequestId,
 } from "@t3tools/contracts/relayHostRequests";
+import type { HistoryMirrorRead } from "@t3tools/contracts/historyMirror";
 import { encodeOAuthScope, oauthScopeSetEquals } from "@t3tools/shared/oauthScope";
 import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
-import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { normalizeSecureRelayUrl, relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -641,6 +642,30 @@ export const gmackoPortal = Effect.fn("clientRuntime.managedRelay.gmackoPortal")
   );
 }, withRelayClientTracing);
 
+export const readHistory = Effect.fn("clientRuntime.managedRelay.readHistory")(function* (input: {
+  readonly clerkToken: string;
+  readonly environmentId: RelayClientEnvironmentRecord["environmentId"];
+  readonly payload: HistoryMirrorRead;
+}) {
+  const { relayUrl } = yield* ManagedRelayClient;
+  const baseUrl = normalizeSecureRelayUrl(relayUrl);
+  if (!baseUrl) return yield* new ManagedRelayUrlInvalidError({ relayUrl });
+  const send = yield* HttpApiClient.endpoint(RelayApi, {
+    group: "client",
+    endpoint: "historyMirrorChanges",
+    baseUrl,
+    httpClient: yield* HttpClient.HttpClient,
+  });
+  return yield* send({
+    headers: bearerHeaders(input.clerkToken),
+    params: { environmentId: input.environmentId },
+    payload: input.payload,
+  }).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error", cache: "no-store" }),
+    Effect.timeout(15000),
+  );
+}, withRelayClientTracing);
+
 function dpopHeaders(authorization: ManagedRelayAuthorization) {
   return {
     authorization: `DPoP ${authorization.accessToken}`,
@@ -762,7 +787,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
             subject_token: input.clerkToken,
             subject_token_type: RelayJwtSubjectTokenType,
             requested_token_type: RelayAccessTokenType,
-            resource: relayUrl,
+            resource: relayIdentityOrigin(relayUrl),
             scope: encodeOAuthScope(input.scopes),
             client_id: options.clientId,
           },

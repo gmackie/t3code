@@ -3,12 +3,11 @@ import type { ParamListBase, StackNavigationState } from "@react-navigation/nati
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  assignStackScreens,
   collapsedSplitTransition,
-  detailScreenKey,
   nativeStackPopAction,
   nativeWorkspacePopAction,
   nativeWorkspacePopCount,
-  nextDetailScreenKeys,
   projectStackPresentation,
   projectWorkspaceStack,
   partitionStackPresentations,
@@ -290,22 +289,29 @@ describe("v5 stack handoff", () => {
   });
 });
 
-describe("detail screen keys", () => {
-  const providers = { key: "providers" };
-  const tools = { key: "tools" };
-  const none = { slot: undefined, byRoute: {} };
-  const mounted = (...routes: { key: string }[]) => new Set(routes.map(({ key }) => key));
-
-  it("keeps a page on its native screen when the window folds or unfolds", () => {
-    const folded = nextDetailScreenKeys(none, mounted(), [providers], undefined);
-    const unfolded = nextDetailScreenKeys(folded, mounted(providers), [providers], "providers");
-    expect(detailScreenKey(unfolded, "providers")).toBe(detailScreenKey(folded, "providers"));
-
-    // Beside the list the next page takes the screen over, and keeps it once folded.
-    const swapped = nextDetailScreenKeys(unfolded, mounted(providers), [tools], "tools");
-    expect(detailScreenKey(swapped, "tools")).toBe("providers");
-    const refolded = nextDetailScreenKeys(swapped, mounted(tools), [tools, providers], undefined);
-    expect(detailScreenKey(refolded, "tools")).toBe("providers");
-    expect(detailScreenKey(refolded, "providers")).not.toBe("providers");
+it("renames no mounted screen when a fold turns Settings page swaps on or off", () => {
+  const page = { key: "environments", name: "SettingsEnvironments" };
+  const panel = { key: "panel", name: "PluginPanel" };
+  const next = { key: "general", name: "SettingsGeneral" };
+  const opened = assignStackScreens(new Map(), [page, panel]);
+  // Unfolding makes the page the one that swaps, with nothing to replace yet.
+  const unfolded = assignStackScreens(opened, [page, panel], {
+    key: page.key,
+    replaced: undefined,
   });
+  expect(unfolded).toEqual(opened);
+  const swapped = assignStackScreens(unfolded, [next], { key: next.key, replaced: page.key });
+  expect(swapped.get(next.key)).toBe(opened.get(page.key));
+  expect(assignStackScreens(swapped, [next, panel]).get(next.key)).toBe(opened.get(page.key));
+});
+
+it("keeps a returning page off a screen another page took over", () => {
+  const first = assignStackScreens(new Map(), [{ key: "providers" }]);
+  const swapped = assignStackScreens(first, [{ key: "tools" }], {
+    key: "tools",
+    replaced: "providers",
+  });
+  const reopened = assignStackScreens(swapped, [{ key: "tools" }, { key: "providers" }]);
+  expect(reopened.get("tools")).toBe("providers");
+  expect(reopened.get("providers")).not.toBe("providers");
 });

@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as HttpMiddleware from "effect/http/HttpMiddleware";
 
+import { relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import { RelayManagedEndpointProvider } from "@t3tools/contracts/relay";
 
 import * as AccountEmails from "./accounts/AccountEmails.ts";
@@ -22,6 +23,8 @@ import * as ApnsDeliveryQueue from "./agentActivity/ApnsDeliveryQueue.ts";
 import * as FcmDeliveryQueueConsumer from "./agentActivity/FcmDeliveryQueueConsumer.ts";
 import * as FcmDeliveryQueueSender from "./agentActivity/FcmDeliveryQueueSender.ts";
 import { CloudMintKeyPair } from "./auth/CloudMintKeyPair.ts";
+import * as IdentityProvider from "./auth/IdentityProvider.ts";
+import * as ClerkHttpClient from "./auth/ClerkHttpClient.ts";
 import * as CloudflareApiPause from "./environments/CloudflareApiPause.ts";
 import * as RelayConfiguration from "./Config.ts";
 import * as DatabaseHealth from "./databaseHealth.ts";
@@ -36,6 +39,8 @@ import { Edge } from "./transport/EdgeWorker.ts";
 import * as T3RelayEndpointControl from "./transport/T3RelayEndpointControl.ts";
 import * as ManagedTunnelBinding from "./environments/ManagedTunnelBinding.ts";
 import * as HookForwarder from "./hooks/HookForwarder.ts";
+import * as HistoryMirrorObject from "./historyMirror/HistoryMirrorObject.ts";
+import * as HistoryMirrors from "./historyMirror/HistoryMirrors.ts";
 import * as HookInbox from "./hooks/HookInbox.ts";
 import * as HookInboxObject from "./hooks/HookInboxObject.ts";
 import * as MobileTelemetry from "./mobileTelemetry/MobileTelemetry.ts";
@@ -211,6 +216,12 @@ export const layer = Api.make(
     // Keep Worker custom-domain reconciliation ordered after API zone provisioning.
     yield* yield* relayApiZone.zoneId;
     const managedEndpointDnsBinding = yield* Cloudflare.DNS.ReadWriteDns(managedEndpointZone);
+    const blderZone =
+      stage === "prod" && relayIdentityOrigin(relayPublicOrigin) === "https://relay.gmac.io"
+        ? Option.getOrUndefined(
+            yield* Config.option(Config.NonEmptyString("RELAY_BLDER_TUNNEL_ZONE_ID")),
+          )
+        : undefined;
     const managedEndpointZoneName = yield* managedEndpointZone.name;
     const preferredManagedEndpointProvider = yield* Config.schema(
       RelayManagedEndpointProvider,
@@ -238,6 +249,7 @@ export const layer = Api.make(
       },
     });
     const hookInboxes = yield* HookInboxObject.HookInboxObject;
+    const historyMirrorObjects = yield* HistoryMirrorObject.HistoryMirrorObject;
     const mobileTelemetryRateLimit = yield* Cloudflare.RateLimit("MOBILE_TELEMETRY_RATE_LIMIT", {
       namespaceId: 1003,
       simple: {
@@ -320,7 +332,7 @@ export const layer = Api.make(
 
     const loadSettings = Effect.gen(function* () {
       return RelayConfiguration.RelayConfiguration.of({
-        relayIssuer: relayPublicOrigin,
+        relayIssuer: relayIdentityOrigin(relayPublicOrigin),
         portalGrantKey: yield* portalGrantKey,
         ...(fcmServiceAccount ? { fcmServiceAccount } : {}),
         apns: apnsCredentials,
@@ -339,6 +351,7 @@ export const layer = Api.make(
         cloudMintPrivateKey: yield* cloudMintPrivateKey,
         cloudMintPublicKey: yield* cloudMintPublicKey,
         managedEndpointBaseDomain: yield* managedEndpointZoneName,
+        blderTunnelZone: blderZone !== undefined,
         managedEndpointNamespace: stage,
         preferredManagedEndpointProvider,
         managedEndpointCleanupMode,
@@ -384,12 +397,43 @@ export const layer = Api.make(
       }),
     });
 
+    const mirrorCall =
+      <A>(operation: HistoryMirrors.HistoryMirrorError["operation"]) =>
+      (effect: Effect.Effect<A, never, Alchemy.RuntimeContext>) =>
+        effect.pipe(
+          Effect.provideService(Alchemy.RuntimeContext, alchemyRuntimeContext),
+          Effect.catchCause((cause) =>
+            Effect.fail(
+              new HistoryMirrors.HistoryMirrorError({ operation, cause: Cause.squash(cause) }),
+            ),
+          ),
+        );
+    const mirrorOf = (owner: HistoryMirrors.HistoryMirrorOwner) =>
+      historyMirrorObjects.getByName(HistoryMirrors.historyMirrorName(owner));
+    const layerHistoryMirrors = Layer.succeed(HistoryMirrors.HistoryMirrors, {
+      state: Effect.fn("HistoryMirrors.state")(function (owner) {
+        return mirrorOf(owner).state().pipe(mirrorCall("state"));
+      }),
+      publish: Effect.fn("HistoryMirrors.publish")(function (owner, batch) {
+        return mirrorOf(owner).publish(batch).pipe(mirrorCall("publish"));
+      }),
+      changes: Effect.fn("HistoryMirrors.changes")(function (owner, userId, query) {
+        return mirrorOf(owner)
+          .changes(owner.environmentId, userId, query)
+          .pipe(mirrorCall("changes"));
+      }),
+      clear: Effect.fn("HistoryMirrors.clear")(function (owner) {
+        return mirrorOf(owner).clear().pipe(mirrorCall("clear"));
+      }),
+    });
+
     const layerConfig = Layer.effect(RelayConfiguration.RelayConfiguration, loadSettings);
     const layerDb = Layer.succeed(RelayDb.RelayDb, db);
     const layerCloudflareClients = ManagedEndpointProvider.layerCloudflareClients(
       managedEndpointTunnelBinding,
       managedEndpointDnsBinding,
       alchemyRuntimeContext,
+      blderZone,
     );
     const layerApnsQueueSender = Layer.succeed(
       ApnsDeliveryQueue.ApnsDeliveryQueueSender,
@@ -447,12 +491,19 @@ export const layer = Api.make(
       Layer.provideMerge(
         Layer.mergeAll(
           layerHookInbox,
+          layerHistoryMirrors,
           layerAccountEmails,
           layerApnsQueueSender,
           layerFcmQueueSender,
           layerTunnelReleaseQueueSender,
           t3RelayEndpointControlLayer,
           SharedCache.layerCloudflare(relayPublicOrigin),
+        ),
+      ),
+      Layer.provideMerge(
+        IdentityProvider.layerClerk.pipe(
+          Layer.provide(ClerkHttpClient.layer),
+          Layer.provide(RelayRuntime.layerWebcrypto),
         ),
       ),
       Layer.provideMerge(layerDb),
@@ -682,6 +733,9 @@ export const layer = Api.make(
         Layer.provideMerge(Cloudflare.R2.ReadBucketBinding),
         Layer.provideMerge(Cloudflare.Email.SendBinding),
         Layer.provideMerge(HookInboxObject.layer),
+        Layer.provideMerge(
+          HistoryMirrorObject.layer.pipe(Layer.provide(Cloudflare.R2.ReadWriteBucketBinding)),
+        ),
         // Disable the duplicate runtime span; ours applies route/header/token redaction and rejects sender traceparent.
         Layer.provideMerge(
           Alchemy.Telemetry.layer(Layer.succeed(HttpMiddleware.TracerDisabledWhen)(() => true)),

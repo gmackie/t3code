@@ -183,14 +183,18 @@ export const makeMcpTestBaseLayer = (options?: {
   readonly managedPolicy?: Parameters<typeof ManagedPolicy.layerTest>[0];
   readonly runEffectWorker?: boolean;
   readonly recoverOnStartup?: boolean;
+  readonly homeDirectory?: string;
   readonly databaseLayer?: ProviderReplayHarness.ProviderReplayLayerOptions["databaseLayer"];
   readonly adapterRegistry?: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>;
   readonly providerRegistry?: Layer.Layer<ProviderRegistry.ProviderRegistry>;
 }) => {
   const descriptor = options?.environmentDescriptor ?? defaultEnvironmentDescriptor;
-  const layerConfig = ServerConfig.layerTest(options?.baseDir ?? process.cwd(), {
-    prefix: options?.prefix ?? "t3-mcp-test-",
-  }).pipe(Layer.provide(NodeServices.layer));
+  const layerConfig = ServerConfig.layerTest(
+    options?.baseDir ?? process.cwd(),
+    options?.homeDirectory ?? {
+      prefix: options?.prefix ?? "t3-mcp-test-",
+    },
+  ).pipe(Layer.provide(NodeServices.layer));
   const layerDatabase =
     options?.databaseLayer ?? SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer));
   const layerAdapters = options?.adapterRegistry ?? ProviderAdapterRegistry.layerFromAdapters([]);
@@ -203,9 +207,9 @@ export const makeMcpTestBaseLayer = (options?: {
     layerAdapters,
     {
       databaseLayer: layerDatabase,
-      ...(options?.recoverOnStartup === true
-        ? { recoverOnStartup: true }
-        : { runEffectWorker: options?.runEffectWorker ?? false }),
+      ...(options?.homeDirectory ? { homeDirectory: options.homeDirectory } : {}),
+      recoverOnStartup: options?.recoverOnStartup ?? false,
+      runEffectWorker: options?.runEffectWorker ?? options?.recoverOnStartup ?? false,
       ...(options?.managedPolicy !== undefined ? { managedPolicy: options.managedPolicy } : {}),
       ...(options?.settings !== undefined ? { settings: options.settings } : {}),
       continuationRequests: Layer.succeed(

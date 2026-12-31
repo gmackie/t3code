@@ -8,6 +8,7 @@ import {
 import { RelayProtectedError } from "@t3tools/contracts/relay";
 import { hostKeyThumbprint, maskHostRequestAddress } from "@t3tools/shared/hostRequest";
 import { normalizeRelayIssuer, RELAY_HOST_REQUEST_TYP } from "@t3tools/shared/relayJwt";
+import { relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -216,7 +217,7 @@ const signHostProof = Effect.fn("cloud.host_enrollment.sign_proof")(function* (
       typ: RELAY_HOST_REQUEST_TYP,
       payload: {
         iss: `t3-env:${environmentId}`,
-        aud: normalizeRelayIssuer(relayUrl),
+        aud: relayIdentityOrigin(normalizeRelayIssuer(relayUrl)),
         sub: environmentId,
         jti: yield* random.uuidV4(),
         iat: now,

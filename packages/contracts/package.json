@@ -10,6 +10,7 @@
     "./bobCoordination": "./src/bobCoordination.ts",
     "./settings": "./src/settings.ts",
     "./relay": "./src/relay.ts",
+    "./historyMirror": "./src/historyMirror.ts",
     "./relayTransport": {
       "types": "./src/relayTransport.ts",
       "import": "./src/relayTransport.ts"
@@ -118,7 +119,6 @@
     "./orchestrationV2ShellWire": "./src/orchestrationV2ShellWire.ts",
     "./routing": "./src/routing.ts",
     "./threadTags": "./src/threadTags.ts",
-    "./historyMirror": "./src/historyMirror.ts",
     "./forgeGraphSignIn": "./src/forgeGraphSignIn.ts",
     "./unityCommand": "./src/unityCommand.ts",
     "./mcpPlugin": "./src/mcpPlugin.ts",

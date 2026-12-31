@@ -21,6 +21,21 @@ describe("portal tool disclosure", () => {
     ]);
   });
 
+  it("shows new and changed tools as off and first, so turning one on names what was read", () => {
+    const waiting = {
+      ...connection,
+      newTools: ["send"],
+      changedTools: ["find"],
+      pausedTools: [],
+      digests: { find: "sha256:a", send: "sha256:b" },
+    };
+    expect(portalTools({ canManageTools: true }, waiting)).toMatchObject([
+      { name: "find", availability: "changed", enabled: false, digest: "sha256:a" },
+      { name: "send", availability: "new", enabled: false, digest: "sha256:b" },
+      { name: "delete", availability: "restricted", enabled: true },
+    ]);
+  });
+
   it("never offers a tool change for a read-only grant, disabled connection or older portal", () => {
     const { pausedTools: _, ...legacy } = connection;
     const admin = { canManageTools: true };

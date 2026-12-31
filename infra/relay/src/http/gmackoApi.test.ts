@@ -20,6 +20,7 @@ import * as RelayDb from "../db.ts";
 import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as EnvironmentPublishSignatures from "../environments/EnvironmentPublishSignatures.ts";
+import * as HistoryMirrors from "../historyMirror/HistoryMirrors.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
 import { PortalGrant, PortalGrantError } from "../portal/PortalGrant.ts";
 import * as RelayHttpApi from "./Api.ts";
@@ -106,6 +107,7 @@ it.effect("reports the serving version on every machine portal reply, as health 
           Layer.mock(AgentActivityPublisher.AgentActivityPublishRateLimiter, {}),
           Layer.mock(EnvironmentPublishSignatures.EnvironmentPublishSignatures, {}),
           Layer.mock(HeldHooks.HeldHooks, {}),
+          Layer.mock(HistoryMirrors.HistoryMirrors, {}),
         ]),
         Layer.provide(HttpServer.layerServices),
       ),

@@ -34,6 +34,8 @@ it.effect(
     const scopes = new Set<AuthEnvironmentScope>(["orchestration:read"]);
     const calls: Array<{ owner: string; key: string | undefined }> = [];
     let fail = false;
+    const absent = () =>
+      Effect.fail(new BobCoordinationError({ status: 404, code: "NotFound", message: "Absent" }));
     const routes = HttpApiBuilder.layer(ExecutionTestApi).pipe(
       Layer.provide(ExecutionHttp.layer),
       Layer.provide(
@@ -50,6 +52,15 @@ it.effect(
       ),
       Layer.provide(
         Layer.succeed(Admission.ExecutionAdmission, {
+          profile: absent,
+          control: absent,
+          bundle: absent,
+          find: absent,
+          storeId: "store",
+          status: () =>
+            Effect.fail(
+              new BobCoordinationError({ status: 404, code: "NotFound", message: "Absent" }),
+            ),
           capabilities: Effect.succeed({
             contractVersion: "1",
             operations: [],
@@ -82,7 +93,6 @@ it.effect(
                     thread: { environmentId: "mini", projectId: "project", threadId: "thread" },
                   });
             }),
-          find: () => Effect.die("Unused lookup"),
         }),
       ),
       Layer.provide(
@@ -108,7 +118,30 @@ it.effect(
               );
             expect((await post("/api/v1/execution/requests", "{}")).status).toBe(403);
             expect(calls).toEqual([]);
+            const missing = await post("/api/v1/execution/requests/status", "{}");
+            expect(missing.status).toBe(404);
+            expect(missing.headers.get("x-bob-store-id")).toBe("store");
+            expect((await post("/api/v1/execution/requests/control", "{}")).status).toBe(403);
+            expect((await post("/api/v1/execution/profiles/query", "{}")).status).toBe(403);
             scopes.add("orchestration:operate");
+            for (const path of [
+              "requests",
+              "requests/query",
+              "requests/control",
+              "requests/status",
+              "requests/bundle",
+              "profiles/query",
+            ]) {
+              const stale = await web.handler(
+                new Request("http://localhost/api/v1/execution/" + path, {
+                  method: "POST",
+                  headers: { "content-type": "application/json", "x-bob-store-id": "old" },
+                  body: "{}",
+                }),
+              );
+              expect(stale.status).toBe(409);
+              expect(await stale.json()).toMatchObject({ code: "StoreMismatch" });
+            }
             expect((await post("/api/v1/execution/requests", "{")).status).toBe(400);
             expect(
               (await post("/api/v1/coordination/capabilities/query", '{"contractVersion":"wrong"}'))

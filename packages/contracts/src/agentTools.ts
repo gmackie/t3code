@@ -291,12 +291,16 @@ const portalTool = Schema.String.check(Schema.isPattern(/^[\w.-]{1,128}$/u));
 const portalTools = Schema.Array(portalTool).check(Schema.isMaxLength(200));
 const portalField = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 const portalEntry = { id: portalId, label: portalField, enabled: Schema.Boolean };
+/** The version of a tool the person was shown. The portal leaves a tool off if it differs. */
+const portalDigest = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+const portalDigests = Schema.Record(portalTool, portalDigest).check(Schema.isMaxProperties(200));
 
 /** One tool on one portal connection, turned on or off. */
 export const GmackoPortalToolChange = Schema.Struct({
   id: portalId,
   tool: portalTool,
   enabled: Schema.Boolean,
+  digest: Schema.optionalKey(portalDigest),
 });
 export type GmackoPortalToolChange = typeof GmackoPortalToolChange.Type;
 
@@ -304,6 +308,8 @@ export type GmackoPortalToolChange = typeof GmackoPortalToolChange.Type;
 export const GmackoPortalConnectionChange = Schema.Struct({
   id: portalId,
   enabled: Schema.Boolean,
+  /** When turning on with reads only, the reads the person was shown. */
+  digests: Schema.optionalKey(portalDigests),
 });
 export type GmackoPortalConnectionChange = typeof GmackoPortalConnectionChange.Type;
 
@@ -336,6 +342,10 @@ export const GmackoPortalConnection = Schema.Struct({
   tools: portalTools,
   /** Managers see all reviewed tools, including paused ones. Others see only eligible tools. */
   pausedTools: Schema.optionalKey(portalTools),
+  /** Off until the person turns them on: never turned on, or changed since they were. */
+  newTools: Schema.optionalKey(portalTools),
+  changedTools: Schema.optionalKey(portalTools),
+  digests: Schema.optionalKey(portalDigests),
   /** Gatekeeper policy can limit availability even for tools the user has enabled. */
   eligibleTools: Schema.optionalKey(portalTools),
   effects: Schema.optionalKey(

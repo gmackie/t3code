@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type GmackoPortalInput, type GmackoPortalStatus } from "@t3tools/contracts/agentTools";
-import { portalTools } from "@t3tools/shared/gmackoPortalAdmin";
+import { portalReadDigests, portalTools } from "@t3tools/shared/gmackoPortalAdmin";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
@@ -182,15 +182,22 @@ function PortalControls({ endpoint, manage }: PortalAccess) {
                         label={gt`Enable connection`}
                         value={enabled}
                         disabled={busy}
-                        onValueChange={(next) =>
+                        onValueChange={(next) => {
+                          const digests = next ? portalReadDigests(connection) : undefined;
                           confirm(
-                            { endpoint, action: "connection", id, enabled: next },
+                            {
+                              endpoint,
+                              action: "connection",
+                              id,
+                              enabled: next,
+                              ...(digests ? { digests } : {}),
+                            },
                             label,
                             next
                               ? gt`Only reviewed reads start enabled. Paused tools stay paused.`
                               : gt`Authorized clients will lose access to this connection.`,
-                          )
-                        }
+                          );
+                        }}
                       />
                     ) : null}
                     <ConnectionTools
@@ -290,6 +297,8 @@ function ConnectionTools({
     restricted: gt`Restricted`,
     unknown: gt`Unknown`,
     available: gt`Available`,
+    new: gt`New, waiting for review`,
+    changed: gt`Changed, waiting for review`,
   };
   const { id } = connection;
   return portalTools(status, connection).map((tool) => {
@@ -307,12 +316,21 @@ function ConnectionTools({
         disabled={busy}
         onValueChange={(next) =>
           confirm(
-            { endpoint: status.endpoint, action: "tool", id, tool: tool.name, enabled: next },
+            {
+              endpoint: status.endpoint,
+              action: "tool",
+              id,
+              tool: tool.name,
+              enabled: next,
+              ...(next && tool.digest ? { digest: tool.digest } : {}),
+            },
             `${id}.${tool.name}`,
-            next
-              ? gt`${{ effect }}. Authorized clients can use this tool when permissions allow.`
-              : gt`This hides the tool and blocks calls from all clients on this account.`,
-            next && tool.effect !== "read",
+            !next
+              ? gt`This hides the tool and blocks calls from all clients on this account.`
+              : tool.review === "changed"
+                ? gt`${{ effect }}. This tool changed since you turned it on. Authorized clients can use it when permissions allow.`
+                : gt`${{ effect }}. Authorized clients can use this tool when permissions allow.`,
+            next && (tool.effect !== "read" || tool.review === "changed"),
           )
         }
       />

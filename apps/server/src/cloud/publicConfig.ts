@@ -6,7 +6,7 @@ import {
 import * as Option from "effect/Option";
 import { clerkFrontendApiUrlFromPublishableKey } from "@t3tools/shared/relayAuth";
 import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
-import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { normalizeSecureRelayUrl, relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -258,7 +258,9 @@ export function makeCloudCliOAuthConfig({
       yield* Config.option(Config.NonEmptyString("T3CODE_OIDC_REDIRECT_URI")),
       () =>
         buildTimeOidcRedirectUri ||
-        (configuredRelay ? `${configuredRelay.replace(/\/$/u, "")}/oauth/callback` : ""),
+        (configuredRelay
+          ? `${relayIdentityOrigin(configuredRelay.replace(/\/$/u, ""))}/oauth/callback`
+          : ""),
     );
     if (!redirectUri.startsWith("https://")) {
       return yield* Effect.fail(

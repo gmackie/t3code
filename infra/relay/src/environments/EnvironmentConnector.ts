@@ -476,7 +476,7 @@ const make = Effect.gen(function* () {
       const result = validateManagedEndpoint({
         link: input.link,
         allocation: input.allocation,
-        baseDomain: settings.managedEndpointBaseDomain,
+        baseDomain: RelayConfiguration.tunnelBaseDomain(settings, input.allocation?.hostname),
       });
       if (Result.isSuccess(result)) {
         return result.success;

@@ -34,6 +34,7 @@ import { V5StackHeader } from "./V5StackHeader.ios";
 import type { AppNativeStackNavigationOptions } from "./StackHeader";
 import { NativeColumnContent } from "./NativeColumnContent.ios";
 import {
+  isFullscreenPage,
   isPresentedRoute,
   nativeStackPopAction,
   partitionStackPresentations,
@@ -199,7 +200,9 @@ export function V5CardStackView(
         {screens.routes.map((route, index) => {
           const descriptor = props.descriptors[route.key] ?? screens.descriptors[route.key];
           if (!descriptor) return null;
-          const options = slotScreenOptions(slot, route.key, descriptor.options);
+          const fullscreen = isFullscreenPage(route);
+          const slotOptions = slotScreenOptions(slot, route.key, descriptor.options);
+          const options = fullscreen ? { ...slotOptions, headerShown: false } : slotOptions;
           const attached = props.state.routes.some((current) => current.key === route.key);
           return (
             <Stack.Screen
@@ -209,7 +212,9 @@ export function V5CardStackView(
                 attached || screens.nativeCompletingPops.has(route.key) ? "attached" : "detached"
               }
               preventNativeDismiss={
-                preventedRoutes[route.key]?.preventRemove || options.gestureEnabled === false
+                preventedRoutes[route.key]?.preventRemove ||
+                options.gestureEnabled === false ||
+                fullscreen
               }
               onDismiss={removeDismissed}
               onNativeDismiss={nativeDismiss}
@@ -298,7 +303,10 @@ export function V5CardStackView(
                   <NativeColumnContent
                     backgroundColor={StyleSheet.flatten(options.contentStyle)?.backgroundColor}
                     insetHorizontally={
-                      (options as AppNativeStackNavigationOptions).nativeContentInsetHorizontally
+                      fullscreen
+                        ? false
+                        : (options as AppNativeStackNavigationOptions)
+                            .nativeContentInsetHorizontally
                     }
                   >
                     <NativeScrollEdgeEffectsContext value={options.scrollEdgeEffects}>

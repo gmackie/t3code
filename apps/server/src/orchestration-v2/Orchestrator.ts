@@ -1109,6 +1109,7 @@ function hasTitleSetBeforeFirstMessage(
 }
 
 function delegatedTasksStopEffect(command: {
+  readonly closeRecoveredInputs?: boolean;
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
   readonly reason?: string | undefined;
@@ -1119,6 +1120,7 @@ function delegatedTasksStopEffect(command: {
     threadId: command.threadId,
     request: {
       type: "delegated-tasks.stop",
+      ...(command.closeRecoveredInputs ? { closeRecoveredInputs: true } : {}),
       ...(command.reason === undefined ? {} : { reason: command.reason }),
     },
   };
@@ -17072,7 +17074,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* markStoppedRun({ ...input, thread, run });
       }
       if (run.status !== "queued") continue;
-      if (bufferedMessageIds.has(run.userMessageId)) {
+      if (
+        bufferedMessageIds.has(run.userMessageId) ||
+        (run.queueHeld &&
+          (yield* ThreadCommandExecutor.CloseRecoveredInputs)?.heldAnswerRunId === run.id)
+      ) {
         yield* dispatchQueuedRunCancel(
           {
             type: "queued-run.cancel",
@@ -18215,6 +18221,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const projection = { ...records, turnItems };
     if (projection.thread.deletedAt !== null) return undefined;
+    const closeRecoveredInputs = (yield* ThreadCommandExecutor.CloseRecoveredInputs) !== undefined;
+    if (closeRecoveredInputs) {
+      // Resolve detached cards in the same receipt as the durable subtree stop.
+      const { runtimeRequests } = yield* loadProjectionForCommand(command, ["runtimeRequests"], {
+        runtimeRequestStatuses: ["pending"],
+      });
+      for (const request of runtimeRequests) {
+        if (request.kind !== "user_input" || request.responseCapability.type !== "message")
+          continue;
+        yield* dispatchRuntimeRequestRespond(
+          {
+            type: "runtime-request.respond",
+            commandId: command.commandId,
+            threadId: command.threadId,
+            requestId: request.id,
+            decision: "cancel",
+          },
+          events,
+          effects,
+        );
+      }
+    }
     // Queued after the interrupt, since a thread's effects run in order.
     const stopDelegatedTasks =
       command.stopDelegatedTasks === false ||
@@ -18224,7 +18252,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (task.childThreadId !== null || task.remoteChild !== undefined),
       )
         ? Effect.void
-        : Ref.update(effects, (existing) => [...existing, delegatedTasksStopEffect(command)]);
+        : Ref.update(effects, (existing) => [
+            ...existing,
+            delegatedTasksStopEffect({ ...command, closeRecoveredInputs }),
+          ]);
     const latestRun = projection.runs.findLast((run) => run.status !== "queued");
     const target =
       projection.runs.findLast(
@@ -21057,6 +21088,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     if (Option.isSome(existingReceipt)) {
       return yield* replayCommandReceipt(command, existingReceipt.value);
+    }
+
+    const precondition = yield* ThreadCommandExecutor.CommandPrecondition;
+    if (precondition?.commandId === command.commandId) {
+      const threadId = commandThreadId(command);
+      const sequence = yield* eventSink
+        .latestSequence({ threadId })
+        .pipe(mapDispatchError(command));
+      if (
+        sequence !== precondition.expectedSequence ||
+        DateTime.toEpochMillis(yield* DateTime.now) >= precondition.expiresAtMillis
+      )
+        return yield* new OrchestratorCommandRejectedError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Command precondition is no longer current.",
+        });
     }
 
     // Recheck under the lock; the user may have raised modes since sender preflight.

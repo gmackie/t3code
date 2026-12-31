@@ -9,6 +9,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts/baseSchemas";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   OrchestratorMcpFailure,
@@ -996,18 +997,23 @@ const launchWorkspaceStrategy = Effect.fnUntraced(function* (input: {
   readonly local: boolean;
   readonly worktree: Option.Option<string>;
   readonly branch: Option.Option<string>;
+  readonly fromOrigin: boolean;
 }) {
   if (input.local) {
-    if (Option.isSome(input.worktree) || Option.isSome(input.branch)) {
+    if (Option.isSome(input.worktree) || Option.isSome(input.branch) || input.fromOrigin) {
       return yield* new ThreadUsageError({
-        detail: "--local can't be combined with --worktree or --branch.",
+        detail: input.fromOrigin
+          ? "--local can't be combined with --from-origin."
+          : "--local can't be combined with --worktree or --branch.",
       });
     }
     return { type: "root" as const };
   }
   if (Option.isNone(input.worktree)) {
-    if (Option.isSome(input.branch)) {
-      return yield* new ThreadUsageError({ detail: "--branch needs --worktree <base-ref>." });
+    if (Option.isSome(input.branch) || input.fromOrigin) {
+      return yield* new ThreadUsageError({
+        detail: `${input.fromOrigin ? "--from-origin" : "--branch"} needs --worktree <base-ref>.`,
+      });
     }
     // The server applies the project's default for new threads.
     return undefined;
@@ -1015,6 +1021,7 @@ const launchWorkspaceStrategy = Effect.fnUntraced(function* (input: {
   return {
     type: "worktree" as const,
     baseRef: input.worktree.value,
+    ...(input.fromOrigin ? { startFromOrigin: true } : {}),
     ...Option.match(input.branch, { onNone: () => ({}), onSome: (branch) => ({ branch }) }),
   };
 });
@@ -1216,6 +1223,14 @@ const threadStartCommand = Command.make("start", {
     Flag.withDescription("Run in the project folder, even when new threads default to a worktree."),
     Flag.withDefault(false),
   ),
+  fromOrigin: Flag.Boolean("from-origin").pipe(
+    Flag.withDescription("Fetch the worktree's base branch from its remote first."),
+    Flag.withDefault(false),
+  ),
+  mode: Flag.Literals("mode", RuntimeMode.literals).pipe(
+    Flag.withDescription("Permission mode. Defaults to the project's default mode."),
+    Flag.optional,
+  ),
   outputSchema: outputSchemaFlag,
   wait: waitFlag,
   json: jsonFlag,
@@ -1245,6 +1260,7 @@ const threadStartCommand = Command.make("start", {
               ...output,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               ...(modelSelection === undefined ? {} : { modelSelection }),
+              ...(Option.isSome(flags.mode) ? { runtimeMode: flags.mode.value } : {}),
             },
             ThreadLaunchResult,
           );

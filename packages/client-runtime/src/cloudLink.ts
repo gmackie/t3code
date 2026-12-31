@@ -16,6 +16,7 @@ import type {
   RelayEnvironmentLinkResponse,
   RelayManagedEndpointProviderKind,
 } from "@t3tools/contracts/relay";
+import { relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -402,7 +403,7 @@ const linkEnvironmentToCloud = Effect.fn("linkEnvironment.linkEnvironmentToCloud
           headers,
           payload: {
             challenge: challenge.challenge,
-            relayIssuer: relayUrl,
+            relayIssuer: relayIdentityOrigin(relayUrl),
             endpoint: { ...endpoint, providerKind },
             origin: endpointOrigin(endpoint.httpBaseUrl),
           },

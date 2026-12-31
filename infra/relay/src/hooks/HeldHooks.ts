@@ -70,7 +70,7 @@ const make = Effect.gen(function* () {
     const result = validateManagedEndpoint({
       link,
       allocation,
-      baseDomain: settings.managedEndpointBaseDomain,
+      baseDomain: RelayConfiguration.tunnelBaseDomain(settings, allocation.hostname),
     });
     if (Result.isFailure(result)) return null;
     return {

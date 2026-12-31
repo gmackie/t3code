@@ -16,3 +16,8 @@ export class HookInboxObject extends makeDurableObjectBridge(
   // @ts-expect-error Alchemy beta.85 accepts layers in makeEntrypointLayer but declares only effects here.
   meta,
 )("HookInboxObject") {}
+export class HistoryMirrorObject extends makeDurableObjectBridge(
+  DurableObject,
+  // @ts-expect-error Alchemy beta.85 accepts layers in makeEntrypointLayer but declares only effects here.
+  meta,
+)("HistoryMirrorObject") {}

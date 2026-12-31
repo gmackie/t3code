@@ -164,6 +164,22 @@ const sameSessionExceptExtensionStatuses = (
     { ...a, extensionStatuses: undefined, updatedAt: b.updatedAt },
     { ...b, extensionStatuses: undefined },
   );
+
+function withPromptSuggestion(
+  current: ReadonlyMap<ThreadId, NonNullable<OrchestrationV2PromptSuggestion>>,
+  threadId: ThreadId,
+  suggestion: OrchestrationV2PromptSuggestion,
+) {
+  const next = new Map(current);
+  next.delete(threadId);
+  if (suggestion === null) return next;
+  next.set(threadId, suggestion);
+  for (const oldest of next.keys()) {
+    if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
+    next.delete(oldest);
+  }
+  return next;
+}
 const WORKING_RUN_STATUSES: ReadonlyArray<OrchestrationV2Run["status"]> = [
   "preparing",
   "starting",
@@ -421,6 +437,11 @@ export interface ProviderSessionManagerV2Shape {
     readonly modelSelection: ModelSelection;
     readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
   }) => Effect.Effect<void>;
+  /** Stores a prediction made outside the provider, unless the provider already sent one for the run. */
+  readonly offerPromptSuggestion: (
+    threadId: ThreadId,
+    suggestion: NonNullable<OrchestrationV2PromptSuggestion>,
+  ) => Effect.Effect<void>;
   /** The thread's latest predicted next prompt, then each replacement. */
   readonly subscribePromptSuggestion: (
     threadId: ThreadId,
@@ -4442,20 +4463,15 @@ export const layerWithOptions = (
               entry.backgroundTaskRuns.remember(nativeEvent.providerThread);
             }
             if (nativeEvent.type === "prompt_suggestion.updated") {
-              return SubscriptionRef.update(promptSuggestionStore, (current) => {
-                const next = new Map(current);
-                next.delete(nativeEvent.threadId);
-                if (nativeEvent.text === "") return next;
-                next.set(nativeEvent.threadId, {
-                  runId: nativeEvent.runId,
-                  text: nativeEvent.text,
-                });
-                for (const threadId of next.keys()) {
-                  if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
-                  next.delete(threadId);
-                }
-                return next;
-              });
+              return SubscriptionRef.update(promptSuggestionStore, (current) =>
+                withPromptSuggestion(
+                  current,
+                  nativeEvent.threadId,
+                  nativeEvent.text === ""
+                    ? null
+                    : { runId: nativeEvent.runId, text: nativeEvent.text },
+                ),
+              );
             }
             const tracked = retryStalls.track(nativeEvent);
             const event = tracked.event;
@@ -5412,6 +5428,14 @@ export const layerWithOptions = (
               loadedProviderThreadKeyByThread,
             });
           }),
+        offerPromptSuggestion: Effect.fn("ProviderSessionManager.offerPromptSuggestion")(
+          (threadId, suggestion) =>
+            SubscriptionRef.update(promptSuggestionStore, (current) =>
+              current.get(threadId)?.runId === suggestion.runId
+                ? current
+                : withPromptSuggestion(current, threadId, suggestion),
+            ),
+        ),
         // Stored suggestions can outlive a deleted thread, so check the thread before serving one.
         subscribePromptSuggestion: (threadId) =>
           SubscriptionRef.changes(promptSuggestionStore).pipe(

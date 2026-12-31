@@ -56,6 +56,8 @@ Choose a default in **Settings → Threads** on web or desktop. A project's avai
 
 Use Tab or Right Arrow to accept a suggested prompt (space on mobile) or Escape to dismiss. Suggestions use your plan. Disable **Settings → Threads → Suggest next prompt** to stop requests.
 
+When you open an idle thread that has no suggestion, T3 Code generates one with your text generation model. This works with any agent and usually takes a few seconds. While a thread stays open, turns started by other agents or background work don't generate more until you send a message or reopen it. Clef 2 doesn't rank these suggestions.
+
 To rank suggestions, open **Settings → Labs → Rank suggestions with Clef 2**. Choose **Set up Workers AI** beside each server you want to use. Enter your [Cloudflare account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) and an [API token](https://dash.cloudflare.com/profile/api-tokens) with Workers AI access for that account. Save, then turn on ranking. Keep **Suggest next prompt** on.
 
 Everyone using that server shares its Workers AI credentials. **Manage Workers AI** lets you replace or remove them without restarting. Saved credentials take precedence over `T3CODE_CLEF_ACCOUNT_ID` and `T3CODE_CLEF_API_TOKEN` in the server's startup environment. Removing saved credentials restores the startup pair if present. Otherwise, removal turns ranking off.

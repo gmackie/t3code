@@ -83,7 +83,9 @@ export function portalUpdate(
       id: input.id,
       ...(input.action === "revoke" ? {} : { enabled: input.enabled }),
       ...(input.action === "tool" ? { tool: input.tool } : {}),
+      ...(input.action === "tool" && input.enabled && input.digest ? { digest: input.digest } : {}),
       ...(startWithReads ? { startWithReads: true } : {}),
+      ...(startWithReads && input.digests ? { digests: input.digests } : {}),
     },
   };
 }
@@ -112,31 +114,62 @@ export function portalTools(
   connection: GmackoPortalConnection,
 ) {
   const paused = new Set(connection.pausedTools);
+  const added = new Set(connection.newTools);
+  const changed = new Set(connection.changedTools);
   const eligible = connection.eligibleTools && new Set(connection.eligibleTools);
   const canChange =
     canManageTools === true && connection.enabled && connection.pausedTools !== undefined;
-  return connection.tools.map((name) => {
+  const tools = connection.tools.map((name) => {
     const isPaused = paused.has(name);
+    // A paused tool keeps this, so resuming it can warn that it changed.
+    const review = changed.has(name) ? "changed" : added.has(name) ? "new" : undefined;
+    const off = isPaused || review !== undefined;
+    const digest = portalEntryValue(connection.digests, name);
     const availability = !connection.enabled
       ? "disabled"
       : isPaused
         ? "paused"
-        : gatekeeper?.reviewRequired ||
-            gatekeeper?.connected === false ||
-            (eligible && !eligible.has(name))
-          ? "restricted"
-          : !eligible && gatekeeper
-            ? "unknown"
-            : "available";
+        : (review ??
+          (gatekeeper?.reviewRequired ||
+          gatekeeper?.connected === false ||
+          (eligible && !eligible.has(name))
+            ? "restricted"
+            : !eligible && gatekeeper
+              ? "unknown"
+              : "available"));
     return {
       name,
       availability,
-      effect:
-        connection.effects && Object.hasOwn(connection.effects, name)
-          ? connection.effects[name]
-          : undefined,
+      effect: portalEntryValue(connection.effects, name),
       // Only the explicit pause list authorizes a pause/resume control, even on older servers.
-      enabled: canChange && (!isPaused || canEnableTool(connection.id, name)) ? !isPaused : null,
+      enabled: canChange && (!off || canEnableTool(connection.id, name)) ? !off : null,
+      ...(review ? { review } : {}),
+      ...(digest ? { digest } : {}),
     } as const;
   });
+  const waiting = tools.filter((tool) => isWaitingForReview(tool.availability));
+  return [...waiting, ...tools.filter((tool) => !isWaitingForReview(tool.availability))];
+}
+
+function isWaitingForReview(availability: string) {
+  return availability === "new" || availability === "changed";
+}
+
+function portalEntryValue<A>(record: Readonly<Record<string, A>> | undefined, name: string) {
+  return record && Object.hasOwn(record, name) ? record[name] : undefined;
+}
+
+/** The reads on screen, which are all that turning a connection on may enable. */
+export function portalReadDigests(connection: GmackoPortalConnection) {
+  const paused = new Set(connection.pausedTools);
+  const { digests } = connection;
+  if (!digests) return undefined;
+  return Object.fromEntries(
+    connection.tools.flatMap((name) => {
+      const digest = portalEntryValue(digests, name);
+      return digest && !paused.has(name) && portalEntryValue(connection.effects, name) === "read"
+        ? [[name, digest] as const]
+        : [];
+    }),
+  );
 }

@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import { relayIdentityOrigin } from "@t3tools/shared/relayUrl";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Schema from "effect/Schema";
@@ -285,7 +286,7 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
         headers,
         payload: {
           challenge: challenge.challenge,
-          relayIssuer: relayUrl,
+          relayIssuer: relayIdentityOrigin(relayUrl),
           endpoint: { httpBaseUrl, wsBaseUrl, providerKind: PUBLISH_ONLY_PROVIDER_KIND },
           origin: endpointOrigin(httpBaseUrl),
         },

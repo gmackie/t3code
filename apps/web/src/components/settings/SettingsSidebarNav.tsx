@@ -45,6 +45,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages, part, plural } from "gt-react";
 
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { isOidcCloudConfig } from "../../cloud/publicConfig";
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { updateClientSettings } from "../../hooks/useSettings";
@@ -580,7 +581,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
           </div>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="max-md:hidden">
+      <SidebarFooter className={isOidcCloudConfig() ? undefined : "max-md:hidden"}>
         <Suspense fallback={null}>
           <T3ConnectSidebarSignIn />
         </Suspense>

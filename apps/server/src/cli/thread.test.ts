@@ -952,10 +952,12 @@ it.effect("start --local asks for the project folder and rejects worktree flags"
     yield* start();
     yield* start("--local");
     yield* start("--worktree", "main", "--branch", "fix");
+    yield* start("--worktree", "main", "--from-origin");
     const launched = [
       undefined,
       { type: "root" },
       { type: "worktree", baseRef: "main", branch: "fix" },
+      { type: "worktree", baseRef: "main", startFromOrigin: true },
     ];
     assert.deepStrictEqual(strategies, launched);
 
@@ -966,6 +968,10 @@ it.effect("start --local asks for the project folder and rejects worktree flags"
       const error = yield* Effect.flip(start("--local", ...flags));
       assert.strictEqual(error.message, "--local can't be combined with --worktree or --branch.");
     }
+    const incompatible = yield* Effect.flip(start("--local", "--from-origin"));
+    assert.strictEqual(incompatible.message, "--local can't be combined with --from-origin.");
+    const withoutWorktree = yield* Effect.flip(start("--from-origin"));
+    assert.strictEqual(withoutWorktree.message, "--from-origin needs --worktree <base-ref>.");
     assert.deepStrictEqual(strategies, launched);
   }).pipe(
     Effect.scoped,

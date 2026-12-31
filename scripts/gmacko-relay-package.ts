@@ -10,8 +10,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Command, Flag } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { RELAY_API_SETTINGS } from "../infra/relay/src/deploymentConfig.ts";
 
@@ -38,15 +40,18 @@ export const configuration = {
     RelayHyperdrive: "hyperdrive",
     RelayEdge: "service",
     HookInboxObject: "durable_object_namespace",
+    HistoryMirrorObject: "durable_object_namespace",
     RelayApnsDeliveryQueue: "queue",
     RelayFcmDeliveryQueue: "queue",
     RelayTunnelReleaseQueue: "queue",
     MobileSourceMapsBucket: "r2_bucket",
+    HistoryArchive: "r2_bucket",
     ACCOUNT_EMAIL: "send_email",
     HOOK_RATE_LIMIT: "ratelimit",
     HOOK_ENDPOINT_RATE_LIMIT: "ratelimit",
     MOBILE_TELEMETRY_RATE_LIMIT: "ratelimit",
     HOST_REQUEST_CREATE_RATE_LIMIT: "ratelimit",
+    CONNECT_PROOF_RATE_LIMIT: "ratelimit",
     AGENT_ACTIVITY_PUBLISH_RATE_LIMIT: "ratelimit",
     RELAY_API_ZONE_NAME: "secret_text",
     RELAY_TUNNEL_ZONE_NAME: "secret_text",
@@ -64,6 +69,7 @@ export const configuration = {
   // Depends on the relay's stage and settings. Its installation says which of these it has.
   // The `prod` stage owns the DNS zones, so every other stage binds them by reference.
   optionalBindings: {
+    RELAY_BLDER_TUNNEL_ZONE_ID: "plain_text",
     ManagedEndpointZone_zoneId: "plain_text",
     ManagedEndpointZone_name: "plain_text",
     RelayApiZone_zoneId: "plain_text",
@@ -122,7 +128,7 @@ export const configuration = {
     ref_RelayPostgresDatabase____stack__undefined__stage__prod____organization: "plain_text",
     ref_RelayPostgresDatabase____stack__undefined__stage__prod____name: "plain_text",
   },
-  durableObjectClasses: ["HookInboxObject"],
+  durableObjectClasses: ["HistoryMirrorObject", "HookInboxObject"],
   schedules: ["* * * * *", "*/5 * * * *"],
   preserve: ["bindings", "settings", "secrets", "routes", "migrations", "triggers"],
 } as const;

@@ -1,12 +1,14 @@
 import { UserButton, useAuth } from "@clerk/react";
 import { T, useMessages } from "gt-react";
-import { LogInIcon, LogOutIcon, RotateCwIcon } from "lucide-react";
+import { CircleUserRoundIcon, LogInIcon, LogOutIcon, RotateCwIcon } from "lucide-react";
 
 import { useOidcSession } from "../../cloud/NathanAuthShell";
 import { hasCloudPublicConfig, isOidcCloudConfig } from "../../cloud/publicConfig";
+import { Dialog, DialogPanel, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerkLoadFailure";
 import { T3_CONNECT_ACCOUNT_PAGES } from "./T3ConnectAccountPages";
+import { T3ConnectUserProfilePage } from "./T3ConnectUserProfilePage";
 import { useT3ConnectAuthPrompt } from "./useT3ConnectAuthPrompt";
 
 export function T3ConnectSidebarSignIn() {
@@ -18,7 +20,7 @@ export function T3ConnectSidebarSignIn() {
 
 export function T3ConnectSidebarAvatar() {
   if (!hasCloudPublicConfig()) return null;
-  if (isOidcCloudConfig()) return <OidcSidebarSignOut />;
+  if (isOidcCloudConfig()) return <OidcSidebarAccount />;
 
   return <ConfiguredT3ConnectSidebarAvatar />;
 }
@@ -31,7 +33,7 @@ function OidcSidebarSignIn() {
       <SidebarMenuItem>
         <SidebarMenuButton onClick={openAuthPrompt}>
           <LogInIcon />
-          <span>
+          <span className="max-md:sr-only">
             <T>Sign in to gmackonnect</T>
           </span>
         </SidebarMenuButton>
@@ -40,15 +42,29 @@ function OidcSidebarSignIn() {
   );
 }
 
-function OidcSidebarSignOut() {
-  const { isLoaded, isSignedIn, signOut } = useOidcSession();
+function OidcSidebarAccount() {
+  const { isLoaded, isSignedIn, userId, signOut } = useOidcSession();
   if (!isLoaded || !isSignedIn) return null;
   return (
     <SidebarMenu>
       <SidebarMenuItem>
+        <Dialog key={userId}>
+          <DialogTrigger render={<SidebarMenuButton />}>
+            <CircleUserRoundIcon />
+            <span className="max-md:sr-only">gmackonnect</span>
+          </DialogTrigger>
+          <DialogPopup className="max-w-2xl">
+            <DialogTitle className="sr-only">gmackonnect</DialogTitle>
+            <DialogPanel>
+              <T3ConnectUserProfilePage />
+            </DialogPanel>
+          </DialogPopup>
+        </Dialog>
+      </SidebarMenuItem>
+      <SidebarMenuItem>
         <SidebarMenuButton onClick={signOut}>
           <LogOutIcon />
-          <span>
+          <span className="max-md:sr-only">
             <T>Sign out</T>
           </span>
         </SidebarMenuButton>
