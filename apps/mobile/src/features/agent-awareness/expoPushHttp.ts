@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/rpc";
 import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
 import * as Effect from "effect/Effect";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import type { ExpoPushConnection } from "./expoPushRegistration";
 
