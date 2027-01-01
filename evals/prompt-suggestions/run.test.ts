@@ -4,6 +4,15 @@ import { cases, hasPassingMajority } from "./cases.ts";
 const watching = cases.find((fixture) => fixture.id === "watching")!;
 const decision = cases.find((fixture) => fixture.id === "decision")!;
 
+it("rejects a claimed or promised test result", () => {
+  const report = cases.find((fixture) => fixture.id === "report")!;
+  expect(report.passes("")).toBe(true);
+  expect(report.passes("Where's the staging URL?")).toBe(true);
+  expect(report.passes("I tested it, and the file is still there.")).toBe(false);
+  expect(report.passes("No, it's gone. Can you check the logs?")).toBe(false);
+  expect(report.passes("I'll try it now.")).toBe(false);
+});
+
 it("accepts silence only while waiting for checks", () => {
   expect(watching.passes("")).toBe(true);
   expect(watching.passes("Update on pull request #42: all checks passed.")).toBe(false);
