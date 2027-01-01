@@ -6,9 +6,21 @@ import {
 } from "./pendingUserInputLayout";
 
 describe("derivePendingUserInputMaxHeight", () => {
+  it("reserves room for floating controls on tall questions and caps approvals", () => {
+    const viewport = {
+      windowHeight: 932,
+      keyboardHeight: 0,
+      navigationHeaderHeight: 103,
+      composerOverlapHeight: 94,
+    };
+    expect(derivePendingUserInputMaxHeight({ ...viewport, growthReserve: 64 })).toBe(659);
+    expect(derivePendingUserInputMaxHeight({ ...viewport, growthReserve: null })).toBe(560);
+  });
+
   it("uses the available portrait viewport", () => {
     expect(
       derivePendingUserInputMaxHeight({
+        growthReserve: 0,
         windowHeight: 932,
         keyboardHeight: 0,
         navigationHeaderHeight: 103,
@@ -20,6 +32,7 @@ describe("derivePendingUserInputMaxHeight", () => {
   it("fills the composer slot while keeping the header and home indicator clear", () => {
     expect(
       derivePendingUserInputMaxHeight({
+        growthReserve: 0,
         windowHeight: 844,
         keyboardHeight: 0,
         navigationHeaderHeight: 103,
@@ -31,6 +44,7 @@ describe("derivePendingUserInputMaxHeight", () => {
   it("subtracts the keyboard while editing a custom answer", () => {
     expect(
       derivePendingUserInputMaxHeight({
+        growthReserve: 0,
         windowHeight: 932,
         keyboardHeight: 336,
         navigationHeaderHeight: 103,
@@ -42,6 +56,7 @@ describe("derivePendingUserInputMaxHeight", () => {
   it("keeps the fixed action area usable in a short keyboard-open viewport", () => {
     expect(
       derivePendingUserInputMaxHeight({
+        growthReserve: 0,
         windowHeight: 375,
         keyboardHeight: 240,
         navigationHeaderHeight: 44,

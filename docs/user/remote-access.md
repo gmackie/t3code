@@ -55,6 +55,22 @@ Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://ta
 - **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**. In WSL-only mode, sign in to Tailscale on Windows and keep WSL localhost forwarding enabled.
 - **CLI**: Run `t3 serve --tailscale-serve` or `t3 pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
 
+### Your own HTTPS endpoint
+
+If you already publish the server through your own tunnel or reverse proxy, such
+as a Cloudflare Tunnel hostname, pair through that address:
+
+```bash
+t3 pair --external-url https://t3.example.com
+```
+
+The endpoint must forward the whole origin, including WebSockets, to this server
+at the root path. T3 Code checks that the address reaches this server and stops if it
+reaches a different one. If it cannot check, for example because a sign-in gate
+answers first, it still prints the link with a note. The connecting app must be
+able to reach the server through that address directly; apps cannot yet sign in
+through a gate such as Cloudflare Access.
+
 ### Balance new threads across machines
 
 On web and desktop with 2+ connected machines, enable **Settings → Environments → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.
@@ -115,18 +131,6 @@ Enable **Settings → Labs → Guest links** and T3 Connect on the online host. 
 
 For GMACKO builds, pair directly and enable **Device Notifications** on the phone; gmackonnect sign-in is optional. Each environment sends Expo push alerts independently. See [Mobile notifications](./mobile-notifications.md) for Live Activities, setup and troubleshooting.
 
-### Your own HTTPS endpoint
+If an environment publishes activity through Connect and you're using T3 Code on a computer, your phone waits up to two minutes to alert you about a finished turn. Reading the thread on any device first skips the alert. Approvals, questions and failures always alert right away. To alert for finished turns right away too, turn off **Hold phone alerts while you're at your computer** in **Settings → General** on a computer or **Settings → Notifications** on the phone. It applies to every connected environment that publishes activity, and appears after you reconnect to one that just started publishing.
 
-If you already publish the server through your own tunnel or reverse proxy, such
-as a Cloudflare Tunnel hostname, pair through that address:
-
-```bash
-t3 pair --external-url https://t3.example.com
-```
-
-The endpoint must forward the whole origin, including WebSockets, to this server
-at the root path. T3 Code checks that the address reaches this server and stops if it
-reaches a different one. If it cannot check, for example because a sign-in gate
-answers first, it still prints the link with a note. The connecting app must be
-able to reach the server through that address directly; apps cannot yet sign in
-through a gate such as Cloudflare Access.
+Ordinary alerts are muted in the foreground. Android needs Google Play services. Reopen after a force-stop and check system **Agent alerts**. Enable **Live Activity Updates** on iOS, **Agent Live Updates** on Android 16+ or **Ongoing Agent Activity** on older Android.

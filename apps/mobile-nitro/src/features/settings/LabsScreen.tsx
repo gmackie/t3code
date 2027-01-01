@@ -34,12 +34,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirmAlert, prompt, promptSecrets } from "../../ui/uikit.ts";
-import {
-  hiddenSettingInUse,
-  hiddenSettingsTitle,
-  hiddenSettingsVisible,
-} from "@t3tools/client-runtime/hidden-settings";
-import { ActionRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { type SettingsTarget, useSettingsScopeFilter } from "./EnvironmentPicker.tsx";
 import { parseWorkflowSkippedRunsKept } from "./scopedServerSettings.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
@@ -110,7 +105,6 @@ export function LabsScreen() {
   return (
     <SettingsPage>
       {preferencesLoaded && !noticeDismissed ? <LabsNotice key="labs-notice" /> : null}
-      <HiddenSettingsSection key="hidden" />
       <GroupedSection
         key="sidebar"
         title={m(msg("Sidebar"))}
@@ -237,6 +231,7 @@ export function LabsScreen() {
           <GroupedRow title={m(msg("All environments"))} onPress={selectAll} />
         </GroupedSection>
       ) : null}
+      <ReallyEarlySection key="really-early" />
     </SettingsPage>
   );
 }
@@ -348,6 +343,26 @@ function ClefSettings({ environment }: { readonly environment: SettingsTarget })
           onPress={() => void remove()}
         />
       ) : null}
+    </GroupedSection>
+  );
+}
+
+function ReallyEarlySection() {
+  const m = useMessages();
+  const foldBackgroundUpdates = useAtomValue(
+    preferencesAtom,
+    (prefs) => prefs.foldBackgroundUpdates,
+  );
+  return (
+    <GroupedSection
+      title={m(msg("REALLY EARLY BE WARNED"))}
+      footer={m(msg("Collapse short subagent and PR updates once a newer reply arrives."))}
+    >
+      <ToggleRow
+        title={m(msg("Fold background updates"))}
+        value={foldBackgroundUpdates}
+        onChange={(value) => void savePreferences({ foldBackgroundUpdates: value })}
+      />
     </GroupedSection>
   );
 }
@@ -480,31 +495,6 @@ function WorkflowRetention({ environment }: { readonly environment: SettingsTarg
           }
         />
       ) : null}
-    </GroupedSection>
-  );
-}
-
-function HiddenSettingsSection() {
-  const m = useMessages();
-  const preferences = useAtomValue(preferencesAtom);
-  if (!hiddenSettingsVisible(preferences)) return null;
-  return (
-    <GroupedSection
-      title={m(hiddenSettingsTitle)}
-      footer={m(msg("Collapse short subagent and PR updates once a newer reply arrives."))}
-    >
-      <ToggleRow
-        title={m(msg("Fold background updates"))}
-        value={preferences.foldBackgroundUpdates}
-        onChange={(foldBackgroundUpdates) => void savePreferences({ foldBackgroundUpdates })}
-      />
-      {hiddenSettingInUse(preferences) ? null : (
-        <ActionRow
-          icon="eye.slash"
-          title={m(msg("Hide again"))}
-          onPress={() => void savePreferences({ hiddenSettingsUnlocked: false })}
-        />
-      )}
     </GroupedSection>
   );
 }
