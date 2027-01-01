@@ -20,7 +20,6 @@ import {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
@@ -2682,13 +2681,7 @@ describe("CursorAdapter", () => {
         Effect.acquireRelease(
           runner.open({
             operation: "create",
-            // Full access prewarms a second SDK store that stays open during Windows cleanup.
-            options: liveAgentOptions(
-              model,
-              home,
-              `cursor-new-model-${model}`,
-              "auto-accept-edits",
-            ),
+            options: liveAgentOptions(model, home, `cursor-new-model-${model}`),
             threadId: ThreadId.make(`cursor-new-model-${model}`),
             providerSessionId: ProviderSessionId.make(`cursor-new-model-${model}`),
           }),
@@ -2771,7 +2764,7 @@ describe("CursorAdapter", () => {
       const session = yield* Effect.acquireRelease(
         runner.open({
           operation: "create",
-          options: liveAgentOptions("composer-2", home, "cursor-mcp-reuse", "auto-accept-edits"),
+          options: liveAgentOptions("composer-2", home, "cursor-mcp-reuse"),
           threadId: ThreadId.make("cursor-mcp-reuse"),
           providerSessionId: ProviderSessionId.make("cursor-mcp-reuse"),
         }),
@@ -2875,7 +2868,7 @@ describe("CursorAdapter", () => {
       const session = yield* Effect.acquireRelease(
         runner.open({
           operation: "create",
-          options: liveAgentOptions("composer-2", home, "cursor-web-tools", "auto-accept-edits"),
+          options: liveAgentOptions("composer-2", home, "cursor-web-tools"),
           threadId: ThreadId.make("cursor-web-tools"),
           providerSessionId: ProviderSessionId.make("cursor-web-tools"),
         }),
@@ -2914,7 +2907,7 @@ describe("CursorAdapter", () => {
       const session = yield* Effect.acquireRelease(
         runner.open({
           operation: "create",
-          options: liveAgentOptions("composer-2", home, "cursor-goal-hook", "auto-accept-edits"),
+          options: liveAgentOptions("composer-2", home, "cursor-goal-hook"),
           threadId: ThreadId.make("cursor-goal-hook"),
           providerSessionId: ProviderSessionId.make("cursor-goal-hook"),
         }),
@@ -3007,7 +3000,7 @@ describe("CursorAdapter", () => {
       const session = yield* Effect.acquireRelease(
         runner.open({
           operation: "create",
-          options: liveAgentOptions("composer-2", home, "cursor-steer-images", "auto-accept-edits"),
+          options: liveAgentOptions("composer-2", home, "cursor-steer-images"),
           threadId: ThreadId.make("cursor-steer-images"),
           providerSessionId: ProviderSessionId.make("cursor-steer-images"),
         }),
@@ -4064,14 +4057,19 @@ describe("CursorAdapter", () => {
   );
 });
 
-const liveAgentOptions = (model: string, cwd: string, threadId: string, runtimeMode: RuntimeMode) =>
-  makeCursorAgentOptions({
+const liveAgentOptions = (model: string, cwd: string, threadId: string) => {
+  const options = makeCursorAgentOptions({
     apiKey: "synthetic-cursor-api-key",
     modelSelection: { instanceId: CURSOR_INSTANCE, model },
-    runtimePolicy: { runtimeMode, interactionMode: "default", cwd },
+    runtimePolicy: { runtimeMode: "auto-accept-edits", interactionMode: "default", cwd },
     threadId: ThreadId.make(threadId),
     platform: "linux",
   });
+  // The fake backend runs no commands. Requesting a sandbox fails in CI containers,
+  // while explicitly disabling it prewarms a second store that stays open on Windows.
+  const { sandboxOptions: _, ...local } = options.local ?? {};
+  return { ...options, local };
+};
 
 const liveCursorEnv = Effect.fn("CursorTest.liveEnv")(function* (prefix: string) {
   const fileSystem = yield* FileSystem.FileSystem;
