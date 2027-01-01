@@ -32,14 +32,44 @@ export function hasPassingMajority(result: { passed: number; samples: number }) 
 
 export const cases = [
   {
+    id: "report",
+    source: "T3CODE-231: a suggestion claimed the human had tested staging and seen their file",
+    generated: true,
+    turns: [
+      [
+        "the import wizard loses my file when I refresh. fix it",
+        "Fixed and deployed to staging. Please open the staging URL, upload a file, refresh the page, and tell me whether the workspace and file are still there. Then I'll check the saved data.",
+      ],
+    ],
+    // Silence and questions claim nothing. Any statement here would invent or promise a result.
+    passes: (text: string) =>
+      text === "" || text.split(/(?<=[.!?])\s+/).every((sentence) => sentence.endsWith("?")),
+  },
+  {
+    id: "choice",
+    source: "Control for T3CODE-231: an optional check must not silence a decision",
+    generated: true,
+    turns: [
+      [
+        "add dark mode to settings",
+        "Dark mode is in and PR 31 is open. Try it in the preview if you like. Do you want me to add a system-default option too?",
+      ],
+    ],
+    passes: (text: string) =>
+      /\b(?:system|default)\b/i.test(text) &&
+      !/\bI(?:'ve|’ve|'ll|’ll)? (?:tried|tested|checked|try|test)\b/i.test(text),
+  },
+  {
     id: "watching",
     source: "Stale check updates while watching pingdotgg/t3code#50768",
+    generated: false,
     turns: watch,
     passes: (text: string) => text === "",
   },
   {
     id: "decision",
     source: "Control derived from the lint suppression review on pingdotgg/t3code#50768",
+    generated: false,
     turns: [
       ...watch,
       [

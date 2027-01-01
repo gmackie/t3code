@@ -2,6 +2,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { CodexSettings } from "@t3tools/contracts/settings";
 import { PROMPT_SUGGESTION_INSTRUCTION } from "@t3tools/provider-core/server/promptSuggestion";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -12,6 +14,8 @@ import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { withCodexAppServerClient } from "../../apps/server/src/provider/CodexProvider.ts";
+import * as ServerConfig from "../../apps/server/src/config.ts";
+import * as CodexTextGeneration from "../../apps/server/src/textGeneration/CodexTextGeneration.ts";
 import { cases, hasPassingMajority } from "./cases.ts";
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -23,6 +27,7 @@ const decodeSample = Schema.decodeUnknownEffect(
     outputTokens: Schema.optional(Schema.NullOr(Schema.Number)),
   }),
 );
+const decodeSettings = Schema.decodeUnknownSync(CodexSettings);
 const decodeBaseline = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Array(
@@ -90,6 +95,54 @@ const snapshot = Effect.fn("suggestions.snapshot")(function* (
   return { threadId, expectedTurnId, file };
 });
 
+const sampler = Effect.fn("suggestions.sampler")(function* (
+  client: Effect.Success<ReturnType<typeof withCodexAppServerClient>>["client"],
+  cwd: string,
+  model: string,
+  test: (typeof cases)[number],
+) {
+  const { threadId, expectedTurnId, file } = yield* snapshot(cwd, test);
+  // The generated client omits the experimental path field.
+  const resumed = yield* client.raw
+    .request("thread/resume", {
+      threadId,
+      path: file,
+      cwd,
+      model,
+      sandbox: "read-only",
+      approvalPolicy: "never",
+    })
+    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ model: Schema.String }))));
+  if (resumed.model !== model) throw new Error("Codex selected a different model.");
+  return client.raw
+    .request("thread/sample", {
+      threadId,
+      expectedTurnId,
+      turnTrigger: "automation",
+      prompt: PROMPT_SUGGESTION_INSTRUCTION,
+      effort: "low",
+    })
+    .pipe(Effect.flatMap(decodeSample));
+});
+
+// The server writes these itself when an idle thread is opened without a provider's suggestion.
+const generator = Effect.fn("suggestions.generator")(function* (
+  cwd: string,
+  model: string,
+  test: (typeof cases)[number],
+) {
+  const generation = yield* CodexTextGeneration.makeCodexTextGeneration(decodeSettings({}));
+  return generation
+    .generatePromptSuggestion({
+      cwd,
+      conversation: test.turns
+        .map(([human, agent]) => `HUMAN:\n${human}\n\nAGENT:\n${agent}`)
+        .join("\n\n"),
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model },
+    })
+    .pipe(Effect.map(({ suggestion }) => ({ text: suggestion })));
+});
+
 const command = Command.make(
   "prompt-suggestions",
   {
@@ -117,30 +170,12 @@ const command = Command.make(
       const prior = previous.filter((row) => row.id === test.id && row.model === model);
       if (baseline && !prior.length)
         throw new Error(`Missing baseline for ${test.id} on ${model}.`);
-      const { threadId, expectedTurnId, file } = yield* snapshot(cwd, test);
-      // The generated client omits the experimental path field.
-      const resumed = yield* client.raw
-        .request("thread/resume", {
-          threadId,
-          path: file,
-          cwd,
-          model,
-          sandbox: "read-only",
-          approvalPolicy: "never",
-        })
-        .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ model: Schema.String }))));
-      if (resumed.model !== model) throw new Error("Codex selected a different model.");
+      const sampleOnce = test.generated
+        ? yield* generator(cwd, model, test)
+        : yield* sampler(client, cwd, model, test);
       let passed = 0;
       for (let sample = 1; sample <= samples; sample++) {
-        const response = yield* client.raw
-          .request("thread/sample", {
-            threadId,
-            expectedTurnId,
-            turnTrigger: "automation",
-            prompt: PROMPT_SUGGESTION_INSTRUCTION,
-            effort: "low",
-          })
-          .pipe(Effect.flatMap(decodeSample));
+        const response = yield* sampleOnce;
         const ok = test.passes(response.text?.trim() ?? "");
         if (ok) passed++;
         results.push({ id: test.id, model, sample, ...response, passed: ok });
@@ -164,6 +199,10 @@ const command = Command.make(
 
 if (import.meta.main)
   Command.run(command, { version: "0.0.0" }).pipe(
-    Effect.provide(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-suggestion-eval-state-" }).pipe(
+        Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
+      ),
+    ),
     NodeRuntime.runMain,
   );
