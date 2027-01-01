@@ -10,7 +10,6 @@ import {
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
 } from "@t3tools/contracts/settings";
 import { TriangleAlertIcon, XIcon } from "lucide-react";
-import { hiddenSettingInUse, hiddenSettingsVisible } from "@t3tools/client-runtime/hidden-settings";
 import { T, useGT, useMessages } from "gt-react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -66,33 +65,10 @@ export function LabsSettingsPanel() {
         {isElectron && !isMacPlatform(navigator.platform) ? <KeepRunningInTrayRow /> : null}
         <DeleteOldToolCallsRow />
       </SettingsSection>
-      <HiddenSettingsSection />
+      <SettingsSection {...subsection("really-early")}>
+        <FoldBackgroundUpdatesRow />
+      </SettingsSection>
     </SettingsPageContainer>
-  );
-}
-
-function HiddenSettingsSection() {
-  const subsection = useSettingsSubsection();
-  const visible = useClientSettings(hiddenSettingsVisible);
-  const canHide = useClientSettings((settings) => !hiddenSettingInUse(settings));
-  if (!visible) return null;
-  return (
-    <SettingsSection
-      {...subsection("hidden-settings")}
-      headerAction={
-        canHide ? (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            onClick={() => void updateClientSettings({ hiddenSettingsUnlocked: false })}
-          >
-            <T>Hide again</T>
-          </Button>
-        ) : null
-      }
-    >
-      <FoldBackgroundUpdatesRow />
-    </SettingsSection>
   );
 }
 

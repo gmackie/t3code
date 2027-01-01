@@ -1,3 +1,4 @@
+const PENDING_USER_INPUT_MAX_HEIGHT = 560;
 const PENDING_USER_INPUT_MIN_HEIGHT = 160;
 const PENDING_USER_INPUT_VERTICAL_GAP = 12;
 
@@ -11,6 +12,8 @@ export function derivePendingUserInputMaxHeight(input: {
   readonly keyboardHeight: number;
   readonly navigationHeaderHeight: number;
   readonly composerOverlapHeight: number;
+  /** Room a question leaves free when it outgrows the maximum; null keeps the maximum. */
+  readonly growthReserve: number | null;
 }): number {
   "worklet";
   const availableHeight =
@@ -20,7 +23,13 @@ export function derivePendingUserInputMaxHeight(input: {
     Math.max(0, input.composerOverlapHeight) -
     PENDING_USER_INPUT_VERTICAL_GAP;
 
-  return Math.max(PENDING_USER_INPUT_MIN_HEIGHT, availableHeight);
+  const cappedHeight = Math.max(
+    PENDING_USER_INPUT_MIN_HEIGHT,
+    Math.min(PENDING_USER_INPUT_MAX_HEIGHT, availableHeight),
+  );
+  return input.growthReserve === null
+    ? cappedHeight
+    : Math.max(cappedHeight, availableHeight - input.growthReserve);
 }
 
 /** Keep the compact scroll card clear of the keyboard even before its first open. */
@@ -30,8 +39,11 @@ export function derivePendingUserInputCompactHeight(
 ): number {
   "worklet";
   return Math.min(
-    560,
-    Math.max(PENDING_USER_INPUT_MIN_HEIGHT, maxHeight - Math.max(336, keyboardHeight)),
+    PENDING_USER_INPUT_MAX_HEIGHT,
+    Math.max(
+      PENDING_USER_INPUT_MIN_HEIGHT,
+      maxHeight - Math.max(ESTIMATED_KEYBOARD_HEIGHT, keyboardHeight),
+    ),
   );
 }
 

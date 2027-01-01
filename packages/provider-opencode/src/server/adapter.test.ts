@@ -198,7 +198,14 @@ const ev = {
     type: "message.updated",
     properties: { sessionID, info: { id, sessionID, role: "user", time: { created } } },
   }),
-  asst: (id: string, sessionID = "root", parentID?: string, completed?: number, created = 1) => ({
+  asst: (
+    id: string,
+    sessionID = "root",
+    parentID?: string,
+    completed?: number,
+    created = 1,
+    model: { readonly providerID: string; readonly modelID: string } = MODEL,
+  ) => ({
     type: "message.updated",
     properties: {
       sessionID,
@@ -207,6 +214,7 @@ const ev = {
         sessionID,
         role: "assistant",
         ...(parentID ? { parentID } : {}),
+        ...model,
         time: { created, ...(completed !== undefined ? { completed } : {}) },
       },
     },
@@ -1508,7 +1516,10 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
                   type: "message.part.removed",
                   properties: { sessionID: "root", messageID: "assistant", partID: "one" },
                 },
-                ev.asst("old-asst", "root", "old-prompt"),
+                ev.asst("old-asst", "root", "old-prompt", undefined, 1, {
+                  providerID: "other",
+                  modelID: "ignored",
+                }),
                 ev.step("old", "old-asst"),
               ]),
           ...(ending === "failed"
@@ -1517,6 +1528,10 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         );
         yield* turn.awaitTerminal();
         const completed = harness.eventsOf("provider_turn.updated").at(-1)?.providerTurn;
+        assert.equal(
+          completed?.model,
+          ending === "unavailable" ? undefined : `${MODEL.providerID}/${MODEL.modelID}`,
+        );
         assert.deepEqual(
           completed?.turnTokenUsage,
           ending === "unavailable"

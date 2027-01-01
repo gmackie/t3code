@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts/agentTools";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ProjectId, SecretRef } from "@t3tools/contracts/baseSchemas";
+import type { HostPressureKind } from "@t3tools/contracts/resourceTelemetry";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import {
   GMACKO_SERVER,
@@ -371,18 +372,25 @@ const readPortal = Effect.gen(function* () {
 const GB = 1e9;
 const gigabytes = (bytes: number) => Math.round((bytes / GB) * 10) / 10;
 
+const withUnknown = <Level extends string>(
+  pressure: Readonly<Record<HostPressureKind, Level>>,
+  unmeasured: ReadonlyArray<HostPressureKind>,
+) => {
+  const level = (kind: HostPressureKind) =>
+    unmeasured.includes(kind) ? ("unknown" as const) : pressure[kind];
+  return { memory: level("memory"), cpu: level("cpu"), io: level("io"), disk: level("disk") };
+};
+
 const machine = Effect.gen(function* () {
+  const { client } = yield* McpInvocationContext.McpInvocationContext;
+  const linked = client?.linked === true;
   const hostResources = yield* HostResources.HostResources;
   const [snapshot, pressure] = yield* Effect.all([hostResources.read, hostResources.readPressure], {
     concurrency: "unbounded",
   });
   return {
-    pressure: {
-      memory: pressure.memory,
-      cpu: pressure.cpu,
-      io: pressure.io,
-      disk: pressure.disk,
-    },
+    pressure: withUnknown(pressure, linked ? [] : pressure.unmeasured),
+    ...(linked ? { unmeasuredPressure: pressure.unmeasured } : {}),
     cpuCount: snapshot.cpuCount,
     cpuUsedPercent:
       snapshot.cpuUtilization === null ? null : Math.round(snapshot.cpuUtilization * 100),
@@ -441,19 +449,29 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       }),
     { instanceOnly: true },
   ),
-  t3_environment_read: McpToolAccess.reads(() =>
-    Effect.gen(function* () {
-      const { descriptor, settings } = yield* access;
-      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
-      return {
-        environmentId: descriptor.environmentId,
-        label: descriptor.label,
-        serverVersion: descriptor.serverVersion,
-        platform: descriptor.platform,
-        preferences: preferences(current),
-        machine: yield* machine,
-      };
-    }),
+  t3_environment_read: McpToolAccess.afterForwarding(
+    McpToolAccess.reads(() =>
+      Effect.gen(function* () {
+        const { descriptor, settings } = yield* access;
+        const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        return {
+          environmentId: descriptor.environmentId,
+          label: descriptor.label,
+          serverVersion: descriptor.serverVersion,
+          platform: descriptor.platform,
+          preferences: preferences(current),
+          machine: yield* machine,
+        };
+      }),
+    ),
+    (_params, _environmentId, result) => {
+      if (result.machine === undefined) return Effect.succeed(result);
+      const { unmeasuredPressure = [], ...machine } = result.machine;
+      return Effect.succeed({
+        ...result,
+        machine: { ...machine, pressure: withUnknown(machine.pressure, unmeasuredPressure) },
+      });
+    },
   ),
   t3_environment_preferences_update: McpToolAccess.writesEnvironment((patch, check) =>
     Effect.gen(function* () {

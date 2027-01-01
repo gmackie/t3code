@@ -13,10 +13,11 @@ The **Skills** tab lists every skill the environment's agents find, grouped by w
 selected project, your personal folders (such as `~/.agents/skills` and `~/.claude/skills`), and
 plugins. A skill is listed once even when several folders or agents have it.
 
-Turning a skill off removes it from the composer's skill menu and hides it from Claude, Codex, GitHub Copilot and
-OpenCode sessions. Cursor, Grok, Antigravity, Pi and Muse have no way to hide one skill, so they may
-still use it on their own. A skill switched off in the agent's own settings shows as
-off and can't be turned on here.
+Turning a skill off removes it from the composer's skill menu and hides it from Claude, Codex,
+Grok Build, OpenCode and GitHub Copilot sessions. Other agents may still use it. A skill switched
+off in the agent's own settings shows as off and can't be turned on here.
+
+To hide skills in the environment's settings file, use `"disabledSkills": ["grill-me"]` with each skill's exact name.
 
 With a project selected, a switch overrides the environment for that project only: you can turn a
 skill off for one project, or back on where the environment has it off.

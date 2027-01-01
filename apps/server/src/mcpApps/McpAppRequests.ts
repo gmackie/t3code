@@ -139,7 +139,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => fail(input, "request-failed", cause)));
     const app: McpAppReference | undefined =
       item?.type === "dynamic_tool" ? mcpAppFromToolItem(item) : undefined;
-    if (item === null || app === undefined || item.providerThreadId === null) {
+    if (item === null || app === undefined || item.providerThreadId == null) {
       return yield* fail(input, "not-an-app");
     }
     return { app, providerThreadId: item.providerThreadId };
@@ -150,7 +150,9 @@ const make = Effect.gen(function* () {
   ) {
     const { app, providerThreadId } = yield* resolveApp(input);
     const projection = yield* threadManagement
-      .getThreadRecords(input.threadId, ["providerThreads"])
+      .getThreadRecords(input.threadId, ["providerThreads"], {
+        providerThreadIds: [providerThreadId],
+      })
       .pipe(Effect.mapError((cause) => fail(input, "request-failed", cause)));
     const providerThread = projection.providerThreads.find(
       (candidate) => candidate.id === providerThreadId,

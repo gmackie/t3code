@@ -17,12 +17,6 @@ import {
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 
-import {
-  hiddenSettingInUse,
-  hiddenSettingsTitle,
-  hiddenSettingsVisible,
-} from "@t3tools/client-runtime/hidden-settings";
-
 import { AutoSettleDaysField } from "./components/AutoSettleDaysField";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
@@ -52,8 +46,6 @@ import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettl
 import { type SettingsTarget, useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { managedSettingReason, resolveMobileSettingsTargets } from "./settings-scoped-server";
 
-import { useHiddenSettingsState } from "./useHiddenSettings";
-
 export function SettingsLabsRouteScreen() {
   const m = useMessages();
   const gt = useGT();
@@ -63,7 +55,6 @@ export function SettingsLabsRouteScreen() {
   const { isLoaded, isSignedIn } = useCloudAuth();
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const hiddenSettings = useHiddenSettingsState();
   const { environments } = useEnvironments();
   const connected = environments.some(
     (environment) =>
@@ -95,29 +86,6 @@ export function SettingsLabsRouteScreen() {
             onDismiss={() => void savePreferences({ labsWarningAccepted: true })}
           />
         )}
-        {/* First, so opening Labs with the search phrase shows it without scrolling. */}
-        {hiddenSettingsVisible(hiddenSettings) ? (
-          <View className="gap-3">
-            <SettingsSection title={m(hiddenSettingsTitle)}>
-              <SettingsSwitchRow
-                icon="text.bubble"
-                label={gt`Fold background updates`}
-                value={hiddenSettings.foldBackgroundUpdates}
-                onValueChange={(value) => void savePreferences({ foldBackgroundUpdates: value })}
-              />
-            </SettingsSection>
-            <Text className="px-2 text-sm text-foreground-muted">
-              {gt`Collapse short subagent and PR updates once a newer reply arrives.`}
-            </Text>
-            {hiddenSettingInUse(hiddenSettings) ? null : (
-              <Button
-                label={gt`Hide again`}
-                tone="secondary"
-                onPress={() => void savePreferences({ hiddenSettingsUnlocked: false })}
-              />
-            )}
-          </View>
-        ) : null}
         <View className="gap-3">
           <SettingsSection title={gt`Sidebar`}>
             <SettingsSwitchRow
@@ -220,6 +188,19 @@ export function SettingsLabsRouteScreen() {
             {gt`Connect an environment to try its betas.`}
           </Text>
         )}
+        <View className="gap-3">
+          <SettingsSection title={gt`REALLY EARLY BE WARNED`}>
+            <SettingsSwitchRow
+              icon="text.bubble"
+              label={gt`Fold background updates`}
+              value={preferences.value.foldBackgroundUpdates === true}
+              onValueChange={(value) => void savePreferences({ foldBackgroundUpdates: value })}
+            />
+          </SettingsSection>
+          <Text className="px-2 text-sm text-foreground-muted">
+            {gt`Collapse short subagent and PR updates once a newer reply arrives.`}
+          </Text>
+        </View>
       </ScrollView>
     </SettingsScreen>
   );
