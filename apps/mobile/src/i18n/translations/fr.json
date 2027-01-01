@@ -9003,5 +9003,7 @@
   "090873a9148d7a14": "Utilisez 48 caractères au maximum.",
   "e16b34af251301d1": "Un autre thème porte déjà ce nom.",
   "b1735c6043d3add0": ["Saisissez une couleur, par exemple ", ["example"], "."],
-  "3bc863e1b606f92e": "Coller le JSON"
+  "3bc863e1b606f92e": "Coller le JSON",
+  "bfaef42cc1be5510": "Rechercher des outils",
+  "c4c1ddb03a5c750b": "Aucun outil ne correspond à votre recherche."
 }
