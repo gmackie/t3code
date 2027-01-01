@@ -4,12 +4,13 @@ import { type GmackoPortalInput, type GmackoPortalStatus } from "@t3tools/contra
 import { portalReadDigests, portalTools } from "@t3tools/shared/gmackoPortalAdmin";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { type TextInputInstance, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { SearchField } from "../../components/ui/SearchField";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -53,6 +54,8 @@ function PortalControls({ endpoint, manage }: PortalAccess) {
   const [status, setStatus] = useState<GmackoPortalStatus | null>(null);
   const [failure, setFailure] = useState<"read" | "write" | null>(null);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const searchInput = useRef<TextInputInstance>(null);
   const request = useRef<AbortController | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Invalidate pending reads and native confirmations when the account changes.
   useEffect(() => () => request.current?.abort(), []);
@@ -114,6 +117,16 @@ function PortalControls({ endpoint, manage }: PortalAccess) {
       : gatekeeper && !gatekeeper.connected
         ? gt`Open the portal to connect Gatekeeper.`
         : null;
+  const search = query.trim().toLowerCase();
+  // A connection found by name keeps all its tools. Otherwise only its matching tools stay.
+  const matches = (status?.connections ?? []).flatMap((connection) => {
+    const tools = status ? portalTools(status, connection) : [];
+    if (!search || `${connection.label} ${connection.id}`.toLowerCase().includes(search)) {
+      return [{ connection, tools }];
+    }
+    const found = tools.filter(({ name }) => name.toLowerCase().includes(search));
+    return found.length ? [{ connection, tools: found }] : [];
+  });
 
   return (
     <>
@@ -128,6 +141,7 @@ function PortalControls({ endpoint, manage }: PortalAccess) {
           setStatus(null);
           setFailure(null);
           setExpanded(null);
+          setQuery("");
           setSection("connections");
         }}
       />
@@ -163,18 +177,45 @@ function PortalControls({ endpoint, manage }: PortalAccess) {
               {notice ?? gt`No cloud connections available.`}
             </AppText>
           ) : null}
-          {status.connections.map((connection) => {
+          {status.connections.some(({ tools }) => tools.length > 0) ? (
+            <View className="flex-row px-3 pb-2">
+              <SearchField
+                inputRef={searchInput}
+                autoFocus={false}
+                accessibilityLabel={gt`Search tools`}
+                clearAccessibilityLabel={gt`Clear search`}
+                placeholder={gt`Search tools`}
+                value={query}
+                onChangeText={setQuery}
+              />
+            </View>
+          ) : null}
+          {search && matches.length === 0 ? (
+            <AppText textRole="footnote" className="px-4 pb-3 text-foreground-muted">
+              {gt`No tools match your search.`}
+            </AppText>
+          ) : null}
+          {matches.map(({ connection, tools }) => {
             const { id, label, enabled } = connection;
-            const showTools = id === expanded;
+            // A search opens every match.
+            const showTools = search !== "" || id === expanded;
             return (
               <View key={id} className="border-t border-border-subtle">
-                <ListActionRow
-                  icon={showTools ? "chevron.up" : "chevron.down"}
-                  label={label}
-                  {...(id !== label ? { description: id } : {})}
-                  detail={enabled ? gt`Enabled` : gt`Off`}
-                  onPress={() => setExpanded(showTools ? null : id)}
-                />
+                {search ? (
+                  <ListRowLayout
+                    label={label}
+                    {...(id !== label ? { description: id } : {})}
+                    detail={enabled ? gt`Enabled` : gt`Off`}
+                  />
+                ) : (
+                  <ListActionRow
+                    icon={showTools ? "chevron.up" : "chevron.down"}
+                    label={label}
+                    {...(id !== label ? { description: id } : {})}
+                    detail={enabled ? gt`Enabled` : gt`Off`}
+                    onPress={() => setExpanded(showTools ? null : id)}
+                  />
+                )}
                 {showTools ? (
                   <>
                     {status.canManageConnections && (enabled || status.canEnableConnections) ? (
@@ -203,6 +244,7 @@ function PortalControls({ endpoint, manage }: PortalAccess) {
                     <ConnectionTools
                       status={status}
                       connection={connection}
+                      tools={tools}
                       busy={busy}
                       confirm={confirm}
                     />
@@ -277,11 +319,13 @@ function PortalControls({ endpoint, manage }: PortalAccess) {
 function ConnectionTools({
   status,
   connection,
+  tools,
   busy,
   confirm,
 }: {
   readonly status: GmackoPortalStatus;
   readonly connection: GmackoPortalStatus["connections"][number];
+  readonly tools: ReturnType<typeof portalTools>;
   readonly busy: boolean;
   readonly confirm: (input: Change, label: string, message: string, risky?: boolean) => void;
 }) {
@@ -301,7 +345,7 @@ function ConnectionTools({
     changed: gt`Changed, waiting for review`,
   };
   const { id } = connection;
-  return portalTools(status, connection).map((tool) => {
+  return tools.map((tool) => {
     const effect = tool.effect ? effects[tool.effect] : gt`Unreviewed effect`;
     const description = gt`${{ effect }} · ${{ availability: states[tool.availability] }}`;
     if (tool.enabled === null) {
