@@ -518,6 +518,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Import", "Importing", "Imported", "a thread from another environment"],
     "thread-create",
   ),
+  t3_thread_delegation_claims: tool(
+    ["Update", "Updating", "Updated", "T3 thread metadata"],
+    "thread-update",
+  ),
   t3_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
   t3_project_knowledge: tool(["Read", "Reading", "Read", "project knowledge"], "project-read"),
   t3_project_notes_save: tool(["Save", "Saving", "Saved", "project notes"], "project-update"),
